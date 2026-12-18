@@ -1,0 +1,31 @@
+// extension code.
+{
+  "compilerOptions": {
+    // `isolatedDeclarations` reports only when declarations are emitted, and
+    // `allowImportingTsExtensions` needs `emitDeclarationOnly` or `noEmit`.
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "outDir": "dist/", // gitignored; nothing reads it.
+    "target": "ES2024",
+    "module": "ESNext",
+    "lib": ["DOM", "DOM.Iterable", "ES2024", "ESNext", "ESNext.Disposable"],
+    "types": ["chrome-types"], // declares `browser`.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedDeclarations": true,
+    "allowImportingTsExtensions": true,
+    // maximize type checking.
+    "exactOptionalPropertyTypes": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false
+  },
+  "include": ["src/"],
+  "exclude": ["src/**/*.test.ts"]
+}

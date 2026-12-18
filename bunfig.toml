@@ -1,0 +1,21 @@
+# see https://bun.com/docs/runtime/bunfig.
+
+[fmt]
+singleQuote = true
+semi = false
+trailingComma = "none"
+bracketSpacing = false
+arrowParens = "avoid"
+sortImports = { newlinesBetween = false }
+
+[lint]
+typeAware = true
+maxWarnings = 0
+rules."import/extensions" = [
+  "error",
+  "always",
+  { ignorePackages = true, checkTypeImports = true }
+]
+rules."import/no-cycle" = "error"
+rules."@typescript-eslint/no-unnecessary-condition" = "error"
+rules."@typescript-eslint/return-await" = ["error", "always"]

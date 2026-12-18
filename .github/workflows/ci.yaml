@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set Up Bun
+        # exact canary builds are published to npm but not GitHub releases.
+        # to-do: switch to oven-sh/setup-bun once a stable release has `bun lint`.
+        run: |
+          mkdir --parents "$HOME/.bun/bin"
+          curl --fail --location --silent --show-error "https://registry.npmjs.org/@oven/bun-linux-x64/-/bun-linux-x64-$(cat .bun-version).tgz" |
+            tar --extract --gzip --directory "$HOME/.bun/bin" --strip-components=2 package/bin/bun
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+
+      - name: Install Dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Test
+        run: bun run test

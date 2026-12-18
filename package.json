@@ -1,0 +1,18 @@
+{
+  "name": "linear-tabs",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "./bin/build.ts",
+    "format": "bun fmt",
+    "lint": "bun lint",
+    "start": "./bin/build.ts --watch",
+    "test": "bun fmt --check && bun lint && bun check --build && bun test && ./bin/build.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "chrome-types": "0.1.469"
+  }
+}
