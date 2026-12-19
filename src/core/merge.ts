@@ -35,7 +35,7 @@ export function merge(
 ): Doc {
   const matching = prev ? match(prev, snap) : undefined
   const prevWins = new Map<WinSnap, Win>()
-  const prevTabs = new Map<number, {tab: Tab; depth: number}>()
+  const prevTabs = new Map<number, {tab: Tab; indentLvl: number}>()
   const prevGroups = new Map<number, Group>()
   if (prev && matching) {
     for (const [win, winSnap] of matching.wins) prevWins.set(winSnap, win)
@@ -46,7 +46,7 @@ export function merge(
           if (tabSnap)
             prevTabs.set(tabSnap.id, {
               tab,
-              depth: node.type === 'Tab' ? 0 : 1
+              indentLvl: node.type === 'Tab' ? 0 : 1
             })
         }
     for (const [group, groupSnap] of matching.groups)
@@ -69,10 +69,10 @@ export function merge(
   const wins = ordered.map((winSnap, i): Win => {
     const prevWin = prevWins.get(winSnap)
     const nodes: Node[] = []
-    const newTab = (tabSnap: Readonly<TabSnap>, depth: number): Tab =>
+    const newTab = (tabSnap: Readonly<TabSnap>, indentLvl: number): Tab =>
       writeTab(
         tabSnap,
-        depth,
+        indentLvl,
         unit,
         prevTabs.get(tabSnap.id),
         commentsByTabID.get(tabSnap.id)
@@ -190,13 +190,13 @@ export function tabLineText(url: string, title: string): string {
 
 function writeTab(
   tabSnap: Readonly<TabSnap>,
-  depth: number,
+  indentLvl: number,
   unit: string,
-  prev: {tab: Tab; depth: number} | undefined,
+  prev: {tab: Tab; indentLvl: number} | undefined,
   comments: readonly Comment[] | undefined
 ): Tab {
   const title = cleanName(tabSnap.title)
-  const indent = unit.repeat(depth)
+  const indent = unit.repeat(indentLvl)
   const kept =
     prev &&
     // Chromium reports chrome://newtab/ while a new tab loads, then its real
@@ -206,7 +206,7 @@ function writeTab(
     prev.tab.title === title
   const line: Line = kept
     ? {
-        indent: prev.depth === depth ? prev.tab.line.indent : indent,
+        indent: prev.indentLvl === indentLvl ? prev.tab.line.indent : indent,
         text: prev.tab.line.text
       }
     : {indent, text: tabLineText(tabSnap.url, tabSnap.title)}
@@ -216,28 +216,29 @@ function writeTab(
     url: tabSnap.url,
     title,
     comments: (comments ?? prev?.tab.comments ?? []).map(comment =>
-      writeComment(comment, depth + 1, unit)
+      writeComment(comment, indentLvl + 1, unit)
     )
   }
 }
 
 /**
- * keeps a comment's raw line if it's at the depth required, else re-indents it.
+ * keeps a comment's raw line if it's at the indent level required, else
+ * re-indents it.
  */
 function writeComment(
   comment: Readonly<Comment>,
-  depth: number,
+  indentLvl: number,
   unit: string
 ): Comment {
   const raw = comment.line.indent + comment.line.text
-  const levels = readIndent(raw, depth)
+  const levels = readIndent(raw, indentLvl)
   if (
-    levels.indentLvl === depth &&
+    levels.indentLvl === indentLvl &&
     raw.slice(levels.indent.length) === comment.text
   )
     return comment
   return {
-    line: {indent: unit.repeat(depth), text: comment.text},
+    line: {indent: unit.repeat(indentLvl), text: comment.text},
     text: comment.text
   }
 }
