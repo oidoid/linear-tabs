@@ -1,6 +1,6 @@
 # Linear Tabs
 
-## Permissions
+## Permissions and Privacy
 
 Linear Tabs requires three permissions:
 
@@ -11,6 +11,8 @@ Linear Tabs requires three permissions:
 | `notifications` | Desktop notifications about errors, so a parse error is seen while you're in your editor.        | None.                                           |
 
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
+
+Private windows are never synced. Linear Tabs runs in them only if you turn on **Allow in Incognito** for it in `chrome://extensions`, and even then a private window's tabs never reach the `.tabs` file or its backups, and file edits never touch them.
 
 ## Parsing
 
