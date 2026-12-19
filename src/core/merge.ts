@@ -21,7 +21,7 @@ export type Session = {
   gapsByWinID: ReadonlyMap<number, Line[]>
 }
 
-const blankLine: Line = {indent: '', text: ''}
+const blankLine: Readonly<Line> = {indent: '', text: ''}
 
 /**
  * builds the doc from browser state, keeping the raw lines of whatever still
