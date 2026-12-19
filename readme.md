@@ -31,9 +31,7 @@ flowchart LR
 
 ## .tabs ↔ Browser Reconciliation
 
-Reconciliation keeps the `.tabs` file and the browser in step.
-
-Reconciliation starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
+Reconciliation keeps the `.tabs` file and the browser in sync. It starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
 
 - Tabs pair by URL, never by title: copies of a URL pair in order within a window, then leftovers pair across windows. All new tab pages count as one URL.
 - Groups pair by the tabs they share, then by name, then by position in the window.
@@ -50,12 +48,7 @@ flowchart LR
   matching -- merge --> next
 ```
 
-From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match.
-
-Reconciliation guarantees:
-
-- Unchanged lines are written exactly: a line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
-- Nothing written is misread: a group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
+From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
 
 ## Copyright and License
 
