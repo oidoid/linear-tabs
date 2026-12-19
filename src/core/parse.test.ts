@@ -94,7 +94,7 @@ error 2 E1 "group \"example.com notes\" has no indented tab after it; URLs need 
 )
 
 example(
-  'groups: tabs at depth 1 and comments deeper',
+  'groups: tabs at indent level 1 and comments deeper',
   tabs`
 reading
   https://bun.sh/ Bun
@@ -121,7 +121,7 @@ window
 )
 
 example(
-  'groups: a non-tab line at depth 1 is E2',
+  'groups: a non-tab line at indent level 1 is E2',
   tabs`
 reading
   https://a.example/ A
