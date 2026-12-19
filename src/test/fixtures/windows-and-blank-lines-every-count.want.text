@@ -1,0 +1,23 @@
+window
+  unnamed
+    tab "A, an unnamed group opening the file" https://a.example/
+  tab "B" https://b.example/
+window
+  tab "C, one blank line: a new window" https://c.example/
+  unnamed
+    tab "D, one blank line then indented: an unnamed group, same window" https://d.example/
+window
+  tab "E, two blank lines: a new window" https://e.example/
+window
+  unnamed
+    tab "F, two blank lines then indented: a new window" https://f.example/
+window
+  tab "G, five blank lines: a new window" https://g.example/
+window
+  unnamed
+    tab "H, five blank lines then indented: a new window" https://h.example/
+  group "work"
+    tab "I" https://i.example/
+window
+  group "other"
+    tab "J, one blank line then a group name: a new window" https://j.example/

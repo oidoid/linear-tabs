@@ -1,0 +1,10 @@
+window
+  tab "A" https://a.example/
+  tab "A again, the same window" https://a.example/
+  group "work"
+    tab "B" https://b.example/
+    tab "B again, the same group" https://b.example/
+    tab "A in a group" https://a.example/
+window
+  tab "A in a second window" https://a.example/
+  tab "B in a second window" https://b.example/

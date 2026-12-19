@@ -1,0 +1,49 @@
+/**
+ * URLs that count as the new tab page, as the browser reports them
+ * (docs/spec.md's Special Cases). Chromium treats its own schemes as standard,
+ * so it adds a slash after the host; `URL` treats them as opaque and doesn't.
+ */
+const newTabURLs: ReadonlySet<string> = new Set([
+  'chrome://newtab/',
+  'chrome://new-tab-page/',
+  // Chromium's, when the default search engine isn't Google.
+  'chrome://new-tab-page-third-party/',
+  'about:blank',
+  'edge://newtab/',
+  'brave://newtab/'
+])
+
+/**
+ * the URL a new tab is written as, and an empty file reads as: any browser's
+ * blank page, where chrome://newtab/ is Chromium's own. a new tab opens with
+ * no URL anyway, so the browser shows its own new tab page.
+ */
+export const newTabURL: string = 'about:blank'
+
+/** a file's `chrome://newtab` counts too, since `URL` leaves off the slash. */
+export function isNewTab(url: string): boolean {
+  return newTabURLs.has(url) || newTabURLs.has(`${url}/`)
+}
+
+/** whether text is a URL the format accepts: no whitespace, and parseable. */
+export function isURL(text: string): boolean {
+  return !/\s/.test(text) && URL.canParse(text)
+}
+
+/**
+ * normalized form, with whitespace percent-encoded so the URL fits on a tab
+ * line, or undefined if it doesn't parse.
+ */
+export function parseURL(text: string): string | undefined {
+  // encode first, since the parser strips leading and trailing spaces.
+  const encoded = text.replace(
+    /\s/g,
+    char => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+  )
+  return URL.canParse(encoded) ? new URL(encoded).href : undefined
+}
+
+/** host heuristic for E1 and E2: a first word with a dot between characters. */
+export function isLikeHost(word: string): boolean {
+  return /[^.\s]\.[^.\s]/.test(word)
+}

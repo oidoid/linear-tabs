@@ -1,0 +1,70 @@
+window
+  pinned
+    tab "Inbox (3)" https://docs.example/1
+    tab "Calendar – Week 51" https://mail.example/2
+  tab "News 3" https://news.example/3
+  tab "Shop 4" https://shop.example/4
+  tab "Wiki 5" https://wiki.example/5
+  tab "Code 6" https://code.example/6
+    comment "a comment under a top-level tab"
+    comment "␣␣a deeper comment"
+  group "Reading"
+    tab "Maps 7" https://maps.example/7
+    tab "An “Article” with quotes" https://music.example/8
+    tab "Video 9" https://video.example/9
+      comment "a comment in a group"
+  group "Todo: later"
+    tab "Notes 10" https://notes.example/10
+    tab "Docs 11" https://docs.example/11
+  group "Pin"
+    tab "A group named Pin, not pinned" https://mail.example/12
+  tab "News 13" https://news.example/13
+  unnamed
+    tab "an unnamed group" https://shop.example/14
+    tab "Wiki 15" https://wiki.example/15
+  tab "Code 16" https://code.example/16
+  tab "Maps 17" https://maps.example/17
+  tab "Music 18" https://music.example/18
+  tab "Video 19" https://video.example/19
+  tab "Notes 20" https://notes.example/20
+  tab "Docs 21" https://docs.example/21
+window
+  pinned
+    tab "a second window, tab-indented" https://mail.example/22
+  tab "News 23" https://news.example/23
+  tab "Shop 24" https://shop.example/24
+  group "work"
+    tab "Wiki 25" https://wiki.example/25
+    tab "Code 26" https://code.example/26
+      comment "a tab-indented comment"
+    tab "Maps 27" https://maps.example/27
+  tab "Music 28" https://music.example/28
+  tab "Video 29" https://video.example/29
+  tab "Notes 30" https://notes.example/30
+  tab "Docs 31" https://docs.example/31
+  tab "Mail 32" https://mail.example/32
+window
+  unnamed
+    tab "News 33" https://news.example/33
+    tab "Shop 34" https://shop.example/34
+  group "Research"
+    tab "Wiki 35" https://wiki.example/35
+    tab "Code 36" https://code.example/36
+    tab "Maps 37" https://maps.example/37
+  tab "Music 38" https://music.example/38
+  tab "Video 39" https://video.example/39
+  tab "Notes 40" https://notes.example/40
+  tab "Docs 41" https://docs.example/41
+  tab "Mail 42" https://mail.example/42
+  tab "News 43" https://news.example/43
+  tab "Shop 44" https://shop.example/44
+  tab "Wiki 45" https://wiki.example/45
+  tab "Code 46" https://code.example/46
+  tab "Maps 47" https://maps.example/47
+  tab "Music 48" https://music.example/48
+  tab "Video 49" https://video.example/49
+  tab "Notes 50" https://notes.example/50
+window
+  tab "a data URL" data:text/html,%3Ch1%3Ehi%3C/h1%3E
+  tab "" about:blank
+  tab "New Tab" chrome://newtab/

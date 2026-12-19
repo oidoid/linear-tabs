@@ -1,0 +1,552 @@
+import {example, roundTrip, tabs} from '../test/examples.ts'
+
+example(
+  'lines: mixed endings, tab indents, and no final newline',
+  tabs`
+https://a.example/ A␍
+reading
+⇥https://b.example/ B␍
+␣␣⇥comment indented by two spaces and a tab
+⇥https://c.example/ C
+␣⇥␍
+https://d.example/ D␄
+`,
+  tabs`
+window
+  tab "A" https://a.example/
+  group "reading"
+    tab "B" https://b.example/
+      comment "comment indented by two spaces and a tab"
+    tab "C" https://c.example/
+window
+  tab "D" https://d.example/
+`
+)
+
+example(
+  'lines: a stray space after a level is E3',
+  tabs`
+reading
+␣␣␣https://a.example/ A
+`,
+  tabs`
+error 2 E3 "uneven indent: a level is two spaces or one tab"
+`
+)
+
+example(
+  'tab-lines: titles and the whitespace around them',
+  tabs`
+https://a.example/
+https://b.example/ Docs
+https://c.example/⇥Tab-separated
+https://d.example/␣␣⇥␣Run of whitespace
+https://e.example/ Two␣␣spaces
+https://f.example/ a · b https://x.example/
+https://g.example/ Trailing whitespace␣⇥
+https://h.example/␣␣
+https://i.example/Title
+`,
+  tabs`
+window
+  tab "" https://a.example/
+  tab "Docs" https://b.example/
+  tab "Tab-separated" https://c.example/
+  tab "Run of whitespace" https://d.example/
+  tab "Two␣␣spaces" https://e.example/
+  tab "a · b https://x.example/" https://f.example/
+  tab "Trailing whitespace" https://g.example/
+  tab "" https://h.example/
+  tab "" https://i.example/Title
+`
+)
+
+example(
+  "lines-at-indent-0: a line's own text decides",
+  tabs`
+https://a.example/ A
+  https://b.example/ B is a comment, not a tab
+Docs https://x.example/
+  https://c.example/ C
+example.com
+  https://d.example/ D
+`,
+  tabs`
+window
+  tab "A" https://a.example/
+    comment "https://b.example/ B is a comment, not a tab"
+  group "Docs https://x.example/"
+    tab "C" https://c.example/
+  group "example.com"
+    tab "D" https://d.example/
+`
+)
+
+example(
+  'lines-at-indent-0: a group name with no tab is E1',
+  tabs`
+https://a.example/ A
+example.com notes
+`,
+  tabs`
+error 2 E1 "group \"example.com notes\" has no indented tab after it; URLs need a scheme, eg https://example.com"
+`
+)
+
+example(
+  'groups: tabs at depth 1 and comments deeper',
+  tabs`
+reading
+  https://bun.sh/ Bun
+    a comment
+    https://nodejs.org/ Node, in a comment
+  https://deno.com/ Deno
+other
+⇥https://a.example/ A
+⇥⇥tab-indented comment
+https://b.example/ B
+`,
+  tabs`
+window
+  group "reading"
+    tab "Bun" https://bun.sh/
+      comment "a comment"
+      comment "https://nodejs.org/ Node, in a comment"
+    tab "Deno" https://deno.com/
+  group "other"
+    tab "A" https://a.example/
+      comment "tab-indented comment"
+  tab "B" https://b.example/
+`
+)
+
+example(
+  'groups: a non-tab line at depth 1 is E2',
+  tabs`
+reading
+  https://a.example/ A
+  notes
+`,
+  tabs`
+error 3 E2 "expected a tab in a group: a URL, then an optional title"
+`
+)
+
+example(
+  'groups: a nested group is one E2',
+  tabs`
+reading
+  sub
+    https://a.example/ A
+`,
+  tabs`
+error 2 E2 "expected a tab in a group: a URL, then an optional title"
+`
+)
+
+example(
+  "groups: a comment before a group's first tab is E3",
+  tabs`
+reading
+    a comment before any tab
+  https://a.example/ A
+`,
+  tabs`
+error 2 E3 "comment before the group's first tab"
+`
+)
+
+example(
+  "unnamed-groups-and-blank-lines: an unnamed group's first line must be a tab",
+  tabs`
+https://a.example/ A
+
+  notes
+`,
+  tabs`
+error 3 E2 "expected a tab in a group: a URL, then an optional title"
+`
+)
+
+example(
+  'windows: blank lines separate windows',
+  tabs`
+
+
+https://a.example/ A
+
+https://b.example/ B
+
+
+https://c.example/ C
+␣⇥
+https://d.example/ D
+
+
+`,
+  tabs`
+window
+  tab "A" https://a.example/
+window
+  tab "B" https://b.example/
+window
+  tab "C" https://c.example/
+window
+  tab "D" https://d.example/
+`
+)
+
+example(
+  'pinned-tabs: only a first group named pin is pinned',
+  tabs`
+Pin
+  https://mail.example/ Mail
+https://a.example/ A
+pin
+  https://b.example/ B
+
+PIN
+  https://cal.example/ Cal
+
+Pinned
+  https://d.example/ D
+`,
+  tabs`
+window
+  pinned
+    tab "Mail" https://mail.example/
+  tab "A" https://a.example/
+  group "pin"
+    tab "B" https://b.example/
+window
+  pinned
+    tab "Cal" https://cal.example/
+window
+  group "Pinned"
+    tab "D" https://d.example/
+`
+)
+
+example(
+  'group-name-escapes: escapes in group names',
+  tabs`
+\pin
+  https://p.example/ P
+Work\:
+  https://a.example/ A
+Todo\: later
+  https://b.example/ B
+https\://x.example/ notes
+  https://c.example/ C
+a\\b and \x
+  https://d.example/ D
+trailing\
+  https://e.example/ E
+Todo: later
+  https://f.example/ F
+`,
+  tabs`
+window
+  group "pin"
+    tab "P" https://p.example/
+  group "Work:"
+    tab "A" https://a.example/
+  group "Todo: later"
+    tab "B" https://b.example/
+  group "https://x.example/ notes"
+    tab "C" https://c.example/
+  group "a\\b and x"
+    tab "D" https://d.example/
+  group "trailing\\"
+    tab "E" https://e.example/
+  tab "later" todo:
+    comment "https://f.example/ F"
+`
+)
+
+example(
+  'empty-files: an empty file is one new tab',
+  tabs`
+`,
+  tabs`
+window
+  tab "" about:blank
+`
+)
+
+example(
+  'empty-files: a blank file is one new tab',
+  tabs`
+
+␣⇥
+
+`,
+  tabs`
+window
+  tab "" about:blank
+`
+)
+
+example(
+  'errors: every error is reported, in line order',
+  tabs`
+example.com
+reading
+  notes
+https://a.example/ A
+␣stray
+`,
+  tabs`
+error 1 E1 "group \"example.com\" has no indented tab after it; URLs need a scheme, eg https://example.com"
+error 3 E2 "expected a tab in a group: a URL, then an optional title"
+error 5 E3 "indented line under a tab with no whole indent level"
+`
+)
+
+example(
+  'round-trip: outer blank lines dropped and CR LF kept',
+  tabs`
+
+Pin␍
+⇥https://mail.example/ Mail␍
+https://a.example/ A
+  note with trailing spaces␣␣
+␍
+reading␍
+  https://b.example/ B␍
+
+`,
+  tabs`
+window
+  pinned
+    tab "Mail" https://mail.example/
+  tab "A" https://a.example/
+    comment "note with trailing spaces␣␣"
+window
+  group "reading"
+    tab "B" https://b.example/
+`,
+  tabs`
+Pin␍
+␣␣https://mail.example/ Mail␍
+https://a.example/ A␍
+  note with trailing spaces␣␣␍
+␍
+reading␍
+  https://b.example/ B␍
+`
+)
+
+example(
+  'round-trip: a tie uses LF and a missing final newline stays missing',
+  tabs`
+https://a.example/ A␍
+https://b.example/ B
+https://c.example/ C␄
+`,
+  tabs`
+window
+  tab "A" https://a.example/
+  tab "B" https://b.example/
+  tab "C" https://c.example/
+`,
+  tabs`
+https://a.example/ A
+https://b.example/ B
+https://c.example/ C␄
+`
+)
+
+roundTrip(
+  'round-trip: windows',
+  tabs`
+https://a.example/ A
+
+https://b.example/ B
+
+
+https://c.example/ C
+`
+)
+
+roundTrip(
+  'round-trip: pinned tabs',
+  tabs`
+pin
+  https://mail.example/ Mail
+  https://cal.example/ Calendar
+https://a.example/ A
+`
+)
+
+roundTrip(
+  'round-trip: named groups',
+  tabs`
+Reading
+  https://a.example/ A
+  https://b.example/
+Work stuff
+  https://c.example/ C – “quoted”
+`
+)
+
+roundTrip(
+  'round-trip: comments',
+  tabs`
+https://a.example/ A
+  under a top-level tab␣␣
+    deeper
+work
+  https://b.example/ B
+    under a grouped tab
+      deeper still
+`
+)
+
+roundTrip(
+  'round-trip: blank lines and unnamed groups',
+  tabs`
+https://a.example/ A
+
+  https://b.example/ unnamed, same window
+
+
+  https://c.example/ unnamed, new window
+`
+)
+
+roundTrip(
+  'round-trip: no final newline',
+  tabs`
+work
+  https://a.example/ A␄
+`
+)
+
+roundTrip(
+  'round-trip: CR LF',
+  tabs`
+pin␍
+  https://a.example/ A␍
+␍
+https://b.example/ B␍
+  a comment␍
+`
+)
+
+roundTrip(
+  'round-trip: CR LF and no final newline',
+  tabs`
+https://a.example/ A␍
+https://b.example/ B␄
+`
+)
+
+roundTrip(
+  'round-trip: group name escapes',
+  tabs`
+\pin
+  https://a.example/ A
+https\://b.example/ notes
+  https://b.example/ B
+a\\b
+  https://c.example/ C
+`
+)
+
+example(
+  'writing: a file written from the browser',
+  tabs`
+pin
+  https://mail.example/ Mail
+https://a.example/
+data:text/plain,hi%20there Docs
+  my comment
+reading
+  https://b.example/ B
+    note under a grouped tab
+
+  https://c.example/ C
+
+
+  https://d.example/ D
+`,
+  tabs`
+window
+  pinned
+    tab "Mail" https://mail.example/
+  tab "" https://a.example/
+  tab "Docs" data:text/plain,hi%20there
+    comment "my comment"
+  group "reading"
+    tab "B" https://b.example/
+      comment "note under a grouped tab"
+  unnamed
+    tab "C" https://c.example/
+window
+  unnamed
+    tab "D" https://d.example/
+`
+)
+
+example(
+  'known-misreads: chrome://newtab/ alone is written back empty',
+  tabs`
+chrome://newtab/ New Tab
+`,
+  tabs`
+window
+  tab "New Tab" chrome://newtab/
+`,
+  tabs`
+`
+)
+
+example(
+  'known-misreads: about:blank alone is written back empty',
+  tabs`
+about:blank
+`,
+  tabs`
+window
+  tab "" about:blank
+`,
+  tabs`
+`
+)
+
+example(
+  'empty-files: about:blank first in a pinned section is a new tab',
+  tabs`
+Pin
+  about:blank
+`,
+  tabs`
+window
+  pinned
+    tab "" about:blank
+`
+)
+
+example(
+  'empty-files: about:blank opening the file is a new tab in an unnamed group',
+  tabs`
+␣␣about:blank
+`,
+  tabs`
+window
+  unnamed
+    tab "" about:blank
+`
+)
+
+example(
+  'empty-files: a lone backslash is E2, even first in a group',
+  tabs`
+work
+  \
+`,
+  tabs`
+error 2 E2 "expected a tab in a group: a URL, then an optional title"
+`
+)

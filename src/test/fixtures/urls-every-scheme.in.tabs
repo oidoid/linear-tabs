@@ -1,0 +1,25 @@
+https://a.example/ https
+http://a.example http
+HTTPS://A.example/ upper
+https://a.example/a b
+data:text/plain,hi there
+javascript:void(0) js
+mailto:a@example.com mail
+view-source:https://a.example/ source
+tel:123 tel
+localhost:3000 not a host
+Todo:later any word and a colon
+example.com
+  file:///tmp/a file
+  chrome://settings chrome
+http://
+  chrome-extension://abc/page.html extension
+  devtools://devtools/x devtools
+12:30 standup
+  isolated-app://x/ isolated
+  ftp://a.example/ ftp
+  about:blank about
+  ABOUT:blank upper about
+  blob:https://a.example/uuid blob
+  https://a.example/a%20b encoded space
+  data:text/plain,hi%20there encoded data

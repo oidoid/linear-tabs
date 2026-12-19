@@ -1,0 +1,19 @@
+window
+  group "spaces"
+    tab "A" https://a.example/
+      comment "a comment, two spaces a level"
+      comment "␣␣a deeper comment"
+  group "tabs"
+    tab "B" https://b.example/
+      comment "a comment, a tab a level"
+      comment "⇥a deeper comment"
+  group "mixed"
+    tab "C" https://c.example/
+      comment "a tab then two spaces"
+      comment "two spaces then a tab"
+    tab "D, two spaces in a tab-indented group" https://d.example/
+  tab "E" https://e.example/
+    comment "␣three spaces: a comment keeps the extra space"
+    comment "␣␣␣␣␣seven spaces"
+  unnamed
+    tab "F, a tab-indented unnamed group" https://f.example/

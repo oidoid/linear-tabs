@@ -32,10 +32,12 @@ https://h.example.com Example H in a New Window
 
 ## Special Cases
 
-- An empty file is read as a single window with one new tab, and that browser state is written as an empty file. If that tab is pinned or grouped, it's written as an indented `\` under its group.
-- A parse error pauses syncing until the file is fixed.
-- Leading and trailing blank lines are ignored on read and not written.
-- Lines may end with a line feed (LF), a carriage return and line feed (CR LF), or the end of the file. Line endings are normalized on write to the file's detected style.
+- An empty or blank file is read as a single window with one new tab, and that browser state is written as an empty file. If that tab is pinned or grouped, an empty file would lose the pin or group, so it's written as an indented `about:blank` under its group. Any new tab URL, such as `about:blank` or `chrome://newtab/`, opens the browser's own new tab page.
+- A parse error pauses syncing until the file is fixed. Each error names its line, counting from 1, and a code: E1 for a group name with no indented tab after it, E2 for a line in a group that isn't a tab, and E3 for an indent that doesn't fit.
+- Leading and trailing blank lines are ignored on read and not written. Blank lines between windows are written back as they were, whitespace included.
+- Lines may end with a line feed (LF), a carriage return and line feed (CR LF), or the end of the file. On write, every line ends with the file's more common ending, or LF on a tie or none. A file that ends without a line ending is written without one, and a new file ends with one.
+- On write, every indent level becomes the file's more common one, judged by each indented line's first level, or two spaces on a tie or none. A blank line keeps its whitespace.
+- A lone space in an indent is half a level, and a ⇥ is always a whole one. A line with a half level is an error (E3), except a comment, which keeps the whitespace past its level as part of its text.
 - Comments and formatting are preserved on write for unchanged windows, groups, and tabs, except for normalization.
 - A window that starts with an unnamed group needs at least two blank lines before it. The first window starts with one by indenting the file's first line.
 - In group names, `\` escapes the next character, so `Work\:` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.

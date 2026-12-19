@@ -1,0 +1,71 @@
+Pin
+  https://docs.example/1 Inbox (3)
+  https://mail.example/2 Calendar – Week 51
+https://news.example/3 News 3
+https://shop.example/4 Shop 4
+https://wiki.example/5 Wiki 5
+https://code.example/6 Code 6
+  a comment under a top-level tab
+    a deeper comment
+Reading
+  https://maps.example/7 Maps 7
+  https://music.example/8 An “Article” with quotes
+  https://video.example/9 Video 9
+    a comment in a group
+Todo\: later
+  https://notes.example/10 Notes 10
+  https://docs.example/11 Docs 11
+\Pin
+  https://mail.example/12 A group named Pin, not pinned
+https://news.example/13 News 13
+
+  https://shop.example/14 an unnamed group
+  https://wiki.example/15 Wiki 15
+https://code.example/16 Code 16
+https://maps.example/17 Maps 17
+https://music.example/18 Music 18
+https://video.example/19 Video 19
+https://notes.example/20 Notes 20
+https://docs.example/21 Docs 21
+
+
+pin
+	https://mail.example/22 a second window, tab-indented
+https://news.example/23 News 23
+https://shop.example/24 Shop 24
+work
+	https://wiki.example/25 Wiki 25
+	https://code.example/26 Code 26
+		a tab-indented comment
+	https://maps.example/27 Maps 27
+https://music.example/28 Music 28
+https://video.example/29 Video 29
+https://notes.example/30 Notes 30
+https://docs.example/31 Docs 31
+https://mail.example/32 Mail 32
+
+
+
+  https://news.example/33 News 33
+  https://shop.example/34 Shop 34
+Research
+  https://wiki.example/35 Wiki 35
+  https://code.example/36 Code 36
+  https://maps.example/37 Maps 37
+https://music.example/38 Music 38
+https://video.example/39 Video 39
+https://notes.example/40 Notes 40
+https://docs.example/41 Docs 41
+https://mail.example/42 Mail 42
+https://news.example/43 News 43
+https://shop.example/44 Shop 44
+https://wiki.example/45 Wiki 45
+https://code.example/46 Code 46
+https://maps.example/47 Maps 47
+https://music.example/48 Music 48
+https://video.example/49 Video 49
+https://notes.example/50 Notes 50
+
+data:text/html,%3Ch1%3Ehi%3C/h1%3E a data URL
+about:blank
+chrome://newtab/ New Tab
