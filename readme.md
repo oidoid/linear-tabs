@@ -14,13 +14,66 @@ Linear Tabs requires three permissions:
 
 ## Parsing
 
-The parser reads a `.tabs` file into a document of windows, groups, tabs, and comments, and the serializer writes a document back ([`parse.ts`](src/core/parse.ts), [`serialize.ts`](src/core/serialize.ts), [`model.ts`](src/core/model.ts)). The format is specified in [`docs/spec.md`](docs/spec.md).
+Parsing turns a `.tabs` file into a document and back. The format, including indents, line endings, and error codes, is specified in [`docs/spec.md`](docs/spec.md).
 
-- **Raw lines:** every window, group, tab, and comment keeps the line it came from, so writing an unchanged document reproduces the file exactly, and a change rewrites only the lines it touches.
-- **Errors:** a file that doesn't parse yields every error, not just the first, each with its line number, a code (E1, E2, or E3), and a message, so all of them can be fixed in one pass.
-- **Indents:** a tab or two spaces is one level, and a lone space is half of one. Only a comment may sit at a half level; any other line there is error E3. On write, every non-blank line is re-indented in the file's more common style, and blank lines keep their whitespace.
-- **Line endings:** every line is written with the file's more common ending, LF or CRLF, and a missing final newline stays missing.
-- **Empty files:** a file that's empty or holds only blank lines reads as one `about:blank` tab, which every browser has.
+- **Model** ([`model.ts`](src/core/model.ts)): the document: windows of groups and tabs, and tabs with their comments, each keeping the line it came from.
+- **Parser** ([`parse.ts`](src/core/parse.ts)): reads text into a document, or into every error by line.
+- **Serializer** ([`serialize.ts`](src/core/serialize.ts)): writes a document back from its kept lines, so an unchanged document is written exactly as it was read.
+- **URL helpers** ([`url.ts`](src/core/url.ts)): tell a URL from a group name, normalize it, and recognize new tab pages.
+
+For example, this file holds two windows, split by the blank line:
+
+```text
+pin
+  https://mail.example/ Mail
+work
+  https://docs.example/ Docs
+    draft due Friday
+  https://wiki.example/ Wiki
+
+https://news.example/ News
+```
+
+`readLines()` splits it into a `RawLine` per line, with its number, ending, and indent level. `Parser` then reads each line by its level and what's open, and builds the `Doc`. Each tab, group header, and comment keeps its `Line`:
+
+```mermaid
+flowchart LR
+  subgraph raw["readLines(): a RawLine each"]
+    direction TB
+    L1["1 · level 0 · pin"]
+    L2["2 · level 1 · https://mail.example/ Mail"]
+    L3["3 · level 0 · work"]
+    L4["4 · level 1 · https://docs.example/ Docs"]
+    L5["5 · level 2 · draft due Friday"]
+    L6["6 · level 1 · https://wiki.example/ Wiki"]
+    L7["7 · blank"]
+    L8["8 · level 0 · https://news.example/ News"]
+  end
+  subgraph doc["Doc: eol LF, indent two spaces"]
+    direction TB
+    W1["Win 1"]
+    G1["Group pin, pinned"]
+    T1["Tab Mail"]
+    G2["Group work"]
+    T2["Tab Docs"]
+    C1["Comment draft due Friday"]
+    T3["Tab Wiki"]
+    W2["Win 2, gap: line 7"]
+    T4["Tab News"]
+    W1 --> G1 --> T1
+    W1 --> G2 --> T2 --> C1
+    G2 --> T3
+    W2 --> T4
+  end
+  L1 -- "readTopLine(): not a URL, so a group header; first in its window and named pin, so pinned" --> G1
+  L2 -- "readLine(): a URL under a group, so a tab" --> T1
+  L3 -- "readTopLine(): a group header" --> G2
+  L4 -- "readLine(): a tab" --> T2
+  L5 -- "readLine(): level 2 under a tab, so its comment" --> C1
+  L6 -- "readLine(): a tab" --> T3
+  L7 -- "readBlanks(): next line at level 0, so a new window" --> W2
+  L8 -- "readTopLine(): a URL, so a tab outside any group" --> T4
+```
 
 ## Sync Logic
 
