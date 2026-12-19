@@ -57,21 +57,11 @@ flowchart LR
 
 ## Sync Logic
 
-Sync logic turns the file into browser changes and the browser back into the file. It's plain functions over a snapshot of the browser, so all of it runs in unit tests against a [fake browser](src/test/fake-browser.ts).
+Sync logic pairs the file with the browser and turns the browser back into the file. It's plain functions over a snapshot of the browser, so all of it runs in unit tests against a [fake browser](src/test/fake-browser.ts).
 
-From the file to the browser:
-
-1. **Snapshot:** the browser's windows, tabs, and groups, read at once as a [`Snap`](src/core/model.ts).
-2. **Match:** [`match()`](src/core/match.ts) pairs each window, group, and tab in the file with one in the browser where it can, per [Tab and Group Reuse](#tab-and-group-reuse), so a matched tab is moved rather than reloaded.
-3. **Diff:** [`diff()`](src/core/diff.ts) turns the pairing into a list of ops: create a window or tab, pin, ungroup, move, group, rename a group, and close. Placement is relative ("after this tab or group"), resolved against the live browser just before each op, so no tab lands inside another group.
-4. **Execute:** [`apply()`](src/core/execute.ts) runs the ops in order, retrying a failed op once after 200 ms. Up to three passes of snapshot, diff, and execute run, so a partial apply still converges. If the browser still doesn't match, each op left is reported as a failure, so a browser that never matches is never taken for synced.
-
-From the browser to the file, [`merge()`](src/core/merge.ts) builds the document from a snapshot, keeping each unchanged line's raw text, comments, blank-line gaps, indent style, and line endings. A line is rewritten only when its tab's URL or title changed. Comments and gaps are remembered by browser ID between merges, so they stay with their tab. A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`, so nothing written is misread.
-
-Before a change applies, it can be shown for confirmation:
-
-- **Counts:** [`readClosing()` and `readOpening()`](src/core/diff.ts) give the tabs and whole windows a file edit would close and open.
-- **Listing:** [`listChanges()`](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, `-` for closing and `+` for opening, with unchanged runs collapsed around one line of context. A write to the file is listed as a [line diff](src/core/text-diff.ts) of its text instead.
+- **Snapshot:** the browser's windows, tabs, and groups, read at once as a [`Snap`](src/core/model.ts).
+- **Match:** [`match()`](src/core/match.ts) pairs each window, group, and tab in the file with one in the browser where it can, per [Tab and Group Reuse](#tab-and-group-reuse).
+- **Merge:** [`merge()`](src/core/merge.ts) builds the document from a snapshot, keeping each unchanged line's raw text, comments, blank-line gaps, indent style, and line endings. A line is rewritten only when its tab's URL or title changed. Comments and gaps are remembered by browser ID between merges, so they stay with their tab. A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`, so nothing written is misread.
 
 ### Tab and Group Reuse
 
