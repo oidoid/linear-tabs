@@ -2,15 +2,15 @@
 
 ## Permissions
 
-Linear Tabs asks for three permissions, each needed by an API it calls.
+Linear Tabs requires three permissions:
 
 | Permission      | Why                                                                                              | Warning                                         |
 | --------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
 | `tabs`          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. | Chrome warns it can read your browsing history. |
-| `tabGroups`     | Reading, creating, renaming, and moving tab groups with `chrome.tabGroups`.                      | None.                                           |
+| `tabGroups`     | Reading, creating, renaming, and moving tab groups.                                              | None.                                           |
 | `notifications` | Desktop notifications about errors, so a parse error is seen while you're in your editor.        | None.                                           |
 
-It has no host permissions, content scripts, or `storage` permission, and a test, [`src/privacy.test.ts`](src/privacy.test.ts), fails if any are added.
+**100% offline.** Your tabs never leave your computer: no network requests, no tracking, no analytics, no accounts, and no servers. All data stays local.
 
 ## Copyright and License
 
