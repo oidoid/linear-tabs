@@ -16,30 +16,28 @@ import {emptyFileURL, isURL, looksLikeHost, parseURL} from './url.ts'
 /** a line of the file, with its indent read. */
 type RawLine = {
   /** 1-based. */
-  readonly num: number
-  readonly raw: string
-  readonly ending: 'LF' | 'CRLF' | undefined
-  readonly blank: boolean
-  /** no indent at all. */
-  readonly zero: boolean
-  /** whole levels. */
-  readonly depth: number
-  /** no space or tab left after the whole levels. */
-  readonly even: boolean
-  readonly line: Line
+  num: number
+  /** without its line ending. */
+  rawText: string
+  ending: 'LF' | 'CRLF' | undefined
+  /** true if empty or only whitespace. */
+  blank: boolean
+  /** whole levels, plus .5 when a stray space or tab follows them. */
+  indentLevel: number
+  line: Line
 }
 
-type TabLine = {readonly url: string; readonly title: string}
+type TabLine = {url: string; title: string}
 
 /** what an indented line belongs to. */
 type Context =
-  | {readonly type: 'Top'}
-  | {readonly type: 'TopTab'; readonly comments: Comment[]}
+  | {type: 'Top'}
+  | {type: 'TopTab'; comments: Comment[]}
   | {
-      readonly type: 'Group'
-      readonly header: RawLine | undefined
-      readonly name: string
-      readonly tabs: Tab[]
+      type: 'Group'
+      header: RawLine | undefined
+      name: string
+      tabs: Tab[]
       /** the last tab's, or undefined before the first tab. */
       comments: Comment[] | undefined
       hasLines: boolean
@@ -61,7 +59,7 @@ export function parse(text: string): ParseResult {
   if (first === -1) return {type: 'Parsed', doc: newEmptyDoc(eol)}
   const last = lines.findLastIndex(ln => !ln.blank)
   const parser = new Parser()
-  if (!lines[first]!.zero) parser.openUnnamed(undefined)
+  if (lines[first]!.indentLevel) parser.openUnnamed(undefined)
   for (let i = first; i <= last; i++) {
     const ln = lines[i]!
     if (!ln.blank) {
@@ -81,7 +79,7 @@ export function parse(text: string): ParseResult {
     }
   return {
     type: 'Parsed',
-    doc: {wins, eol, finalEOL: lines[last]!.ending !== undefined}
+    doc: {wins, eol, eof: lines[last]!.ending !== undefined}
   }
 }
 
@@ -94,20 +92,20 @@ class Parser {
   #context: Context = {type: 'Top'}
 
   /** blanks followed by the next non-blank line. */
-  readBlanks(blanks: readonly RawLine[], next: RawLine): void {
+  readBlanks(blanks: readonly RawLine[], next: Readonly<RawLine>): void {
     this.#close()
-    if (next.zero) return this.#newWindow(blanks)
+    if (!next.indentLevel) return this.#newWindow(blanks)
     // one blank line opens an unnamed group in the same window; more start a
     // window that opens with one.
     if (blanks.length > 1) this.#newWindow(blanks.slice(0, -1))
     this.openUnnamed(blanks.at(-1))
   }
 
-  readLine(ln: RawLine): void {
-    if (ln.zero) return this.#readTopLine(ln)
+  readLine(ln: Readonly<RawLine>): void {
+    if (!ln.indentLevel) return this.#readTopLine(ln)
     const context = this.#context
     if (context.type === 'TopTab') {
-      if (ln.depth === 0)
+      if (ln.indentLevel < 1)
         return this.#report(
           ln,
           'E3',
@@ -120,7 +118,7 @@ class Parser {
       throw Error('indented line outside a group or tab')
 
     context.hasLines = true
-    if (ln.depth >= 2) {
+    if (ln.indentLevel >= 2) {
       if (context.comments) context.comments.push(newComment(ln, 2))
       else this.#report(ln, 'E3', "comment before the group's first tab")
       return
@@ -129,7 +127,7 @@ class Parser {
     // a line that should be a tab but isn't still counts as one, so the lines
     // under it read as its comments.
     context.comments = []
-    if (!ln.even)
+    if (!Number.isInteger(ln.indentLevel))
       return this.#report(
         ln,
         'E3',
@@ -155,7 +153,7 @@ class Parser {
     })
   }
 
-  openUnnamed(header: RawLine | undefined): void {
+  openUnnamed(header: Readonly<RawLine> | undefined): void {
     this.#context = {
       type: 'Group',
       header,
@@ -172,9 +170,9 @@ class Parser {
     return this.#wins
   }
 
-  #readTopLine(ln: RawLine): void {
+  #readTopLine(ln: Readonly<RawLine>): void {
     this.#close()
-    const tabLine = readTabLine(ln.raw)
+    const tabLine = readTabLine(ln.rawText)
     if (tabLine) {
       const comments: Comment[] = []
       this.#nodes.push({type: 'Tab', line: ln.line, ...tabLine, comments})
@@ -184,7 +182,7 @@ class Parser {
     this.#context = {
       type: 'Group',
       header: ln,
-      name: readGroupName(ln.raw),
+      name: readGroupName(ln.rawText),
       tabs: [],
       comments: undefined,
       hasLines: false
@@ -196,7 +194,9 @@ class Parser {
     this.#context = {type: 'Top'}
     if (context.type !== 'Group') return
     if (!context.hasLines && context.header) {
-      const hint = looksLikeHost(firstWord(context.header.raw)) ? hostHint : ''
+      const hint = looksLikeHost(firstWord(context.header.rawText))
+        ? hostHint
+        : ''
       this.#report(
         context.header,
         'E1',
@@ -212,7 +212,7 @@ class Parser {
     this.#nodes = []
   }
 
-  #report(ln: RawLine, code: ParseErrorCode, message: string): void {
+  #report(ln: Readonly<RawLine>, code: ParseErrorCode, message: string): void {
     this.errors.push({line: ln.num, code, message})
   }
 }
@@ -221,19 +221,16 @@ class Parser {
 export function readIndent(
   raw: string,
   maxLevels: number
-): {
-  readonly depth: number
-  readonly indent: string
-} {
+): {indentLevel: number; indent: string} {
   let i = 0
-  let depth = 0
-  while (depth < maxLevels) {
+  let indentLevel = 0
+  while (indentLevel < maxLevels) {
     if (raw[i] === '\t') i++
     else if (raw[i] === ' ' && raw[i + 1] === ' ') i += 2
     else break
-    depth++
+    indentLevel++
   }
-  return {depth, indent: raw.slice(0, i)}
+  return {indentLevel, indent: raw.slice(0, i)}
 }
 
 /** reads a group header's name: trailing whitespace dropped, escapes read. */
@@ -252,19 +249,17 @@ function readLines(text: string): RawLine[] {
   return pieces.map((piece, i) => {
     const lf = i < pieces.length - 1 || text.endsWith('\n')
     const crlf = lf && piece.endsWith('\r')
-    const raw = crlf ? piece.slice(0, -1) : piece
-    const blank = /^[ \t]*$/.test(raw)
-    const {depth, indent} = readIndent(raw, Infinity)
-    const rest = raw.slice(indent.length)
+    const rawText = crlf ? piece.slice(0, -1) : piece
+    const blank = /^[ \t]*$/.test(rawText)
+    const {indentLevel, indent} = readIndent(rawText, Infinity)
+    const rest = rawText.slice(indent.length)
     return {
       num: i + 1,
-      raw,
+      rawText,
       ending: crlf ? 'CRLF' : lf ? 'LF' : undefined,
       blank,
-      zero: !blank && !/^[ \t]/.test(raw),
-      depth,
-      even: !/^[ \t]/.test(rest),
-      line: blank ? {indent: raw, text: ''} : {indent, text: rest}
+      indentLevel: blank ? 0 : indentLevel + (/^[ \t]/.test(rest) ? 0.5 : 0),
+      line: blank ? {indent: rawText, text: ''} : {indent, text: rest}
     }
   })
 }
@@ -288,7 +283,7 @@ function newEmptyDoc(eol: EOL): Doc {
     comments: []
   }
   // a new file ends with a line ending.
-  return {wins: [{gap: [], nodes: [tab]}], eol, finalEOL: true}
+  return {wins: [{gap: [], nodes: [tab]}], eol, eof: true}
 }
 
 function readTabLine(text: string): TabLine | undefined {
@@ -303,18 +298,18 @@ function firstWord(text: string): string {
   return /^[^ \t]*/.exec(text)![0]
 }
 
-function newComment(ln: RawLine, levels: number): Comment {
+function newComment(ln: Readonly<RawLine>, levels: number): Comment {
   return {
     line: ln.line,
-    text: ln.raw.slice(readIndent(ln.raw, levels).indent.length)
+    text: ln.rawText.slice(readIndent(ln.rawText, levels).indent.length)
   }
 }
 
 function newGroup(
-  context: Extract<Context, {type: 'Group'}>,
+  context: Readonly<Extract<Context, {type: 'Group'}>>,
   first: boolean
 ): Group {
-  const header = context.header?.raw
+  const header = context.header?.rawText
   return {
     type: 'Group',
     header: context.header?.line,

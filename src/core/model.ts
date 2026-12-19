@@ -1,15 +1,20 @@
 export type EOL = '\n' | '\r\n'
 
-/** a raw line; its ending is dropped, since every write normalizes it. */
-export type Line = {readonly indent: string; readonly text: string}
+/** a line of the file as written. */
+export type Line = {
+  /** the spaces and tabs before the text, kept as written. */
+  indent: string
+  /** the rest, without its line ending, since every write normalizes it. */
+  text: string
+}
 
 export type Doc = {
   /** leading and trailing blank lines are dropped. */
-  readonly wins: readonly Win[]
+  wins: Win[]
   /** the more common ending, or LF on a tie or none. */
-  readonly eol: EOL
-  /** whether the last non-blank line had an ending. */
-  readonly finalEOL: boolean
+  eol: EOL
+  /** whether the last non-blank line had a line ending. */
+  eof: boolean
 }
 
 export type Win = {
@@ -17,44 +22,58 @@ export type Win = {
    * blank lines before, excluding an unnamed group's header; empty for the
    * first window.
    */
-  readonly gap: readonly Line[]
-  readonly nodes: readonly Node[]
+  gap: Line[]
+  nodes: Node[]
 }
 
 export type Node = Tab | Group
 
 export type Group = {
-  readonly type: 'Group'
+  type: 'Group'
   /** blank for an unnamed group; undefined for one that opens the file. */
-  readonly header: Line | undefined
-  /** '' when unnamed; otherwise the header without trailing whitespace, escapes read. */
-  readonly name: string
-  readonly pinned: boolean
-  readonly tabs: readonly Tab[]
+  header: Line | undefined
+  /**
+   * '' when unnamed; otherwise the header without trailing whitespace, and
+   * with each backslash escape read as the character after it: `\pin` is
+   * `pin`, not the pinned group.
+   */
+  name: string
+  /** true only for a window's first group, headed `pin` in any case. */
+  pinned: boolean
+  tabs: Tab[]
 }
 
 export type Tab = {
-  readonly type: 'Tab'
-  readonly line: Line
+  type: 'Tab'
+  line: Line
   /** normalized href. */
-  readonly url: string
-  /** for people only; never used to match. */
-  readonly title: string
-  readonly comments: readonly Comment[]
+  url: string
+  /** the page title the user sees; never used to match tabs. */
+  title: string
+  comments: Comment[]
 }
 
-/** text: after the tab's indent plus one level. */
-export type Comment = {readonly line: Line; readonly text: string}
+export type Comment = {
+  /** kept whole, so an unchanged comment is written back exactly. */
+  line: Line
+  /**
+   * after the tab's indent plus one level, so the comment can be re-indented
+   * when its tab moves.
+   */
+  text: string
+}
 
 export type ParseResult =
-  | {readonly type: 'Parsed'; readonly doc: Doc}
-  | {readonly type: 'Failed'; readonly errors: readonly ParseError[]}
+  {type: 'Parsed'; doc: Doc} | {type: 'Failed'; errors: ParseError[]}
 
-export type ParseErrorCode = 'E1' | 'E2' | 'E3'
+export type ParseErrorCode =
+  | 'E1' // a group header with no indented tab after it.
+  | 'E2' // a line in a group that isn't a tab.
+  | 'E3' // an indent that doesn't fit: uneven, or with nothing to sit under.
 
 export type ParseError = {
   /** 1-based, counting every line of the file. */
-  readonly line: number
-  readonly code: ParseErrorCode
-  readonly message: string
+  line: number
+  code: ParseErrorCode
+  message: string
 }

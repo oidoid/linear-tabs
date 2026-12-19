@@ -1,4 +1,7 @@
-/** URLs that count as the new tab page, normalized (docs/spec.md's Special Cases). */
+/**
+ * URLs that count as the new tab page, normalized (docs/spec.md's Special
+ * Cases).
+ */
 const newTabURLs: ReadonlySet<string> = new Set([
   'chrome://newtab/',
   'chrome://new-tab-page/',

@@ -65,6 +65,6 @@ export function normalize(text: string): string {
   const first = content.findIndex(ln => !/^[ \t]*$/.test(ln))
   const last = content.findLastIndex(ln => !/^[ \t]*$/.test(ln))
   if (first === -1) return ''
-  const finalEOL = lines[last]!.endsWith('\n')
-  return content.slice(first, last + 1).join(eol) + (finalEOL ? eol : '')
+  const eof = lines[last]!.endsWith('\n')
+  return content.slice(first, last + 1).join(eol) + (eof ? eol : '')
 }

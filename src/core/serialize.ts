@@ -2,7 +2,7 @@ import type {Doc, Line} from './model.ts'
 import {isNewTab} from './url.ts'
 
 /** writes raw lines; see the `round-trip:` and `empty-files:` tests. */
-export function serialize(doc: Doc): string {
+export function serialize(doc: Readonly<Doc>): string {
   if (isEmptyState(doc)) return ''
   const lines: Line[] = []
   for (const [i, win] of doc.wins.entries()) {
@@ -15,14 +15,14 @@ export function serialize(doc: Doc): string {
     }
   }
   const text = lines.map(ln => ln.indent + ln.text).join(doc.eol)
-  return doc.finalEOL ? text + doc.eol : text
+  return doc.eof ? text + doc.eol : text
 }
 
 /**
  * whether the doc is one window holding one ungrouped new tab with no
  * comments, which is written as an empty file.
  */
-function isEmptyState(doc: Doc): boolean {
+function isEmptyState(doc: Readonly<Doc>): boolean {
   const [win] = doc.wins
   const [node] = win?.nodes ?? []
   return (
