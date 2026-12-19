@@ -4,16 +4,27 @@
 // version (the store's, bumped by bun run release) and a version name;
 // `--watch` rebuilds on changes to src/.
 import {watch} from 'node:fs'
+import {readVersionName} from './version-name.ts'
 
-const watching = process.argv.includes('--watch')
-await build()
+const watching: boolean = process.argv.includes('--watch')
+await writeBuild()
 if (watching) {
-  watch('src/', {recursive: true}, () => void build())
+  watch('src/', {recursive: true}, () => void rebuild())
   console.info('watching src/')
 }
 
-async function build(): Promise<void> {
-  const result = await Bun.build({
+/** builds, logging a failure instead of throwing, so watching continues. */
+async function rebuild(): Promise<void> {
+  try {
+    await writeBuild()
+  } catch (err) {
+    console.error(err)
+  }
+}
+
+/** throws on a bundling error, as `Bun.build()` does. */
+async function writeBuild(): Promise<void> {
+  const build = await Bun.build({
     entrypoints: [
       'src/sw/index.ts',
       'src/pages/opts.ts',
@@ -25,27 +36,18 @@ async function build(): Promise<void> {
     format: 'esm',
     sourcemap: 'linked'
   })
-  for (const log of result.logs) console.error(log)
-  if (!result.success && !watching) process.exit(1)
+  for (const log of build.logs) console.warn(log)
   const manifest = (await Bun.file('src/manifest.json').json()) as object
   const {version} = (await Bun.file('package.json').json()) as {
     version: string
   }
+  const stamped = {
+    ...manifest,
+    version,
+    version_name: await readVersionName(version)
+  }
   await Bun.write(
     'public/manifest.json',
-    `${JSON.stringify({...manifest, version, version_name: await readVersionName()}, undefined, 2)}\n`
+    `${JSON.stringify(stamped, undefined, 2)}\n`
   )
-}
-
-/**
- * `<git describe>+<commit date>`, like void, eg `1a2b3c4-dirty+20261217`;
- * Chrome shows it in place of the manifest's numeric version.
- */
-async function readVersionName(): Promise<string> {
-  const describe = await Bun.$`git describe --always --dirty`.nothrow().quiet()
-  if (describe.exitCode !== 0) return 'unversioned'
-  const date = await Bun.$`git log -1 --format=%cd --date=format-local:%Y%m%d`
-    .env({...process.env, TZ: 'UTC'})
-    .quiet()
-  return `${describe.text().trim()}+${date.text().trim()}`
 }
