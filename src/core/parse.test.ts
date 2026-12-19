@@ -30,7 +30,7 @@ reading
 ␣␣␣https://a.example/ A
 `,
   tabs`
-error 2 E3
+error 2 E3 "uneven indent: a level is two spaces or one tab"
 `
 )
 
@@ -89,7 +89,7 @@ https://a.example/ A
 example.com notes
 `,
   tabs`
-error 2 E1
+error 2 E1 "group \"example.com notes\" has no indented tab after it; URLs need a scheme, eg https://example.com"
 `
 )
 
@@ -128,7 +128,7 @@ reading
   notes
 `,
   tabs`
-error 3 E2
+error 3 E2 "expected a tab in a group: a URL, then an optional title"
 `
 )
 
@@ -140,7 +140,7 @@ reading
     https://a.example/ A
 `,
   tabs`
-error 2 E2
+error 2 E2 "expected a tab in a group: a URL, then an optional title"
 `
 )
 
@@ -152,7 +152,7 @@ reading
   https://a.example/ A
 `,
   tabs`
-error 2 E3
+error 2 E3 "comment before the group's first tab"
 `
 )
 
@@ -164,7 +164,7 @@ https://a.example/ A
   notes
 `,
   tabs`
-error 3 E2
+error 3 E2 "expected a tab in a group: a URL, then an optional title"
 `
 )
 
@@ -297,9 +297,9 @@ https://a.example/ A
 ␣stray
 `,
   tabs`
-error 1 E1
-error 3 E2
-error 5 E3
+error 1 E1 "group \"example.com\" has no indented tab after it; URLs need a scheme, eg https://example.com"
+error 3 E2 "expected a tab in a group: a URL, then an optional title"
+error 5 E3 "indented line under a tab with no whole indent level"
 `
 )
 
@@ -481,6 +481,6 @@ work
   \
 `,
   tabs`
-error 3 E2
+error 3 E2 "expected a tab in a group: a URL, then an optional title"
 `
 )

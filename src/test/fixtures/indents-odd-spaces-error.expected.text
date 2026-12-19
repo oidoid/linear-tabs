@@ -1,2 +1,2 @@
-error 2 E3
-error 5 E3
+error 2 E3 "uneven indent: a level is two spaces or one tab"
+error 5 E3 "uneven indent: a level is two spaces or one tab"
