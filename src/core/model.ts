@@ -91,3 +91,37 @@ export type ParseError = {
   code: ParseErrorCode
   msg: string
 }
+
+// browser side, from windows.getAll({populate: true}) and tabGroups.query({}).
+
+export type Snap = {
+  windows: WinSnap[]
+  groups: GroupSnap[]
+}
+
+export type WinSnap = {
+  windowID: number
+  tabs: TabSnap[]
+  /** names a closing window in the confirm list; absent in some test fakes. */
+  activeTabID?: number | undefined
+}
+
+export type TabSnap = {
+  tabID: number
+  /** normalized. */
+  url: string
+  /** written to the file; never used to match. */
+  title: string
+  pinned: boolean
+  /** -1 when ungrouped, as Chrome reports it. */
+  groupID: number
+}
+
+export type GroupSnap = {
+  groupID: number
+  windowID: number
+  title: string
+}
+
+/** Chrome's `tabGroups.TAB_GROUP_ID_NONE`. */
+export const noGroupID = -1
