@@ -6,8 +6,6 @@
   "type": "module",
   "scripts": {
     "build": "./bin/build.ts",
-    "format": "bun fmt",
-    "lint": "bun lint",
     "start": "./bin/build.ts --watch",
     "test": "bun fmt --check && bun lint && bun check --build && bun test && ./bin/build.ts"
   },

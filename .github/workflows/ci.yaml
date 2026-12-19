@@ -14,7 +14,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7.0.1
 
-      - name: Set Up Bun
+      - name: Install Bun
         # exact canary builds are published to npm but not GitHub releases.
         # to-do: switch to oven-sh/setup-bun once a stable release has `bun lint`.
         run: |
