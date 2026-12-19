@@ -50,8 +50,8 @@ From the browser to the file, the [merge](src/core/merge.ts) builds a new docume
 
 Reconciliation guarantees:
 
-- **Unchanged lines are written exactly.** A line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
-- **Nothing written is misread.** A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
+- Unchanged lines are written exactly: a line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
+- Nothing written is misread: a group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
 
 ### Tab and Group Reuse
 
