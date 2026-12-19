@@ -1,5 +1,11 @@
 # Linear Tabs
 
+A Chrome extension to mirror every browser window, tab, and tab group to one plaintext `.tabs` file, both ways.
+
+- Edit the file, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
+- Change tabs in the browser, and Linear Tabs rewrites the file.
+- Comments under a tab survive, and so does the file's formatting for anything unchanged.
+
 ## Terminology
 
 - Window: a browser window. In the file, windows are separated by blank lines.
