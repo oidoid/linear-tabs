@@ -72,6 +72,14 @@ From the file to the browser, the [diff](src/core/diff.ts) turns the pairing int
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `Work\:` and `\pin`.
 
+## Storage
+
+Everything lives in IndexedDB, in three stores:
+
+- Local: the file handle (which extension storage can't hold), the settings, the last file stamp, the last status, whether a picked file's first change is still to ask, and the file version last approved in the prompt window.
+- Session: sync state, comments by tab ID, and window gaps, cleared at browser start, since tab IDs last only a session. After a restart, comments re-attach by URL.
+- Backups: the last 50 file versions.
+
 ## Copyright and License
 
 © oidoid.
