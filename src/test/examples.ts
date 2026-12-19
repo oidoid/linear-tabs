@@ -1,7 +1,7 @@
 import {expect, test} from 'bun:test'
 import {parse} from '../core/parse.ts'
 import {serialize} from '../core/serialize.ts'
-import {formatReading} from './reading.ts'
+import {fmtReading} from './reading.ts'
 
 /**
  * a `.tabs` text with markers for characters that are invisible or ambiguous
@@ -29,8 +29,13 @@ export function readMarkers(text: string): string {
 }
 
 /**
- * tests that the text reads as the reading, in the reading notation, and that
- * a valid text writes back as written, or else as itself normalized.
+ * tests that a `.tabs` text parses as expected and writes back as expected.
+ * @arg name the test's name, `<area>: <case>`.
+ * @arg text the file's text, from tabs``.
+ * @arg reading the parse in the reading notation (`fmtReading()`), from
+ *   tabs``: the tree, or the errors for a failed parse.
+ * @arg written what a valid text writes back as; omitted, the text itself,
+ *   normalized.
  */
 export function example(
   name: string,
@@ -45,7 +50,7 @@ export function example(
 export function roundTrip(name: string, text: string): void {
   test(name, () => {
     const result = parse(text)
-    if (result.type === 'Failed') throw Error(formatReading(result))
+    if (result.type === 'Failed') throw Error(fmtReading(result))
     expect(serialize(result.doc)).toBe(text)
   })
 }
@@ -56,7 +61,7 @@ export function expectExample(
   written: string | undefined
 ): void {
   const result = parse(text)
-  expect(formatReading(result)).toBe(reading.replace(/\n$/, ''))
+  expect(fmtReading(result)).toBe(reading.replace(/\n$/, ''))
   if (result.type === 'Parsed')
     expect(serialize(result.doc)).toBe(written ?? normalize(text))
 }
