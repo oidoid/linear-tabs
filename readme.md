@@ -127,6 +127,8 @@ Everything lives in IndexedDB, in three stores:
 - Session: sync state, comments by tab ID, and window gaps, cleared at browser start, since tab IDs last only a session. After a restart, comments re-attach by URL.
 - Backups: the last 50 file versions.
 
+All listeners register at the top of the service worker, so Chromium can wake it for them; state that must survive the worker stopping is in the session store.
+
 ## Copyright and License
 
 © oidoid.
