@@ -16,27 +16,7 @@ Private windows are never synced. Linear Tabs runs in them only if you turn on *
 
 ## Parsing
 
-Parsing turns a `.tabs` file into a document and back. The format, including indents, line endings, and error codes, is specified in [`docs/spec.md`](docs/spec.md).
-
-- **[Model](src/core/model.ts):** the document: windows of groups and tabs, and tabs with their comments, each keeping the line it came from.
-- **[Parser](src/core/parse.ts):** reads text into a document, or into every error by line.
-- **[Serializer](src/core/serialize.ts):** writes a document back from its kept lines, so an unchanged document is written exactly as it was read.
-- **[URL helpers](src/core/url.ts):** tell a URL from a group name, normalize it, and recognize new tab pages.
-
-For example, this file holds two windows, split by the blank line:
-
-```text
-pin
-  https://mail.example/ Mail
-work
-  https://docs.example/ Docs
-    draft due Friday
-  https://wiki.example/ Wiki
-
-https://news.example/ News
-```
-
-Parsing splits the file into lines, reads each line's indent, tells what each line is, and builds the document tree. Every node keeps its raw line, so writing back leaves unchanged lines as they were:
+Parsing splits a `.tabs` file into lines and builds a document tree, keeping each line's raw text for writing back. The [spec](docs/spec.md) defines the format.
 
 ```mermaid
 flowchart LR
