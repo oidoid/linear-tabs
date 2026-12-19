@@ -270,7 +270,7 @@ test('listing: only closing lines carry the IDs a click shows', async () => {
 })
 
 test(
-  "listing: a file's pin header " + 'keeps its own spelling, eg Pin',
+  "listing: a file's pin heading " + 'keeps its own spelling, eg Pin',
   async () => {
     const {text} = await changes(
       'https://a/ A\n',

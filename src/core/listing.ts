@@ -172,7 +172,7 @@ function reusedWin(
       continue
     }
     const opens = node.tabs.every(tab => !tabMatches.has(tab))
-    lines.push(fileGroup(node.pinned, node.header?.text, node.name, opens))
+    lines.push(fileGroup(node.pinned, node.heading?.text, node.name, opens))
     for (const tab of node.tabs) pushTab(tab.line.text, tabMatches.get(tab), 2)
   }
   return lines
@@ -216,7 +216,7 @@ function newWin(win: Readonly<Win>): ListLine[] {
       lines.push(fileTab(node.line.text, '+', 1))
       continue
     }
-    lines.push(fileGroup(node.pinned, node.header?.text, node.name, true))
+    lines.push(fileGroup(node.pinned, node.heading?.text, node.name, true))
     for (const tab of node.tabs) lines.push(fileTab(tab.line.text, '+', 2))
   }
   return lines
@@ -272,7 +272,7 @@ function fileTab(text: string, mark: '+' | ' ', depth: number): ListLine {
 
 function fileGroup(
   pinned: boolean,
-  header: string | undefined,
+  heading: string | undefined,
   name: string,
   opens: boolean
 ): ListLine {
@@ -280,8 +280,8 @@ function fileGroup(
     mark: opens ? '+' : ' ',
     indent: unit,
     kind: 'Group',
-    // the file's own spelling, eg Pin; a header the merge adds reads pin.
-    text: header?.trim() ?? (pinned ? 'pin' : escapeGroupName(name))
+    // the file's own spelling, eg Pin; a heading the merge adds reads pin.
+    text: heading?.trim() ?? (pinned ? 'pin' : escapeGroupName(name))
   }
 }
 
