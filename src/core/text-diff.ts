@@ -74,7 +74,7 @@ export function collapseDiff(
  * final newline, which no line can show: Text Only, the backups' Diff
  * column's label for any change to text alone.
  */
-export const lineEndingsNote: DiffLine = {
+export const lineEndingsNote: Readonly<DiffLine> = {
   mark: ' ',
   kind: 'Gap',
   text: 'Text Only'
