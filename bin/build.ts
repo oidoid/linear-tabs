@@ -1,8 +1,6 @@
 #!/usr/bin/env bun
 // bundles the extension's TypeScript into public/dist/ and writes
-// public/manifest.json from src/manifest.json, stamped with package.json's
-// version (the store's, bumped by bun run release) and a version name;
-// `--watch` rebuilds on changes to src/.
+// public/manifest.json.
 import {watch} from 'node:fs'
 import {readVersionName} from './version-name.ts'
 

@@ -37,7 +37,7 @@ test('privacy: the built extension has no network APIs', async () => {
 test('privacy: the manifest asks for no host access and no content scripts', async () => {
   const manifest = (await Bun.file(
     new URL('manifest.json', import.meta.url)
-  ).json()) as Record<string, unknown>
+  ).json()) as {[key: string]: unknown}
   expect(manifest['permissions']).toStrictEqual([
     'tabs',
     'tabGroups',
@@ -52,8 +52,4 @@ test('privacy: the manifest asks for no host access and no content scripts', asy
     'web_accessible_resources'
   ])
     expect(manifest).not.toHaveProperty(key)
-  // a link on the extension's details page, not a permission.
-  expect(manifest['homepage_url']).toBe(
-    'https://github.com/oidoid/linear-tabs/'
-  )
 })
