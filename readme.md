@@ -1,5 +1,20 @@
 # Linear Tabs
 
+## Terminology
+
+- Window: a browser window. In the file, windows are separated by blank lines.
+- Group: a tab group. In the file, a name line with its tabs indented under it; an unnamed group's name line is blank.
+- Pinned section: a window's first group when it's named `pin`, in any case. Its tabs are the window's pinned tabs.
+- Tab: a browser tab. In the file, one line holding its URL, then its title.
+- New tab page: the browser's empty page, eg `chrome://newtab/` or `about:blank`. All of them count as one URL.
+- Comment: a line indented under a tab. It stays with that tab.
+- Gap: the blank lines before a window, kept as written.
+- Line: one line of the `.tabs` file.
+- Raw line: a line's exact text as read. It's written back unchanged unless what it holds changed.
+- Doc: the parsed file: windows of groups and tabs, each keeping its raw line.
+- Snapshot: the browser's windows, tabs, and groups, read all at once. In code, a `Snap`.
+- Op: one browser change, eg open, move, group, or close a tab.
+
 ## Permissions and Privacy
 
 Linear Tabs requires three permissions:
@@ -12,7 +27,7 @@ Linear Tabs requires three permissions:
 
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 
-Private windows are never synced. Linear Tabs runs in them only if you turn on **Allow in Incognito** for it in `chrome://extensions`, and even then a private window's tabs never reach the `.tabs` file or its backups, and file edits never touch them.
+Incognito windows, tabs, and tab groups are never synced. Linear Tabs runs in incognito only if you turn on **Allow in Incognito** for it in `chrome://extensions`, and even then incognito tabs never reach the `.tabs` file or its backups, and file edits never touch them.
 
 ## Parsing
 

@@ -1,4 +1,5 @@
-// mirrors Chrome's async API.
+// every method is async without awaiting, to keep `TabStrip`'s promise
+// signatures, so require-await is off for the whole file.
 /* eslint-disable @typescript-eslint/require-await */
 import type {Snap, TabStrip} from '../core/model.ts'
 import {noGroupID} from '../core/model.ts'
