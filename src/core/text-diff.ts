@@ -1,0 +1,131 @@
+/**
+ * a line of a unified diff: removed, added, or unchanged, or a … for a run left
+ * out.
+ */
+export type DiffLine = {
+  mark: '-' | '+' | ' '
+  kind: 'Line' | 'Gap'
+  text: string
+}
+
+/**
+ * newText's lines against oldText's, by longest common subsequence: each
+ * changed run lists its removed lines, then its added ones.
+ */
+export function diffLines(oldText: string, newText: string): DiffLine[] {
+  const olds = splitLines(oldText)
+  const news = splitLines(newText)
+  // a shared start and end needs no table, and most edits are small.
+  let start = 0
+  while (
+    start < olds.length &&
+    start < news.length &&
+    olds[start] === news[start]
+  )
+    start++
+  let end = 0
+  while (
+    end < olds.length - start &&
+    end < news.length - start &&
+    olds[olds.length - 1 - end] === news[news.length - 1 - end]
+  )
+    end++
+  const oldMid = olds.slice(start, olds.length - end)
+  const newMid = news.slice(start, news.length - end)
+  const same = (text: string): DiffLine => ({mark: ' ', kind: 'Line', text})
+  return [
+    ...olds.slice(0, start).map(same),
+    ...diffMiddle(oldMid, newMid),
+    ...olds.slice(olds.length - end).map(same)
+  ]
+}
+
+/**
+ * keeps each change and context lines around it; each run left out becomes
+ * one … line, unless it's a single line, which a … wouldn't save.
+ */
+export function collapseDiff(
+  lines: readonly DiffLine[],
+  ctxLines: number
+): DiffLine[] {
+  const keep = new Set<number>()
+  for (const [i, line] of lines.entries()) {
+    if (line.mark === ' ') continue
+    for (let near = i - ctxLines; near <= i + ctxLines; near++) keep.add(near)
+  }
+  const result: DiffLine[] = []
+  for (let i = 0; i < lines.length;) {
+    if (keep.has(i)) {
+      result.push(lines[i]!)
+      i++
+      continue
+    }
+    let next = i
+    while (next < lines.length && !keep.has(next)) next++
+    if (next - i === 1) result.push(lines[i]!)
+    else result.push({mark: ' ', kind: 'Gap', text: '…'})
+    i = next
+  }
+  return result
+}
+
+/**
+ * the one line shown for texts that differ only in line endings, CR LF or a
+ * final newline, which no line can show: Text Only, the backups' Diff
+ * column's label for any change to text alone.
+ */
+export const lineEndingsNote: DiffLine = {
+  mark: ' ',
+  kind: 'Gap',
+  text: 'Text Only'
+}
+
+/**
+ * each line's text, its ending dropped, so endings never mark a line changed.
+ */
+function splitLines(text: string): string[] {
+  if (!text) return []
+  const lines = text.split(/\r?\n/)
+  // a final newline ends the last line rather than starting another.
+  if (lines.at(-1) === '') lines.pop()
+  return lines
+}
+
+function diffMiddle(
+  olds: readonly string[],
+  news: readonly string[]
+): DiffLine[] {
+  const cols = news.length + 1
+  // common[i * cols + j]: the longest common run of olds[i..] and news[j..].
+  const common = new Uint32Array((olds.length + 1) * cols)
+  for (let i = olds.length - 1; i >= 0; i--)
+    for (let j = news.length - 1; j >= 0; j--)
+      common[i * cols + j] =
+        olds[i] === news[j]
+          ? common[(i + 1) * cols + j + 1]! + 1
+          : Math.max(common[(i + 1) * cols + j]!, common[i * cols + j + 1]!)
+  const lines: DiffLine[] = []
+  const removed: DiffLine[] = []
+  const added: DiffLine[] = []
+  const flush = (): void => {
+    lines.push(...removed.splice(0), ...added.splice(0))
+  }
+  let i = 0
+  let j = 0
+  while (i < olds.length || j < news.length) {
+    if (i < olds.length && j < news.length && olds[i] === news[j]) {
+      flush()
+      lines.push({mark: ' ', kind: 'Line', text: olds[i]!})
+      i++
+      j++
+    } else if (
+      j === news.length ||
+      (i < olds.length &&
+        common[(i + 1) * cols + j]! >= common[i * cols + j + 1]!)
+    )
+      removed.push({mark: '-', kind: 'Line', text: olds[i++]!})
+    else added.push({mark: '+', kind: 'Line', text: news[j++]!})
+  }
+  flush()
+  return lines
+}
