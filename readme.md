@@ -38,20 +38,13 @@ Parsing splits the file into lines, reads each line's indent, tells what each li
 
 ```mermaid
 flowchart LR
-  file["`**.tabs file**
-  text`"]
-  lines["`**Lines**
-  raw text + indent`"]
-  kinds["`**Classified lines**
-  blank · group · tab · comment`"]
-  doc["`**Doc**
-  window → group → tab`"]
-  out["`**.tabs text**
-  unchanged lines as read`"]
+  file["<b>.tabs file</b><br>text"]
+  lines["<b>Lines</b><br>raw text + indent"]
+  kinds["<b>Classified lines</b><br>blank · group · tab · comment"]
+  doc["<b>Doc</b><br>windows<br>└ groups<br>&nbsp;&nbsp;&nbsp;└ tabs"]
   file -- split --> lines
   lines -- classify --> kinds
   kinds -- build --> doc
-  doc -- serialize --> out
   lines -. keep raw text .-> doc
 ```
 
