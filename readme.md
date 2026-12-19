@@ -30,6 +30,53 @@ Linear Tabs requires three permissions:
 
 Incognito windows, tabs, and tab groups are never synced.
 
+## File Access
+
+Linear Tabs reads and writes one file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API). It never sees a path, only a handle to the file you picked.
+
+- Browser to file: a change to tabs, groups, or windows marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is read and applied instead of overwritten. Unchanged lines keep their exact text, comments, and spacing.
+- File to browser: there's no file watcher; browsers don't offer one to extensions. Instead, Linear Tabs checks the file's modified time and size whenever a Chromium window gains focus, whether you return from another app, such as your editor, or move between Chromium windows, and at browser startup and extension reload. A check costs one file stat; the file is read and applied only when it changed. So an edit takes effect when you return to the browser, not when you save.
+- Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless you allowed it on every visit. Granting it again needs a click, so syncing waits for **Open File…**, which asks for the stored file with no picker.
+
+See [Which Side Wins](#which-side-wins) for what happens when both sides changed.
+
+### The Focus Loop
+
+| When                                                | Linear Tabs                                                                                |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A tab, group, or window changes                     | Writes the file 500 ms after the last change, at most once a second.                       |
+| Chromium reports losing focus                       | Writes a pending change right away.                                                        |
+| Any Chromium window gains focus                     | Checks the file's modified time and size, and reads and applies it only if either changed. |
+| Browser startup, extension reload, or a file picked | Reads the file.                                                                            |
+
+None of these happen while syncing by hand.
+
+Some window managers, eg GNOME on Wayland, never report Chromium losing focus to another app. The check doesn't depend on it: Chromium still reports a window gaining focus when you click back, and every such report checks the file. Without the loss report, a browser change is written by its 500 ms timer rather than at the switch.
+
+A pending prompt window comes back to the front when you return from another app, but not when you move between Chromium windows, so you can look at the tabs it lists. Without a loss report, a return reads as a move.
+
+## Design
+
+### Which Side Wins
+
+While syncing by hand, you choose: Read File… or Write File…. Otherwise:
+
+- A file edit is read when any Chromium window [gains focus](#the-focus-loop), at startup (once session restore settles), and when a file is picked.
+- A browser change is [written](#file-access) after 500 ms with no further changes, at most once a second, and right away when Chromium loses focus.
+- When both changed, the later wins: the file's modified time against the first browser change since the last write. A title change never wins, because titles don't drive sync.
+- A file just picked or created that's blank is written from the browser, never read as "close everything".
+- After the extension reloads, by **Update** in `chrome://extensions` or Chromium updating it, the newer side wins too: the file only if its modified time or size changed since Linear Tabs last read or wrote it; otherwise the browser, so a tab opened just before the reload, within the write gap, reaches the file rather than closing. A reload waits for the same settle as a browser start, below, since a browser start may report an update too; then the start wins. A reload is told from a browser start by `runtime.onInstalled`'s `update` reason; at a browser start (`runtime.onStartup`) the file always wins, since session restore may not have brought every tab back, and a nearly empty browser must never overwrite it: until restore settles, no browser change is written and no focus reads the file.
+
+### Safety
+
+The file is the truth, but no edit can lose tabs silently:
+
+- A parse error pauses syncing: nothing changes in the browser, and the file isn't written until it parses.
+- An edit the browser can't fully match, eg a tab that fails to open, shows under **Errors** and on the badge, and the file is left as you wrote it, so a later browser change is what rewrites it.
+- An edit that closes more than 10 tabs or a window whose every tab closes, or opens more than 10 tabs or a window that isn't only new tabs, asks first, in one prompt window listing them. Every question there is approved with **Apply**, except Clear Backups…, whose **Delete** is red, since it can't be undone. A window of only new tabs, as Ctrl+N opens, never asks by itself, but when the prompt window does show, it counts as a window there, as in the backups Diff column. The don't-ask settings cover only these automatic syncs of edits you make to the file yourself, as their notes say: a change started by a button always asks, whatever its size and the settings. So the first change after picking a file asks, since a picked file may be stale, and so do a backup's **Restore…**, **Read File…**, and **Write File…**, even when nothing would change. Until a file edit is answered, that version of the file is never overwritten, and a newer edit replaces the question in the open prompt window, so Apply and Cancel always answer what it shows. **Cancel**, or closing the prompt window, unsyncs the file, so nothing is applied, nothing is written, and nothing asks again until you open the file again; a Cancel of Restore…, Read File…, or Write File… instead changes nothing and keeps the file linked.
+- Every write and approved restore is preceded by a backup of the file's text, the last 50 kept, unless backups are disabled or the newest backup has the same text, so repeated writes over unchanged text don't push older versions out. Disabling keeps the saved backups. A restore while they are off writes without saving the current text first, and its confirm says so. Only **Clear Backups…** deletes them, after asking.
+- Nothing Linear Tabs writes is misread: a group name that would read as a tab or the pinned group is escaped, eg `Work\:` and `\pin`.
+
 ## Parsing
 
 Parsing splits a `.tabs` file into lines and builds a document tree, keeping each line's raw text for writing back. The [spec](docs/spec.md) defines the format.
