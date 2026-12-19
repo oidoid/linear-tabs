@@ -6,8 +6,10 @@ import {isNewTab} from './url.ts'
 export type OpFailure = {op: Op; msg: string}
 
 /**
- * most passes of diff and execute before giving up (readme: .tabs ↔
- * Browser Sync).
+ * most passes of diff and execute before giving up. each pass plans again
+ * from a fresh snapshot, so it catches what the last one left: an op that
+ * kept failing, eg on a tab closed meanwhile, or a tab moved by hand during
+ * the pass (readme: .tabs ↔ Browser Sync).
  */
 const maxPasses: number = 3
 const retryDelayMillis: number = 200
@@ -36,9 +38,11 @@ export async function apply(
 }
 
 /**
- * runs ops in order, retrying a failure once; failed ops are skipped. an op
- * needing a tab or window whose create failed is skipped unreported, since
- * that create's failure already names it.
+ * runs ops in order, retrying a failure once after a short delay, for
+ * Chrome's brief refusals, eg "Tabs cannot be edited right now (user may be
+ * dragging a tab)." an op that fails again is skipped and left to
+ * `apply()`'s next pass. an op needing a tab or window whose create failed is
+ * skipped unreported, since that create's failure already names it.
  */
 export async function execute(
   ops: readonly Op[],
@@ -65,6 +69,7 @@ export async function execute(
   return failures
 }
 
+/** a ref whose create failed. `execute()` skips it, so it's never logged. */
 class NeverCreatedError extends Error {}
 
 async function runOp(
