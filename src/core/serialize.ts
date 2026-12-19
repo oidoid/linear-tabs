@@ -13,7 +13,7 @@ export function serialize(doc: Readonly<Doc>): string {
     if (i) lines.push(...win.gap)
     for (const node of win.nodes) {
       const tabs = node.type === 'Tab' ? [node] : node.tabs
-      if (node.type === 'Group' && node.header) lines.push(node.header)
+      if (node.type === 'Group' && node.heading) lines.push(node.heading)
       for (const tab of tabs)
         lines.push(tab.line, ...tab.comments.map(comment => comment.line))
     }

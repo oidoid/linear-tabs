@@ -81,12 +81,14 @@ export function merge(
     const pinned = winSnap.tabs.filter(tab => tab.pinned)
     if (pinned.length) {
       const prevPin = prevWin?.nodes[0]
-      const header =
-        prevPin?.type === 'Group' && prevPin.pinned ? prevPin.header : undefined
+      const heading =
+        prevPin?.type === 'Group' && prevPin.pinned
+          ? prevPin.heading
+          : undefined
       nodes.push({
         type: 'Group',
-        header: header ?? {indent: '', text: 'pin'},
-        name: header ? trimEnd(header.text) : 'pin',
+        heading: heading ?? {indent: '', text: 'pin'},
+        name: heading ? trimEnd(heading.text) : 'pin',
         pinned: true,
         tabs: pinned.map(tab => newTab(tab, 1))
       })
@@ -106,7 +108,7 @@ export function merge(
       const opensFile = i === 0 && !nodes.length
       nodes.push({
         type: 'Group',
-        header: writeGroupHeader(
+        heading: writeGroupHeading(
           name,
           prevGroups.get(groupID),
           !nodes.length,
@@ -240,7 +242,7 @@ function writeComment(
   }
 }
 
-function writeGroupHeader(
+function writeGroupHeading(
   name: string,
   prev: Readonly<Group> | undefined,
   first: boolean,
@@ -248,15 +250,15 @@ function writeGroupHeader(
 ): Line | undefined {
   if (!name) {
     if (opensFile) return
-    return prev?.header && !prev.header.text ? prev.header : blankLine
+    return prev?.heading && !prev.heading.text ? prev.heading : blankLine
   }
-  const header = prev?.header
-  // an existing header is kept if it reads back as the same group here.
+  const heading = prev?.heading
+  // an existing heading is kept if it reads back as the same group here.
   if (
     prev?.name === name &&
-    header?.text &&
-    !(first && trimEnd(header.text).toLowerCase() === 'pin')
+    heading?.text &&
+    !(first && trimEnd(heading.text).toLowerCase() === 'pin')
   )
-    return {indent: '', text: header.text}
+    return {indent: '', text: heading.text}
   return {indent: '', text: escapeGroupName(name)}
 }
