@@ -465,8 +465,7 @@ test('diff: a file of a lone pinned new tab pins a new tab', async () => {
 })
 
 // reuse: a tab, group, or window that can be matched is never closed and
-// recreated (readme: .tabs ↔ Browser Reconciliation). sync() also checks
-// the counts.
+// recreated (readme: .tabs ↔ Browser Sync). sync() also checks the counts.
 
 test('reuse: a tab moved to another window keeps its ID', async () => {
   const browser = FakeBrowser.of('https://a/\nhttps://b/\n\nhttps://c/\n')

@@ -12,7 +12,7 @@
 - Line: one line of the `.tabs` file.
 - Raw line: a line's exact text as read. It's written back unchanged unless what it holds changed.
 - Doc: the parsed file: windows of groups and tabs, each keeping its raw line.
-- Snap: a snapshot of browser state: its windows, tabs, and groups, read all at once. It's short-lived, taken for one reconciliation and then dropped.
+- Snap: a snapshot of browser state: its windows, tabs, and groups, read all at once. It's short-lived, taken for one sync and then dropped.
 - Op: one browser change, eg open, move, group, or close a tab.
 
 ## Permissions and Privacy
@@ -44,9 +44,9 @@ flowchart LR
   kinds -- build --> doc
 ```
 
-## .tabs ↔ Browser Reconciliation
+## .tabs ↔ Browser Sync
 
-Reconciliation keeps the `.tabs` file and the browser in sync, in both directions. It starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
+Sync starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
 
 - Tabs pair by URL, never by title: copies of a URL pair in order within a window, then leftovers pair across windows. All new tab pages count as one URL.
 - Groups pair by the tabs they share, then by name, then by position in the window.

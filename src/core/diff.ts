@@ -81,8 +81,7 @@ export type WinCount = {
 
 /**
  * ops that turn the browser into the doc, moving matched tabs instead of
- * reloading them and keeping matched groups (readme: .tabs ↔ Browser
- * Reconciliation).
+ * reloading them and keeping matched groups (readme: .tabs ↔ Browser Sync).
  */
 export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
   const matching = match(doc, snap)
