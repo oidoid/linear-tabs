@@ -1,10 +1,10 @@
-import {test} from 'bun:test'
-import {expectExample, readMarkers} from '../test/examples.ts'
-
 // each src/test/fixtures/<name>.tabs reads as <name>.expected.text, in the
 // reading notation, and writes back as <name>.written.tabs or else as itself
 // normalized.
-const dir = new URL('../test/fixtures/', import.meta.url).pathname
+import {test} from 'bun:test'
+import {expectExample, readMarkers} from '../test/examples.ts'
+
+const dir: string = new URL('../test/fixtures/', import.meta.url).pathname
 for await (const path of new Bun.Glob('*.tabs').scan(dir)) {
   if (path.endsWith('.written.tabs')) continue
   const name = path.slice(0, -'.tabs'.length)
