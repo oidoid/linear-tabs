@@ -5,7 +5,7 @@ import {listChanges, listText, listTextChanges} from './listing.ts'
 import type {Doc} from './model.ts'
 import {parse} from './parse.ts'
 
-const browserText =
+const browserText: string =
   'pin\n  https://p/ P\nhttps://a/ A\nwork\n  https://b/ B\n' +
   '  https://c/ C\n\nhttps://w/ W\nhttps://x/ X\n'
 

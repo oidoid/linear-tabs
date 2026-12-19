@@ -39,8 +39,8 @@ export type OpFailure = {op: Op; msg: string}
 /**
  * most passes of diff and execute before giving up (readme: How Sync Works).
  */
-const maxPasses = 3
-const retryDelayMillis = 200
+const maxPasses: number = 3
+const retryDelayMillis: number = 200
 
 /**
  * diffs and executes until the browser matches the doc, re-reading the

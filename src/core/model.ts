@@ -124,4 +124,4 @@ export type GroupSnap = {
 }
 
 /** Chrome's `tabGroups.TAB_GROUP_ID_NONE`. */
-export const noGroupID = -1
+export const noGroupID: number = -1

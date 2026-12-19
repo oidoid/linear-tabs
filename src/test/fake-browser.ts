@@ -14,7 +14,7 @@ export type FakeTab = {
 }
 
 /** what Chrome reports for a tab opened with no URL. */
-const newTabPageURL = 'chrome://newtab/'
+const newTabPageURL: string = 'chrome://newtab/'
 
 export type FakeWindow = {
   windowID: number

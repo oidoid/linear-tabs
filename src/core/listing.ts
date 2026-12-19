@@ -22,10 +22,10 @@ export type ListLine = {
 }
 
 /** unchanged lines kept on each side of a change. */
-export const ctxLines = 1
+export const ctxLines: number = 1
 
 /** the format's indent. */
-const unit = '  '
+const unit: string = '  '
 
 /** a list as the plaintext it shows, one line each. */
 export function listText(lines: readonly ListLine[]): string {
