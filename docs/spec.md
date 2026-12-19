@@ -32,7 +32,7 @@ https://h.example.com Example H in a New Window
 
 ## Special Cases
 
-- An empty file is read as a single window with one new tab, and that browser state is written as an empty file. If that tab is pinned or grouped, it's written as an indented `\` under its group.
+- An empty file is read as a single window with one new tab, and that browser state is written as an empty file. If that tab is pinned or grouped, an empty file would lose the pin or group, so it's written as an indented `\` under its group, and an indented `\` as a group's first line is read as a new tab.
 - A parse error pauses syncing until the file is fixed.
 - Leading and trailing blank lines are ignored on read and not written.
 - Lines may end with a line feed (LF), a carriage return and line feed (CR LF), or the end of the file. Line endings are normalized on write to the file's detected style.

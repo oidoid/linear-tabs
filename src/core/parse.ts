@@ -31,8 +31,11 @@ type TabLine = {url: string; title: string}
 
 /** what an indented line belongs to. */
 type Context =
+  /** nothing open, as at a window's start: an indented line can't come here. */
   | {type: 'Top'}
+  /** a tab outside any group: an indented line is its comment. */
   | {type: 'TopTab'; comments: Comment[]}
+  /** a group of any kind: an indented line is a tab or a comment. */
   | {
       type: 'Group'
       header: RawLine | undefined
@@ -48,9 +51,13 @@ type Context =
  * pinned or grouped new tab is written, since an empty file would lose the
  * pin or group.
  */
-export const newTabMark = '\\'
+export const newTabMark: string = '\\'
 
-const hostHint = '; URLs need a scheme, eg https://example.com'
+/**
+ * added to E1 and E2 messages when the line starts with what looks like a
+ * host, since `example.com` without `https://` reads as a group name or junk.
+ */
+const hostHint: string = '; URLs need a scheme, eg https://example.com'
 
 export function parse(text: string): ParseResult {
   const lines = readLines(text)
