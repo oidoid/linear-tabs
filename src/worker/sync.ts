@@ -427,10 +427,7 @@ export class Sync {
 
   async #askSettings(): Promise<AskSettings> {
     return {
-      dontAskLargeCloses:
-        (await this.#store.getLocal('dontAskLargeCloses')) === true,
-      dontAskLargeOpens:
-        (await this.#store.getLocal('dontAskLargeOpens')) === true
+      dontAskBigDiffs: (await this.#store.getLocal('dontAskBigDiffs')) === true
     }
   }
 
