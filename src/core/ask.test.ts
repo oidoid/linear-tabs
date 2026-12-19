@@ -14,14 +14,8 @@ const large: Readonly<ChangeSize> = {
   ops: 11
 }
 const empty: Readonly<ChangeSize> = {closing: none, opening: none, ops: 0}
-const on: Readonly<AskSettings> = {
-  dontAskLargeCloses: false,
-  dontAskLargeOpens: false
-}
-const off: Readonly<AskSettings> = {
-  dontAskLargeCloses: true,
-  dontAskLargeOpens: true
-}
+const on: Readonly<AskSettings> = {dontAskBigDiffs: false}
+const off: Readonly<AskSettings> = {dontAskBigDiffs: true}
 
 /**
  * whether an origin asks, as small/large/empty with asking on (the default),
@@ -67,17 +61,7 @@ test(
     expect(asksFirst('Edit', opens(10, 0), on)).toBe(false)
     expect(asksFirst('Edit', opens(11, 0), on)).toBe(true)
     expect(asksFirst('Edit', opens(1, 1), on)).toBe(true)
-    expect(
-      asksFirst('Edit', opens(11, 0), {
-        dontAskLargeCloses: false,
-        dontAskLargeOpens: true
-      })
-    ).toBe(false)
-    expect(
-      asksFirst('Edit', large, {
-        dontAskLargeCloses: true,
-        dontAskLargeOpens: false
-      })
-    ).toBe(false)
+    expect(asksFirst('Edit', opens(11, 0), off)).toBe(false)
+    expect(asksFirst('Edit', large, off)).toBe(false)
   }
 )

@@ -630,9 +630,9 @@ test(
   }
 )
 
-for (const [label, key, before, after] of [
-  ['opens', 'dontAskLargeOpens', 1, 12],
-  ['closes', 'dontAskLargeCloses', 12, 1]
+for (const [label, before, after] of [
+  ['opens', 1, 12],
+  ['closes', 12, 1]
 ] as const)
   test(
     `sync: large ${label} ask when the don't-ask setting is absent or ` +
@@ -642,8 +642,8 @@ for (const [label, key, before, after] of [
         Array.from({length: count}, (_, i) => `https://t${i}/ T\n`).join('')
       const asks = async (val: boolean | undefined): Promise<boolean> => {
         const env = newEnv(text(before), text(after), 'Confirm')
-        if (val === undefined) env.local.delete(key)
-        else env.local.set(key, val)
+        if (val === undefined) env.local.delete('dontAskBigDiffs')
+        else env.local.set('dontAskBigDiffs', val)
         await env.sync.readFromFile('Force')
         if (env.asked.length === 0) expect(env.urls().length).toBe(after)
         return env.asked.length > 0
@@ -1451,8 +1451,7 @@ function newEnv(
   const local = new Map<string, unknown>([
     // stands in for the picked file's handle; Cancel deletes it.
     ['handle', 'picked'],
-    ['dontAskLargeCloses', confirm === 'NoConfirm'],
-    ['dontAskLargeOpens', confirm === 'NoConfirm']
+    ['dontAskBigDiffs', confirm === 'NoConfirm']
   ])
   const session = new Map<string, unknown>()
   const backups: string[] = []
