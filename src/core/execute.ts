@@ -43,7 +43,7 @@ export async function execute(
   ops: readonly Op[],
   strip: Readonly<TabStrip>
 ): Promise<OpFailure[]> {
-  const ids = new Map<NewRef, number>()
+  const ids: {[ref: NewRef]: number} = {}
   const failures: OpFailure[] = []
   for (const op of ops) {
     try {
@@ -69,58 +69,58 @@ class NeverCreatedError extends Error {}
 async function runOp(
   op: Readonly<Op>,
   strip: Readonly<TabStrip>,
-  ids: Map<NewRef, number>
+  ids: {[ref: NewRef]: number}
 ): Promise<void> {
   const id = (ref: TabRef | WinRef | GroupRef): number => {
     if (typeof ref === 'number') return ref
-    const resolved = ids.get(ref)
+    const resolved = ids[ref]
     if (resolved == null)
       throw new NeverCreatedError(`${ref} was never created`)
     return resolved
   }
   switch (op.type) {
-    case 'CreateWindow': {
+    case 'CreateWin': {
       const seed = op.seed
-      const created = await strip.createWindow(
+      const created = await strip.createWin(
         seed.type === 'Move'
           ? {tabID: seed.tabID}
           : seed.type === 'Open'
             ? {url: openURL(seed.url)}
             : {url: undefined}
       )
-      ids.set(op.window, created.windowID)
-      if (seed.type !== 'Move') ids.set(seed.tab, created.tabID)
+      ids[op.win] = created.winID
+      if (seed.type !== 'Move') ids[seed.tab] = created.tabID
       return
     }
     case 'CreateTab':
-      ids.set(op.tab, await strip.createTab(id(op.window), openURL(op.url)))
+      ids[op.tab] = await strip.createTab(id(op.win), openURL(op.url))
       return
     case 'SetPinned':
       return await strip.setPinned(id(op.tab), op.pinned)
     case 'Ungroup':
       return await strip.ungroup(op.tabIDs)
     case 'MoveGroup': {
-      const windowID = id(op.window)
-      const target = await readAnchorIndex(op.after, windowID, strip, id)
+      const winID = id(op.win)
+      const target = await readAnchorIndex(op.after, winID, strip, id)
       const group = await strip.queryGroup(op.groupID)
-      if (group.windowID !== windowID)
-        return await strip.moveGroup(op.groupID, windowID, target)
+      if (group.winID !== winID)
+        return await strip.moveGroup(op.groupID, winID, target)
       if (group.first === target) return
       // moving right, the group's own tabs leave first.
       const index =
         group.first < target ? target - (group.last - group.first + 1) : target
-      return await strip.moveGroup(op.groupID, windowID, index)
+      return await strip.moveGroup(op.groupID, winID, index)
     }
     case 'Move': {
-      const windowID = id(op.window)
-      const target = await readAnchorIndex(op.after, windowID, strip, id)
+      const winID = id(op.win)
+      const target = await readAnchorIndex(op.after, winID, strip, id)
       const tab = await strip.queryTab(id(op.tab))
-      if (tab.windowID !== windowID)
-        return await strip.moveTab(id(op.tab), windowID, target)
+      if (tab.winID !== winID)
+        return await strip.moveTab(id(op.tab), winID, target)
       if (tab.index === target) return
       return await strip.moveTab(
         id(op.tab),
-        windowID,
+        winID,
         tab.index < target ? target - 1 : target
       )
     }
@@ -128,9 +128,9 @@ async function runOp(
       const groupID = await strip.group(
         op.tabs.map(id),
         typeof op.group === 'number' ? op.group : undefined,
-        id(op.window)
+        id(op.win)
       )
-      if (typeof op.group !== 'number') ids.set(op.group, groupID)
+      if (typeof op.group !== 'number') ids[op.group] = groupID
       return
     }
     case 'SetGroupTitle':
@@ -143,7 +143,7 @@ async function runOp(
 /** the index just after the anchor, in the live browser. */
 async function readAnchorIndex(
   anchor: Readonly<Anchor>,
-  windowID: number,
+  winID: number,
   strip: Readonly<TabStrip>,
   id: (ref: TabRef) => number
 ): Promise<number> {
@@ -152,10 +152,10 @@ async function readAnchorIndex(
     anchor.type === 'AfterTab'
       ? await strip
           .queryTab(id(anchor.tab))
-          .then(tab => ({windowID: tab.windowID, last: tab.index}))
+          .then(tab => ({winID: tab.winID, last: tab.index}))
       : await strip.queryGroup(anchor.groupID)
-  if (found.windowID !== windowID)
-    throw Error(`anchor for window ${windowID} is in window ${found.windowID}`)
+  if (found.winID !== winID)
+    throw Error(`anchor for window ${winID} is in window ${found.winID}`)
   return found.last + 1
 }
 

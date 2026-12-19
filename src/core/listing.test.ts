@@ -19,7 +19,7 @@ test(
   'listing: a reused window with no tab a snap could read lists without ' +
     'throwing',
   () => {
-    const snap = {windows: [{windowID: 1, tabs: []}], groups: []}
+    const snap = {wins: [{id: 1, tabs: []}], groups: []}
     expect(listText(listChanges(snap, read('https://a/\n')))).toBe(
       '  Window - \n+   https://a/'
     )
@@ -46,8 +46,8 @@ async function changes(
   const opening = readOpening(snap, doc)
   return {
     text: listText(listChanges(snap, doc)),
-    closes: [closing.windows.length, closing.tabs.length],
-    opens: [opening.windows.length, opening.tabs.length]
+    closes: [closing.wins.length, closing.tabs.length],
+    opens: [opening.wins.length, opening.tabs.length]
   }
 }
 
@@ -166,13 +166,13 @@ test(
     const snap = await FakeBrowser.of(
       'https://a/ A\n\nhttps://w/ W\nhttps://x/ X\n'
     ).querySnap()
-    const [, win] = snap.windows
+    const [, win] = snap.wins
     const active = {
       ...snap,
-      windows: [snap.windows[0]!, {...win!, activeTabID: win!.tabs[1]!.tabID}]
+      wins: [snap.wins[0]!, {...win!, activeTabID: win!.tabs[1]!.id}]
     }
     const doc = read('https://a/ A\n')
-    expect(readClosing(active, doc).windows.length).toBe(1)
+    expect(readClosing(active, doc).wins.length).toBe(1)
     expect(listText(listChanges(active, doc))).toBe(
       ['- Window - X', '-   https://w/ W', '-   https://x/ X'].join('\n')
     )
@@ -251,22 +251,22 @@ test(
 test('listing: only closing lines carry the IDs a click shows', async () => {
   const snap = await FakeBrowser.of(browserText).querySnap()
   const lines = listChanges(snap, read('https://c/ C\n'))
-  const [first, second] = snap.windows
-  expect(
-    lines.map(ln => [ln.mark, ln.kind, ln.windowID, ln.tabID])
-  ).toStrictEqual([
-    [' ', 'Window', undefined, undefined],
-    ['-', 'Group', undefined, undefined],
-    ['-', 'Tab', first!.windowID, first!.tabs[0]!.tabID],
-    ['-', 'Tab', first!.windowID, first!.tabs[1]!.tabID],
-    // the file ungroups c, so its group closes with b.
-    ['-', 'Group', undefined, undefined],
-    ['-', 'Tab', first!.windowID, first!.tabs[2]!.tabID],
-    [' ', 'Tab', undefined, undefined],
-    ['-', 'Window', second!.windowID, undefined],
-    ['-', 'Tab', second!.windowID, second!.tabs[0]!.tabID],
-    ['-', 'Tab', second!.windowID, second!.tabs[1]!.tabID]
-  ])
+  const [first, second] = snap.wins
+  expect(lines.map(ln => [ln.mark, ln.kind, ln.winID, ln.tabID])).toStrictEqual(
+    [
+      [' ', 'Window', undefined, undefined],
+      ['-', 'Group', undefined, undefined],
+      ['-', 'Tab', first!.id, first!.tabs[0]!.id],
+      ['-', 'Tab', first!.id, first!.tabs[1]!.id],
+      // the file ungroups c, so its group closes with b.
+      ['-', 'Group', undefined, undefined],
+      ['-', 'Tab', first!.id, first!.tabs[2]!.id],
+      [' ', 'Tab', undefined, undefined],
+      ['-', 'Window', second!.id, undefined],
+      ['-', 'Tab', second!.id, second!.tabs[0]!.id],
+      ['-', 'Tab', second!.id, second!.tabs[1]!.id]
+    ]
+  )
 })
 
 test(

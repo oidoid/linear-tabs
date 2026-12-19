@@ -16,7 +16,7 @@ export type ListLine = {
   kind: 'Window' | 'Group' | 'Tab' | 'Gap' | 'Text'
   text: string
   /** a closing line's, so a click can show it. */
-  windowID?: number | undefined
+  winID?: number | undefined
   /** a closing line's, so a click can show it. */
   tabID?: number | undefined
 }
@@ -47,23 +47,23 @@ export function listChanges(
   const matching = match(doc, snap)
   const matchedTabs = new Set(matching.tabs.values())
   const docWinBySnap = new Map(
-    [...matching.windows].map(([win, snapWin]) => [snapWin, win])
+    [...matching.wins].map(([win, snapWin]) => [snapWin, win])
   )
   const blocks: ListLine[][] = []
   for (const win of doc.wins) {
-    const snapWin = matching.windows.get(win)
+    const snapWin = matching.wins.get(win)
     const lines = snapWin
-      ? reusedWindow(snap, win, snapWin, matching.tabs, matchedTabs)
-      : newWindow(win)
+      ? reusedWin(snap, win, snapWin, matching.tabs, matchedTabs)
+      : newWin(win)
     blocks.push(lines)
   }
   // a closing window goes after the block of the browser window before it.
   let at = 0
   const placed: {after: number; lines: ListLine[]}[] = []
-  for (const snapWin of snap.windows) {
+  for (const snapWin of snap.wins) {
     const win = docWinBySnap.get(snapWin)
     if (win) at = doc.wins.indexOf(win) + 1
-    else placed.push({after: at, lines: closingWindow(snap, snapWin)})
+    else placed.push({after: at, lines: closingWin(snap, snapWin)})
   }
   const lines: ListLine[] = []
   for (let i = 0; i <= blocks.length; i++) {
@@ -81,7 +81,7 @@ export function listChanges(
  * else before the one after; a pin or group closing whole is its own block,
  * after the tab before it.
  */
-function reusedWindow(
+function reusedWin(
   snap: Readonly<Snap>,
   win: Readonly<Win>,
   snapWin: Readonly<WinSnap>,
@@ -90,8 +90,7 @@ function reusedWindow(
 ): ListLine[] {
   // undefined for a window with no tab a snap could read, eg all loading.
   const active: TabSnap | undefined =
-    snapWin.tabs.find(tab => tab.tabID === snapWin.activeTabID) ??
-    snapWin.tabs[0]
+    snapWin.tabs.find(tab => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0]
   const after = new Map<TabSnap | undefined, ListLine[]>()
   const before = new Map<TabSnap, ListLine[]>()
   const add = (
@@ -192,8 +191,7 @@ function blockKey(tab: Readonly<TabSnap>): string | undefined {
 
 /** a closing pin or group's line. */
 function closingGroup(snap: Readonly<Snap>, tab: Readonly<TabSnap>): ListLine {
-  const title =
-    snap.groups.find(group => group.groupID === tab.groupID)?.title ?? ''
+  const title = snap.groups.find(group => group.id === tab.groupID)?.title ?? ''
   return {
     mark: '-',
     indent: unit,
@@ -203,7 +201,7 @@ function closingGroup(snap: Readonly<Snap>, tab: Readonly<TabSnap>): ListLine {
 }
 
 /** a window the file opens: every line marked +. */
-function newWindow(win: Readonly<Win>): ListLine[] {
+function newWin(win: Readonly<Win>): ListLine[] {
   const first = tabsOf(win)[0]
   const lines: ListLine[] = [
     {
@@ -228,20 +226,19 @@ function newWindow(win: Readonly<Win>): ListLine[] {
  * a browser window nothing in the file reuses: every line marked -, in browser
  * order.
  */
-function closingWindow(
+function closingWin(
   snap: Readonly<Snap>,
   snapWin: Readonly<WinSnap>
 ): ListLine[] {
   const active =
-    snapWin.tabs.find(tab => tab.tabID === snapWin.activeTabID) ??
-    snapWin.tabs[0]
+    snapWin.tabs.find(tab => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0]
   const lines: ListLine[] = [
     {
       mark: '-',
       indent: '',
       kind: 'Window',
       text: `Window - ${active ? cleanName(active.title) || active.url : ''}`,
-      windowID: snapWin.windowID
+      winID: snapWin.id
     }
   ]
   let block: string | undefined
@@ -264,8 +261,8 @@ function closingTab(
     indent: unit.repeat(depth),
     kind: 'Tab',
     text: tabLineText(tab.url, tab.title),
-    windowID: snapWin.windowID,
-    tabID: tab.tabID
+    winID: snapWin.id,
+    tabID: tab.id
   }
 }
 
@@ -293,27 +290,27 @@ function fileGroup(
  * over any kept tab; each other unchanged run of two or more becomes one …
  * line.
  */
-function collapse(window: readonly ListLine[]): ListLine[] {
+function collapse(span: readonly ListLine[]): ListLine[] {
   const keep = new Set([0])
-  for (const [i, line] of window.entries()) {
+  for (const [i, line] of span.entries()) {
     if (line.mark === ' ') continue
     for (let near = i - ctxLines; near <= i + ctxLines; near++)
-      if (near >= 0 && near < window.length) keep.add(near)
+      if (near >= 0 && near < span.length) keep.add(near)
   }
   for (const i of [...keep]) {
-    if (window[i]!.kind !== 'Tab' || window[i]!.indent.length < 4) continue
+    if (span[i]!.kind !== 'Tab' || span[i]!.indent.length < 4) continue
     for (let up = i - 1; up > 0; up--)
-      if (window[up]!.kind === 'Group') {
+      if (span[up]!.kind === 'Group') {
         keep.add(up)
         break
       }
   }
   const lines: ListLine[] = []
-  for (const [i, line] of window.entries()) {
+  for (const [i, line] of span.entries()) {
     // a … for one line saves nothing, so the line shows.
     if (
       keep.has(i) ||
-      (keep.has(i - 1) && (i + 1 === window.length || keep.has(i + 1)))
+      (keep.has(i - 1) && (i + 1 === span.length || keep.has(i + 1)))
     )
       lines.push(line)
     else if (keep.has(i - 1))

@@ -24,14 +24,14 @@ export type Seed =
 
 export type Op =
   | {
-      type: 'CreateWindow'
-      window: NewRef
+      type: 'CreateWin'
+      win: NewRef
       seed: Seed
     }
   | {
       type: 'CreateTab'
       tab: NewRef
-      window: WinRef
+      win: WinRef
       url: string
     }
   | {type: 'SetPinned'; tab: TabRef; pinned: boolean}
@@ -39,20 +39,20 @@ export type Op =
   | {
       type: 'MoveGroup'
       groupID: number
-      window: WinRef
+      win: WinRef
       after: Anchor
     }
   | {
       type: 'Move'
       tab: TabRef
-      window: WinRef
+      win: WinRef
       after: Anchor
     }
   | {
       type: 'Group'
       tabs: TabRef[]
       group: GroupRef
-      window: WinRef
+      win: WinRef
     }
   | {
       type: 'SetGroupTitle'
@@ -64,7 +64,7 @@ export type Op =
 /** what a file edit would close, for the confirmation (readme: Safety). */
 export type Closing = {
   tabs: TabSnap[]
-  windows: WinCount[]
+  wins: WinCount[]
 }
 
 /** a window and its tab count, as a confirm counts them. */
@@ -87,26 +87,25 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
   const matching = match(doc, snap)
   let count = 0
   const newRef = (): NewRef => `new-${count++}`
-  const windowRefs = new Map<Win, WinRef>()
+  const winRefs = new Map<Win, WinRef>()
   for (const win of doc.wins)
-    windowRefs.set(win, matching.windows.get(win)?.windowID ?? newRef())
+    winRefs.set(win, matching.wins.get(win)?.id ?? newRef())
   const tabRefs = new Map<Tab, TabRef>()
   for (const tab of doc.wins.flatMap(tabsOf))
-    tabRefs.set(tab, matching.tabs.get(tab)?.tabID ?? newRef())
+    tabRefs.set(tab, matching.tabs.get(tab)?.id ?? newRef())
   const groupRefs = new Map<Group, GroupRef>()
   for (const group of groupsOf(doc))
-    groupRefs.set(group, matching.groups.get(group)?.groupID ?? newRef())
+    groupRefs.set(group, matching.groups.get(group)?.id ?? newRef())
 
   // tabs already in their matched group, which move with it as a block.
   const staying = new Set<Tab>()
   for (const [group, groupSnap] of matching.groups)
     for (const tab of group.tabs)
-      if (matching.tabs.get(tab)?.groupID === groupSnap.groupID)
-        staying.add(tab)
+      if (matching.tabs.get(tab)?.groupID === groupSnap.id) staying.add(tab)
 
   const snapTabs = new Map(
-    snap.windows.flatMap(win =>
-      win.tabs.map(tab => [tab.tabID, {tab, windowID: win.windowID}] as const)
+    snap.wins.flatMap(win =>
+      win.tabs.map(tab => [tab.id, {tab, winID: win.id}] as const)
     )
   )
   const ops: Op[] = []
@@ -118,17 +117,17 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
 
   // 1. new windows.
   for (const win of doc.wins) {
-    const windowRef = windowRefs.get(win)!
-    if (matching.windows.has(win)) continue
-    touched.add(windowRef)
+    const winRef = winRefs.get(win)!
+    if (matching.wins.has(win)) continue
+    touched.add(winRef)
     const tabs = tabsOf(win)
     const moving = tabs.find(tab => matching.tabs.has(tab) && !staying.has(tab))
     const opening = tabs.find(tab => !matching.tabs.has(tab))
     let seed: Seed
     if (moving) {
       seeds.add(moving)
-      seed = {type: 'Move', tabID: matching.tabs.get(moving)!.tabID}
-      touched.add(snapTabs.get(seed.tabID)!.windowID)
+      seed = {type: 'Move', tabID: matching.tabs.get(moving)!.id}
+      touched.add(snapTabs.get(seed.tabID)!.winID)
     } else if (opening) {
       created.add(opening)
       seed = {
@@ -141,7 +140,7 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
       blanks.push(tab)
       seed = {type: 'Blank', tab}
     }
-    ops.push({type: 'CreateWindow', window: windowRef as NewRef, seed})
+    ops.push({type: 'CreateWin', win: winRef as NewRef, seed})
   }
 
   // 2. new tabs.
@@ -149,11 +148,11 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
     for (const tab of tabsOf(win)) {
       if (matching.tabs.has(tab) || created.has(tab)) continue
       created.add(tab)
-      touched.add(windowRefs.get(win)!)
+      touched.add(winRefs.get(win)!)
       ops.push({
         type: 'CreateTab',
         tab: tabRefs.get(tab) as NewRef,
-        window: windowRefs.get(win)!,
+        win: winRefs.get(win)!,
         url: tab.url
       })
     }
@@ -169,11 +168,11 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
         const tabSnap = matching.tabs.get(tab)
         const current = tabSnap ?? {pinned: false, groupID: noGroupID}
         if (current.pinned !== pinned) {
-          touched.add(windowRefs.get(win)!)
-          if (tabSnap) touched.add(snapTabs.get(tabSnap.tabID)!.windowID)
+          touched.add(winRefs.get(win)!)
+          if (tabSnap) touched.add(snapTabs.get(tabSnap.id)!.winID)
           ops.push({type: 'SetPinned', tab: tabRefs.get(tab)!, pinned})
         }
-        const groupID = group && matching.groups.get(group)?.groupID
+        const groupID = group && matching.groups.get(group)?.id
         if (
           tabSnap &&
           !pinned &&
@@ -181,9 +180,9 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
           tabSnap.groupID !== noGroupID &&
           tabSnap.groupID !== groupID
         ) {
-          touched.add(windowRefs.get(win)!)
-          touched.add(snapTabs.get(tabSnap.tabID)!.windowID)
-          ungroup.push(tabSnap.tabID)
+          touched.add(winRefs.get(win)!)
+          touched.add(snapTabs.get(tabSnap.id)!.winID)
+          ungroup.push(tabSnap.id)
         }
       }
     }
@@ -192,16 +191,16 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
 
   // 5 and 6. groups and tabs into place, left to right, each after the one
   // before it, so no tab lands inside another group.
-  const targetWindows = new Map<number, Win>()
+  const targetWins = new Map<number, Win>()
   for (const win of doc.wins)
     for (const tab of tabsOf(win)) {
       const tabSnap = matching.tabs.get(tab)
-      if (tabSnap) targetWindows.set(tabSnap.tabID, win)
+      if (tabSnap) targetWins.set(tabSnap.id, win)
     }
   const joins: Op[] = []
   const reorders: Op[] = []
   for (const win of doc.wins) {
-    const windowRef = windowRefs.get(win)!
+    const winRef = winRefs.get(win)!
     const groups = win.nodes.filter(
       node => node.type === 'Group' && !node.pinned
     ) as Group[]
@@ -209,15 +208,15 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
       groups.map(group => [group, group.tabs.filter(tab => !staying.has(tab))])
     )
     const inPlace =
-      !touched.has(windowRef) &&
+      !touched.has(winRef) &&
       groups.every(
         group => matching.groups.has(group) && !joiners.get(group)!.length
       ) &&
       sameIDs(
-        snap.windows
-          .find(winSnap => winSnap.windowID === windowRef)!
-          .tabs.filter(tab => targetWindows.get(tab.tabID) === win)
-          .map(tab => tab.tabID),
+        snap.wins
+          .find(winSnap => winSnap.id === winRef)!
+          .tabs.filter(tab => targetWins.get(tab.id) === win)
+          .map(tab => tab.id),
         tabsOf(win).map(tab => tabRefs.get(tab)!)
       )
     if (inPlace) continue
@@ -237,17 +236,17 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
       if (node.type === 'Group' && !node.pinned && groupSnap) {
         ops.push({
           type: 'MoveGroup',
-          groupID: groupSnap.groupID,
-          window: windowRef,
+          groupID: groupSnap.id,
+          win: winRef,
           after
         })
-        after = {type: 'AfterGroup', groupID: groupSnap.groupID}
+        after = {type: 'AfterGroup', groupID: groupSnap.id}
         const tabs = joiners.get(node)!
         for (const tab of tabs) {
           ops.push({
             type: 'Move',
             tab: tabRefs.get(tab)!,
-            window: windowRef,
+            win: winRef,
             after
           })
           after = {type: 'AfterTab', tab: tabRefs.get(tab)!}
@@ -256,8 +255,8 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
           joins.push({
             type: 'Group',
             tabs: tabs.map(tab => tabRefs.get(tab)!),
-            group: groupSnap.groupID,
-            window: windowRef
+            group: groupSnap.id,
+            win: winRef
           })
         // joining appends to the group, so put its tabs in order after.
         const joined = [
@@ -276,7 +275,7 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
             reorders.push({
               type: 'Move',
               tab: tabRefs.get(tab)!,
-              window: windowRef,
+              win: winRef,
               after: member
             })
             member = {type: 'AfterTab', tab: tabRefs.get(tab)!}
@@ -289,7 +288,7 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
         ops.push({
           type: 'Move',
           tab: tabRefs.get(tab)!,
-          window: windowRef,
+          win: winRef,
           after
         })
         after = {type: 'AfterTab', tab: tabRefs.get(tab)!}
@@ -299,7 +298,7 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
           type: 'Group',
           tabs: tabs.map(tab => tabRefs.get(tab)!),
           group: groupRefs.get(node)!,
-          window: windowRef
+          win: winRef
         })
     }
   }
@@ -323,8 +322,8 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
   // 9. closes. a window closes when its last tab closes or moves.
   const matched = new Set(matching.tabs.values())
   const closing = [
-    ...snap.windows.flatMap(win =>
-      win.tabs.filter(tab => !matched.has(tab)).map(tab => tab.tabID)
+    ...snap.wins.flatMap(win =>
+      win.tabs.filter(tab => !matched.has(tab)).map(tab => tab.id)
     ),
     ...blanks
   ]
@@ -340,11 +339,11 @@ export function readClosing(snap: Readonly<Snap>, doc: Readonly<Doc>): Closing {
   const matching = match(doc, snap)
   const matchedTabs = new Set(matching.tabs.values())
   // a window the file reuses stays open, even when all its tabs change.
-  const reused = new Set(matching.windows.values())
-  const tabs = snap.windows
+  const reused = new Set(matching.wins.values())
+  const tabs = snap.wins
     .flatMap(win => win.tabs)
     .filter(tab => !matchedTabs.has(tab))
-  const windows = snap.windows.flatMap((win, i) =>
+  const wins = snap.wins.flatMap((win, i) =>
     !reused.has(win) && win.tabs.every(tab => !matchedTabs.has(tab))
       ? [
           {
@@ -355,13 +354,13 @@ export function readClosing(snap: Readonly<Snap>, doc: Readonly<Doc>): Closing {
         ]
       : []
   )
-  return {tabs, windows}
+  return {tabs, wins}
 }
 
 /** what a file edit would open: tabs and windows (readme: Safety). */
 export type Opening = {
   tabs: Tab[]
-  windows: WinCount[]
+  wins: WinCount[]
 }
 
 /**
@@ -371,8 +370,8 @@ export type Opening = {
 export function readOpening(snap: Readonly<Snap>, doc: Readonly<Doc>): Opening {
   const matching = match(doc, snap)
   const tabs = doc.wins.flatMap(tabsOf).filter(tab => !matching.tabs.has(tab))
-  const windows = doc.wins.flatMap((win, i) =>
-    !matching.windows.has(win)
+  const wins = doc.wins.flatMap((win, i) =>
+    !matching.wins.has(win)
       ? [
           {
             position: i + 1,
@@ -382,7 +381,7 @@ export function readOpening(snap: Readonly<Snap>, doc: Readonly<Doc>): Opening {
         ]
       : []
   )
-  return {tabs, windows}
+  return {tabs, wins}
 }
 
 /**
@@ -425,20 +424,20 @@ export function readOtherChanges(
  */
 function countMoves(snap: Readonly<Snap>, doc: Readonly<Doc>): number {
   const matching = match(doc, snap)
-  const was = new Map<TabSnap, {windowID: number; index: number}>()
-  for (const winSnap of snap.windows)
+  const was = new Map<TabSnap, {winID: number; index: number}>()
+  for (const winSnap of snap.wins)
     for (const [index, tabSnap] of winSnap.tabs.entries())
-      was.set(tabSnap, {windowID: winSnap.windowID, index})
+      was.set(tabSnap, {winID: winSnap.id, index})
   let moves = 0
   for (const win of doc.wins) {
-    const windowID = matching.windows.get(win)?.windowID
+    const winID = matching.wins.get(win)?.id
     const kept: number[] = []
     for (const tab of tabsOf(win)) {
       const tabSnap = matching.tabs.get(tab)
       if (!tabSnap) continue
       // every matched tab is in a snap window, so it has a place.
       const from = was.get(tabSnap)!
-      if (from.windowID === windowID) kept.push(from.index)
+      if (from.winID === winID) kept.push(from.index)
       else moves++
     }
     moves += kept.length - longestRising(kept)
@@ -479,7 +478,7 @@ function indexOf(
   tabs: ReadonlyMap<Tab, TabSnap>
 ): number {
   const tabSnap = tabs.get(tab)!
-  for (const win of snap.windows) {
+  for (const win of snap.wins) {
     const i = win.tabs.indexOf(tabSnap)
     if (i !== -1) return i
   }

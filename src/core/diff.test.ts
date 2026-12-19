@@ -116,7 +116,7 @@ test('diff: a new window seeded by moving an existing tab', async () => {
     await browser.querySnap(),
     read('https://a/\n\nhttps://b/\n')
   )
-  expect(ops[0]).toMatchObject({type: 'CreateWindow', seed: {type: 'Move'}})
+  expect(ops[0]).toMatchObject({type: 'CreateWin', seed: {type: 'Move'}})
   await sync(browser, 'https://a/\n\nhttps://b/\n')
 })
 
@@ -136,17 +136,17 @@ test('diff: a title edited by hand gives no ops', async () => {
 
 test('diff: reuses the startup new tab window', async () => {
   const browser = FakeBrowser.of('chrome://newtab/\n')
-  const windowID = browser.windows[0]!.windowID
+  const winID = browser.wins[0]!.id
   await sync(browser, 'https://a/\nhttps://b/\n')
-  expect(browser.windows.map(win => win.windowID)).toStrictEqual([windowID])
+  expect(browser.wins.map(win => win.id)).toStrictEqual([winID])
 })
 
 test('diff: an empty file reduces the browser to one new tab', async () => {
   const browser = FakeBrowser.of('https://a/\nhttps://b/\n\nhttps://c/\n')
   await apply(read(''), browser)
-  expect(
-    browser.windows.map(win => win.tabs.map(tab => tab.url))
-  ).toStrictEqual([['chrome://newtab/']])
+  expect(browser.wins.map(win => win.tabs.map(tab => tab.url))).toStrictEqual([
+    ['chrome://newtab/']
+  ])
 })
 
 test(
@@ -172,10 +172,10 @@ test('diff: opening counts tabs and windows', async () => {
   )
   expect({
     tabs: opening.tabs.map(tab => tab.url),
-    windows: opening.windows.length
+    wins: opening.wins.length
   }).toStrictEqual({
     tabs: ['https://b/', 'https://c/', 'https://d/'],
-    windows: 1
+    wins: 1
   })
 })
 
@@ -190,10 +190,10 @@ test(
     )
     expect({
       tabs: opening.tabs.length,
-      windows: opening.windows
+      wins: opening.wins
     }).toStrictEqual({
       tabs: 1,
-      windows: [{position: 3, tabs: 1, blank: true}]
+      wins: [{position: 3, tabs: 1, blank: true}]
     })
   }
 )
@@ -201,7 +201,7 @@ test(
 test('diff: closing marks a window of only new tabs blank', async () => {
   const browser = FakeBrowser.of('https://a/\n\nchrome://newtab/\n')
   expect(
-    readClosing(await browser.querySnap(), read('https://a/\n')).windows
+    readClosing(await browser.querySnap(), read('https://a/\n')).wins
   ).toStrictEqual([{position: 2, tabs: 1, blank: true}])
 })
 
@@ -210,10 +210,10 @@ test('diff: closing counts tabs and windows', async () => {
   const closing = readClosing(await browser.querySnap(), read('https://a/\n'))
   expect({
     tabs: closing.tabs.map(tab => tab.url),
-    windows: closing.windows.length
+    wins: closing.wins.length
   }).toStrictEqual({
     tabs: ['https://b/', 'https://c/'],
-    windows: 1
+    wins: 1
   })
 })
 
@@ -250,12 +250,12 @@ async function sync(from: string | FakeBrowser, to: string): Promise<void> {
   expect(untitled(written)).toBe(untitled(doc))
   const closed = new Set(browser.closed)
   expect(
-    [...matching.tabs.values()].filter(tab => closed.has(tab.tabID))
+    [...matching.tabs.values()].filter(tab => closed.has(tab.id))
   ).toStrictEqual([])
-  const groupIDs = new Set(after.groups.map(group => group.groupID))
+  const groupIDs = new Set(after.groups.map(group => group.id))
   expect(
     [...matching.groups.values()]
-      .filter(group => !groupIDs.has(group.groupID))
+      .filter(group => !groupIDs.has(group.id))
       .map(group => group.title)
   ).toStrictEqual([])
   expect(diff(after, doc)).toStrictEqual([])
@@ -274,12 +274,12 @@ function expectReuse(
   closedIDs: readonly number[]
 ): void {
   const key = (url: string): string => (isNewTab(url) ? 'newtab' : url)
-  const beforeTabs = before.windows.flatMap(win => win.tabs)
-  const afterTabs = after.windows.flatMap(win => win.tabs)
-  const beforeIDs = new Set(beforeTabs.map(tab => tab.tabID))
-  const afterIDs = new Set(afterTabs.map(tab => tab.tabID))
-  const closed = beforeTabs.filter(tab => closedIDs.includes(tab.tabID))
-  const opened = afterTabs.filter(tab => !beforeIDs.has(tab.tabID))
+  const beforeTabs = before.wins.flatMap(win => win.tabs)
+  const afterTabs = after.wins.flatMap(win => win.tabs)
+  const beforeIDs = new Set(beforeTabs.map(tab => tab.id))
+  const afterIDs = new Set(afterTabs.map(tab => tab.id))
+  const closed = beforeTabs.filter(tab => closedIDs.includes(tab.id))
+  const opened = afterTabs.filter(tab => !beforeIDs.has(tab.id))
   const count = (urls: readonly string[]): Map<string, number> =>
     urls.reduce(
       (counts, url) => counts.set(key(url), (counts.get(key(url)) ?? 0) + 1),
@@ -306,43 +306,40 @@ function expectReuse(
   const lostTab = (ids: readonly number[]): boolean =>
     ids.some(id => closedIDs.includes(id) && !afterIDs.has(id))
   const groupTabs = (groupID: number): number[] =>
-    beforeTabs.filter(tab => tab.groupID === groupID).map(tab => tab.tabID)
-  const afterGroupIDs = new Set(after.groups.map(group => group.groupID))
-  const beforeGroupIDs = new Set(before.groups.map(group => group.groupID))
+    beforeTabs.filter(tab => tab.groupID === groupID).map(tab => tab.id)
+  const afterGroupIDs = new Set(after.groups.map(group => group.id))
+  const beforeGroupIDs = new Set(before.groups.map(group => group.id))
   const reusableGroupLost = before.groups.filter(
-    group =>
-      !afterGroupIDs.has(group.groupID) && lostTab(groupTabs(group.groupID))
+    group => !afterGroupIDs.has(group.id) && lostTab(groupTabs(group.id))
   )
   const createdGroups = after.groups.filter(
-    group => !beforeGroupIDs.has(group.groupID)
+    group => !beforeGroupIDs.has(group.id)
   )
   expect(
     createdGroups.filter(group =>
-      reusableGroupLost.some(lost => lost.windowID === group.windowID)
+      reusableGroupLost.some(lost => lost.winID === group.winID)
     )
   ).toStrictEqual([])
-  const afterWindowIDs = new Set(after.windows.map(win => win.windowID))
-  const beforeWindowIDs = new Set(before.windows.map(win => win.windowID))
+  const afterWinIDs = new Set(after.wins.map(win => win.id))
+  const beforeWinIDs = new Set(before.wins.map(win => win.id))
   // a closed tab holds its window only if no kept tab of its group carries
   // the group, and it, away first.
   const keptGroupIDs = new Set(
-    beforeTabs.filter(tab => afterIDs.has(tab.tabID)).map(tab => tab.groupID)
+    beforeTabs.filter(tab => afterIDs.has(tab.id)).map(tab => tab.groupID)
   )
-  const reusableWindowLost = before.windows.some(
+  const reusableWinLost = before.wins.some(
     win =>
-      !afterWindowIDs.has(win.windowID) &&
+      !afterWinIDs.has(win.id) &&
       lostTab(
         win.tabs
           .filter(
             tab => tab.groupID === noGroupID || !keptGroupIDs.has(tab.groupID)
           )
-          .map(tab => tab.tabID)
+          .map(tab => tab.id)
       )
   )
-  const createdWindows = after.windows.filter(
-    win => !beforeWindowIDs.has(win.windowID)
-  )
-  if (reusableWindowLost) expect(createdWindows).toStrictEqual([])
+  const createdWins = after.wins.filter(win => !beforeWinIDs.has(win.id))
+  if (reusableWinLost) expect(createdWins).toStrictEqual([])
 }
 
 /** the reading without titles, and with every new tab URL alike. */
@@ -407,14 +404,14 @@ function randomText(rnd: () => number): string {
   )
   let tabID = 1
   let groupID = 1000
-  const windows: Snap['windows'][number][] = []
+  const wins: Snap['wins'][number][] = []
   const groups: Snap['groups'][number][] = []
   for (let w = 0; w < 1 + pick(3); w++) {
-    const windowID = w + 1
-    const tabs: Snap['windows'][number]['tabs'][number][] = []
+    const winID = w + 1
+    const tabs: Snap['wins'][number]['tabs'][number][] = []
     const add = (pinned: boolean, group: number): void => {
       tabs.push({
-        tabID: tabID++,
+        id: tabID++,
         url: urls[pick(urls.length)]!,
         title: '',
         pinned,
@@ -428,12 +425,12 @@ function randomText(rnd: () => number): string {
         continue
       }
       const id = groupID++
-      groups.push({groupID: id, windowID, title: names[pick(names.length)]!})
+      groups.push({id: id, winID, title: names[pick(names.length)]!})
       for (let t = 0; t < 1 + pick(3); t++) add(false, id)
     }
-    windows.push({windowID, tabs})
+    wins.push({id: winID, tabs})
   }
-  return serialize(merge(undefined, {windows, groups}, new Map(), new Map()))
+  return serialize(merge(undefined, {wins, groups}, new Map(), new Map()))
 }
 
 test(
@@ -443,9 +440,9 @@ test(
     const browser = FakeBrowser.of('https://a/\n')
     const created: (string | undefined)[] = []
     const createTab = browser.createTab.bind(browser)
-    browser.createTab = async (windowID, url) => {
+    browser.createTab = async (winID, url) => {
       created.push(url)
-      return await createTab(windowID, url)
+      return await createTab(winID, url)
     }
     expect(
       await apply(
@@ -454,7 +451,7 @@ test(
       )
     ).toStrictEqual([])
     expect(created).toStrictEqual([undefined, undefined, 'https://b/'])
-    expect(browser.windows[0]!.tabs.map(tab => tab.url)).toStrictEqual([
+    expect(browser.wins[0]!.tabs.map(tab => tab.url)).toStrictEqual([
       'https://a/',
       'chrome://newtab/',
       'chrome://newtab/',
@@ -510,13 +507,11 @@ test(
     const browser = FakeBrowser.of(
       'https://a/\nhttps://a/\nhttps://a/\n\nhttps://a/\n'
     )
-    const [first, second, , other] = browser.windows.flatMap(win =>
-      win.tabs.map(tab => tab.tabID)
+    const [first, second, , other] = browser.wins.flatMap(win =>
+      win.tabs.map(tab => tab.id)
     )
     await sync(browser, 'https://a/\nhttps://a/\n\nhttps://a/\nhttps://a/\n')
-    const [kept, opened] = browser.windows.map(win =>
-      win.tabs.map(tab => tab.tabID)
-    )
+    const [kept, opened] = browser.wins.map(win => win.tabs.map(tab => tab.id))
     expect(kept).toStrictEqual([first!, second!])
     expect(opened?.[0]).toBe(other)
     expect(opened?.length).toBe(2)
@@ -605,9 +600,9 @@ test(
 
 test('reuse: a window whose tabs all changed is kept', async () => {
   const browser = FakeBrowser.of('https://a/\n\nhttps://b/\nhttps://c/\n')
-  const windowIDs = browser.windows.map(win => win.windowID)
+  const winIDs = browser.wins.map(win => win.id)
   await sync(browser, 'https://a/\n\nhttps://d/\nhttps://e/\n')
-  expect(browser.windows.map(win => win.windowID)).toStrictEqual(windowIDs)
+  expect(browser.wins.map(win => win.id)).toStrictEqual(winIDs)
 })
 
 test(
@@ -618,7 +613,7 @@ test(
       await browser.querySnap(),
       read('https://a/\nhttps://b/\nhttps://c/\n')
     )
-    expect(closing).toStrictEqual({tabs: [], windows: []})
+    expect(closing).toStrictEqual({tabs: [], wins: []})
   }
 )
 
@@ -633,10 +628,10 @@ test(
     )
     expect({
       tabs: closing.tabs.map(tab => tab.url),
-      windows: closing.windows.length
+      wins: closing.wins.length
     }).toStrictEqual({
       tabs: ['https://b/', 'https://c/'],
-      windows: 0 // the ops reuse it for d, so the window stays.
+      wins: 0 // the ops reuse it for d, so the window stays.
     })
   }
 )
@@ -644,6 +639,6 @@ test(
 /** each URL's tab ID. */
 function tabIDs(browser: FakeBrowser): {[url: string]: number} {
   return Object.fromEntries(
-    browser.windows.flatMap(win => win.tabs.map(tab => [tab.url, tab.tabID]))
+    browser.wins.flatMap(win => win.tabs.map(tab => [tab.url, tab.id]))
   )
 }
