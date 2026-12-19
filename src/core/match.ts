@@ -13,18 +13,17 @@ import {isNewTab, newTabURL} from './url.ts'
 
 /** how the file's windows, tabs, and groups correlate with the browser's. */
 export type Matching = {
-  windows: ReadonlyMap<Win, WinSnap>
+  wins: ReadonlyMap<Win, WinSnap>
   tabs: ReadonlyMap<Tab, TabSnap>
   groups: ReadonlyMap<Group, GroupSnap>
 }
 
 /** see the readme: Tab and Group Reuse. */
 export function match(doc: Readonly<Doc>, snap: Readonly<Snap>): Matching {
-  const windows = matchWindows(doc, snap)
-  let tabs = matchTabs(doc, snap, windows)
-  if (pairLeftoverWindows(doc, snap, windows, tabs))
-    tabs = matchTabs(doc, snap, windows)
-  return {windows, tabs, groups: matchGroups(doc, snap, windows, tabs)}
+  const wins = matchWins(doc, snap)
+  let tabs = matchTabs(doc, snap, wins)
+  if (pairLeftoverWins(doc, snap, wins, tabs)) tabs = matchTabs(doc, snap, wins)
+  return {wins, tabs, groups: matchGroups(doc, snap, wins, tabs)}
 }
 
 /** a window's tabs in order, pinned first. */
@@ -59,7 +58,7 @@ function countKeys(urls: readonly string[]): Map<string, number> {
   return counts
 }
 
-function matchWindows(
+function matchWins(
   doc: Readonly<Doc>,
   snap: Readonly<Snap>
 ): Map<Win, WinSnap> {
@@ -82,7 +81,7 @@ function matchWindows(
         node.type === 'Group' && !node.pinned ? node.tabs : []
       )
     )
-    for (const [snapIndex, winSnap] of snap.windows.entries()) {
+    for (const [snapIndex, winSnap] of snap.wins.entries()) {
       let overlap = 0
       for (const [key, count] of countKeys(winSnap.tabs.map(tab => tab.url)))
         overlap += Math.min(count, fileCounts.get(key) ?? 0)
@@ -108,28 +107,28 @@ function matchWindows(
       l.fileIndex - r.fileIndex ||
       l.snapIndex - r.snapIndex
   )
-  const windows = new Map<Win, WinSnap>()
+  const wins = new Map<Win, WinSnap>()
   const used = new Set<WinSnap>()
   for (const pair of pairs) {
     const win = doc.wins[pair.fileIndex]!
-    const winSnap = snap.windows[pair.snapIndex]!
-    if (windows.has(win) || used.has(winSnap)) continue
-    windows.set(win, winSnap)
+    const winSnap = snap.wins[pair.snapIndex]!
+    if (wins.has(win) || used.has(winSnap)) continue
+    wins.set(win, winSnap)
     used.add(winSnap)
   }
   // reuse windows holding only new tabs, such as the one Chrome opens at
   // startup, instead of asking to close them.
-  const blanks = snap.windows.filter(
+  const blanks = snap.wins.filter(
     winSnap =>
       !used.has(winSnap) && winSnap.tabs.every(tab => isNewTab(tab.url))
   )
   for (const win of doc.wins) {
-    if (windows.has(win)) continue
+    if (wins.has(win)) continue
     const winSnap = blanks.shift()
     if (!winSnap) break
-    windows.set(win, winSnap)
+    wins.set(win, winSnap)
   }
-  return windows
+  return wins
 }
 
 /**
@@ -141,10 +140,10 @@ function matchWindows(
  * or in a group none of whose tabs is kept, which can't move as a block.
  * returns whether it paired any.
  */
-function pairLeftoverWindows(
+function pairLeftoverWins(
   doc: Readonly<Doc>,
   snap: Readonly<Snap>,
-  windows: Map<Win, WinSnap>,
+  wins: Map<Win, WinSnap>,
   tabs: ReadonlyMap<Tab, TabSnap>
 ): boolean {
   const matchedTabs = new Set(tabs.values())
@@ -152,17 +151,17 @@ function pairLeftoverWindows(
   const stays = (tab: Readonly<TabSnap>): boolean =>
     !matchedTabs.has(tab) &&
     (tab.groupID === noGroupID || !keptGroupIDs.has(tab.groupID))
-  const used = new Set(windows.values())
-  const leftovers = snap.windows.filter(winSnap => !used.has(winSnap))
+  const used = new Set(wins.values())
+  const leftovers = snap.wins.filter(winSnap => !used.has(winSnap))
   let paired = false
   for (const win of doc.wins) {
-    if (windows.has(win)) continue
+    if (wins.has(win)) continue
     const opens = tabsOf(win).some(tab => !tabs.has(tab))
     const index = leftovers.findIndex(
       winSnap => opens || winSnap.tabs.some(stays)
     )
     if (index === -1) continue
-    windows.set(win, leftovers.splice(index, 1)[0]!)
+    wins.set(win, leftovers.splice(index, 1)[0]!)
     paired = true
   }
   return paired
@@ -171,20 +170,17 @@ function pairLeftoverWindows(
 function matchTabs(
   doc: Readonly<Doc>,
   snap: Readonly<Snap>,
-  windows: ReadonlyMap<Win, WinSnap>
+  wins: ReadonlyMap<Win, WinSnap>
 ): Map<Tab, TabSnap> {
   const tabs = new Map<Tab, TabSnap>()
-  for (const [win, winSnap] of windows)
-    pairTabs(tabs, tabsOf(win), winSnap.tabs)
+  for (const [win, winSnap] of wins) pairTabs(tabs, tabsOf(win), winSnap.tabs)
   // then across windows, so a tab that changes window moves instead of
   // reloading.
   const matched = new Set(tabs.values())
   pairTabs(
     tabs,
     doc.wins.flatMap(tabsOf).filter(tab => !tabs.has(tab)),
-    snap.windows
-      .flatMap(winSnap => winSnap.tabs)
-      .filter(tab => !matched.has(tab))
+    snap.wins.flatMap(winSnap => winSnap.tabs).filter(tab => !matched.has(tab))
   )
   return tabs
 }
@@ -205,7 +201,7 @@ function pairTabs(
 function matchGroups(
   doc: Readonly<Doc>,
   snap: Readonly<Snap>,
-  windows: ReadonlyMap<Win, WinSnap>,
+  wins: ReadonlyMap<Win, WinSnap>,
   tabs: ReadonlyMap<Tab, TabSnap>
 ): Map<Group, GroupSnap> {
   const groups = groupsOf(doc)
@@ -220,7 +216,7 @@ function matchGroups(
   for (const [fileIndex, group] of groups.entries()) {
     for (const [snapIndex, groupSnap] of snap.groups.entries()) {
       const shared = group.tabs.filter(
-        tab => tabs.get(tab)?.groupID === groupSnap.groupID
+        tab => tabs.get(tab)?.groupID === groupSnap.id
       ).length
       if (!shared) continue
       const sameName = cleanName(group.name) === cleanName(groupSnap.title)
@@ -241,7 +237,7 @@ function matchGroups(
     matched.set(pair.group, pair.groupSnap)
     used.add(pair.groupSnap)
   }
-  pairLeftoverGroups(doc, snap, windows, tabs, matched, used)
+  pairLeftoverGroups(doc, snap, wins, tabs, matched, used)
   return matched
 }
 
@@ -254,23 +250,23 @@ function matchGroups(
 function pairLeftoverGroups(
   doc: Readonly<Doc>,
   snap: Readonly<Snap>,
-  windows: ReadonlyMap<Win, WinSnap>,
+  wins: ReadonlyMap<Win, WinSnap>,
   tabs: ReadonlyMap<Tab, TabSnap>,
   matched: Map<Group, GroupSnap>,
   used: Set<GroupSnap>
 ): void {
   const matchedTabs = new Set(tabs.values())
   for (const win of doc.wins) {
-    const winSnap = windows.get(win)
+    const winSnap = wins.get(win)
     if (!winSnap) continue
     const closingGroupIDs = new Set(
       winSnap.tabs.filter(tab => !matchedTabs.has(tab)).map(tab => tab.groupID)
     )
     const leftovers = snap.groups.filter(
       groupSnap =>
-        groupSnap.windowID === winSnap.windowID &&
+        groupSnap.winID === winSnap.id &&
         !used.has(groupSnap) &&
-        closingGroupIDs.has(groupSnap.groupID)
+        closingGroupIDs.has(groupSnap.id)
     )
     const groups = win.nodes.filter(
       (node): node is Group =>

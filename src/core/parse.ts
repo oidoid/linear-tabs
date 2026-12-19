@@ -111,10 +111,10 @@ class Parser {
   /** blanks followed by the next non-blank line. */
   #readBlanks(blanks: readonly RawLine[], next: Readonly<RawLine>): void {
     this.#close()
-    if (!next.indentLvl) return this.#newWindow(blanks)
+    if (!next.indentLvl) return this.#newWin(blanks)
     // one blank line opens an unnamed group in the same window; more start a
     // window that opens with one.
-    if (blanks.length > 1) this.#newWindow(blanks.slice(0, -1))
+    if (blanks.length > 1) this.#newWin(blanks.slice(0, -1))
     this.#openUnnamedGroup(blanks.at(-1))
   }
 
@@ -216,7 +216,7 @@ class Parser {
     this.#nodes.push(newGroup(ctx, this.#nodes.length === 0))
   }
 
-  #newWindow(blanks: readonly RawLine[]): void {
+  #newWin(blanks: readonly RawLine[]): void {
     this.#wins.push({gap: this.#gap, nodes: this.#nodes})
     this.#gap = blanks.map(ln => ln.line)
     this.#nodes = []
