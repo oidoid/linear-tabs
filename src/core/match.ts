@@ -18,7 +18,7 @@ export type Matching = {
   groups: ReadonlyMap<Group, GroupSnap>
 }
 
-/** see the readme: .tabs ↔ Browser Reconciliation. */
+/** see the readme: .tabs ↔ Browser Sync. */
 export function match(doc: Readonly<Doc>, snap: Readonly<Snap>): Matching {
   const wins = matchWins(doc, snap)
   let tabs = matchTabs(doc, snap, wins)
