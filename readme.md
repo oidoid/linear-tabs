@@ -29,13 +29,29 @@ flowchart LR
   kinds -- build --> doc
 ```
 
-## Sync Logic
+## .tabs ↔ Browser Reconciliation
 
-Sync logic pairs the file with the browser and turns the browser back into the file. It's plain functions over a snapshot of the browser, so all of it runs in unit tests against a [fake browser](src/test/fake-browser.ts).
+Reconciliation keeps the `.tabs` file and the browser in step. It's plain functions over a snapshot of the browser, so all of it is unit tested against a [fake browser](src/test/fake-browser.ts).
 
-- **Snapshot:** the browser's windows, tabs, and groups, read at once as a [`Snap`](src/core/model.ts).
-- **Match:** [`match()`](src/core/match.ts) pairs each window, group, and tab in the file with one in the browser where it can, per [Tab and Group Reuse](#tab-and-group-reuse).
-- **Merge:** [`merge()`](src/core/merge.ts) builds the document from a snapshot, keeping each unchanged line's raw text, comments, blank-line gaps, indent style, and line endings. A line is rewritten only when its tab's URL or title changed. Comments and gaps are remembered by browser ID between merges, so they stay with their tab. A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`, so nothing written is misread.
+It starts by [matching](src/core/match.ts) the parsed file against the snapshot: each window, group, and tab in the file is paired with one in the browser where it can be, as [Tab and Group Reuse](#tab-and-group-reuse) describes.
+
+```mermaid
+flowchart LR
+  doc["<b>Doc</b><br>the parsed file"]
+  snap["<b>Snap</b><br>the browser's windows, tabs, and groups"]
+  matching["<b>Matching</b><br>file and browser pairs"]
+  next["<b>New Doc</b><br>the browser, in the file's lines"]
+  doc -- match --> matching
+  snap -- match --> matching
+  matching -- merge --> next
+```
+
+From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match.
+
+Reconciliation guarantees:
+
+- **Unchanged lines are written exactly.** A line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
+- **Nothing written is misread.** A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
 
 ### Tab and Group Reuse
 
