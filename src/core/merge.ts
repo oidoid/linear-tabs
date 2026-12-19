@@ -102,6 +102,7 @@ export function merge(
         continue
       }
       const tabs: Tab[] = []
+      // takes the group's run of tabs, advancing the outer loop's j past it.
       for (; unpinned[j]?.groupID === groupID; j++)
         tabs.push(newTab(unpinned[j]!, 1))
       const name = titles.get(groupID) ?? ''
