@@ -31,7 +31,7 @@ export function tabsOf(win: Readonly<Win>): Tab[] {
   return win.nodes.flatMap(node => (node.type === 'Tab' ? [node] : node.tabs))
 }
 
-/** the file's groups, excluding pinned sections, in order. */
+/** the file's groups, excluding pinned groups, in order. */
 export function groupsOf(doc: Readonly<Doc>): Group[] {
   return doc.wins.flatMap(win =>
     win.nodes.filter(node => node.type === 'Group' && !node.pinned)

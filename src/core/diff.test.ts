@@ -381,7 +381,7 @@ function newRandom(seed: number): () => number {
 
 /**
  * group names for random browsers: plain, unnamed, and ones a file must
- * escape or clean, eg a name that reads as the pinned section or a tab.
+ * escape or clean, eg a name that reads as the pinned group or a tab.
  */
 const names: readonly string[] = [
   'work',
