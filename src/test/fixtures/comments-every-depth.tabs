@@ -1,0 +1,19 @@
+Pin
+  https://mail.example/ Mail
+    pinned note
+https://a.example/ A
+  first  
+      deeper
+	tab-indented
+   odd indent
+  Pin
+  https://b.example/ B
+reading
+  https://c.example/ C
+    note
+      deeper note
+		tab-indented note
+https://d.example/ D
+  note
+
+  https://e.example/ E

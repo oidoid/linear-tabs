@@ -1,0 +1,20 @@
+window
+  pinned
+    tab "Mail" https://mail.example/
+      comment "pinned note"
+  tab "A" https://a.example/
+    comment "first␣␣"
+    comment "    deeper"
+    comment "tab-indented"
+    comment "␣odd indent"
+    comment "Pin"
+    comment "https://b.example/ B"
+  group "reading"
+    tab "C" https://c.example/
+      comment "note"
+      comment "  deeper note"
+      comment "tab-indented note"
+  tab "D" https://d.example/
+    comment "note"
+  unnamed
+    tab "E" https://e.example/

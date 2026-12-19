@@ -1,0 +1,9 @@
+https://a.example/ A
+https://a.example/ A again, the same window
+work
+  https://b.example/ B
+  https://b.example/ B again, the same group
+  https://a.example/ A in a group
+
+https://a.example/ A in a second window
+https://b.example/ B in a second window

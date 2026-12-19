@@ -1,0 +1,20 @@
+window
+  unnamed
+    tab "A" https://a.example/
+  tab "B" https://b.example/
+  unnamed
+    tab "C" https://c.example/
+    tab "D" https://d.example/
+  group "reading"
+    tab "E" https://e.example/
+  unnamed
+    tab "F" https://f.example/
+  unnamed
+    tab "G" https://g.example/
+  tab "H" https://h.example/
+window
+  unnamed
+    tab "I" https://i.example/
+window
+  unnamed
+    tab "J" https://j.example/

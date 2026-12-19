@@ -1,0 +1,18 @@
+spaces
+  https://a.example/ A
+    a comment, two spaces a level
+      a deeper comment
+tabs
+	https://b.example/ B
+		a comment, a tab a level
+			a deeper comment
+mixed
+	https://c.example/ C
+	  a tab then two spaces
+  	two spaces then a tab
+  https://d.example/ D, two spaces in a tab-indented group
+https://e.example/ E
+   three spaces: a comment keeps the extra space
+       seven spaces
+
+	https://f.example/ F, a tab-indented unnamed group

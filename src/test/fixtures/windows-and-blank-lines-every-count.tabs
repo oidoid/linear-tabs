@@ -1,0 +1,29 @@
+  https://a.example/ A, an unnamed group opening the file
+https://b.example/ B
+
+https://c.example/ C, one blank line: a new window
+
+  https://d.example/ D, one blank line then indented: an unnamed group, same window
+
+
+https://e.example/ E, two blank lines: a new window
+
+
+  https://f.example/ F, two blank lines then indented: a new window
+
+
+
+
+
+https://g.example/ G, five blank lines: a new window
+
+
+
+
+
+  https://h.example/ H, five blank lines then indented: a new window
+work
+  https://i.example/ I
+
+other
+  https://j.example/ J, one blank line then a group name: a new window
