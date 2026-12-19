@@ -21,7 +21,7 @@ Parsing splits a `.tabs` file into lines and builds a document tree, keeping eac
 ```mermaid
 flowchart LR
   file["<b>.tabs file</b><br>text"]
-  lines["<b>Lines</b><br>raw text + indent"]
+  lines["<b>Lines</b><br>raw text + indent."]
   kinds["<b>Classified lines</b><br>blank · group · tab · comment"]
   doc["<b>Doc</b><br>windows<br>└ groups<br>&nbsp;&nbsp;&nbsp;└ tabs"]
   file -- split --> lines
@@ -39,10 +39,10 @@ Reconciliation keeps the `.tabs` file and the browser in sync. It starts by snap
 
 ```mermaid
 flowchart LR
-  doc["<b>Doc</b><br>the parsed file"]
-  snap["<b>Snap</b><br>the browser's windows, tabs, and groups"]
-  matching["<b>Matching</b><br>file and browser pairs"]
-  next["<b>New Doc</b><br>the browser, in the file's lines"]
+  doc["<b>Doc</b><br>the parsed file."]
+  snap["<b>Snap</b><br>the browser's windows, tabs, and groups."]
+  matching["<b>Matching</b><br>file and browser pairs."]
+  next["<b>New Doc</b><br>the browser, in the file's lines."]
   doc -- match --> matching
   snap -- match --> matching
   matching -- merge --> next
