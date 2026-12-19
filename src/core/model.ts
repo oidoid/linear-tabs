@@ -160,5 +160,9 @@ export type TabStrip = {
   closeTabs(tabIDs: number[]): Promise<void>
 }
 
-/** Chrome's `tabGroups.TAB_GROUP_ID_NONE`. */
-export const noGroupID: number = -1
+/**
+ * Chrome's `tabGroups.TAB_GROUP_ID_NONE`, typed from it so the two can't drift.
+ * the value is spelled out because tests run under Bun, where `chrome` isn't
+ * defined.
+ */
+export const noGroupID: typeof chrome.tabGroups.TAB_GROUP_ID_NONE = -1
