@@ -8,7 +8,7 @@ import type {ParseResult, Tab} from '../core/model.ts'
  * failed parse, `error <line> <code> "<msg>"`. quoted strings escape `"`
  * and `\`, and tests mark a space `␣` and a tab `⇥`.
  */
-export function fmtReading(result: ParseResult): string {
+export function fmtReading(result: Readonly<ParseResult>): string {
   if (result.type === 'Failed')
     return result.errors
       .map(err => `error ${err.line} ${err.code} ${quote(err.msg)}`)
@@ -34,7 +34,7 @@ export function fmtReading(result: ParseResult): string {
   return lines.join('\n')
 }
 
-function fmtTab(lines: string[], tab: Tab, indent: string): void {
+function fmtTab(lines: string[], tab: Readonly<Tab>, indent: string): void {
   lines.push(`${indent}tab ${quote(tab.title)} ${tab.url}`)
   for (const comment of tab.comments)
     lines.push(`${indent}  comment ${quote(comment.text)}`)
