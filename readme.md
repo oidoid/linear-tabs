@@ -10,7 +10,7 @@ Linear Tabs requires three permissions:
 | `tabGroups`     | Reading, creating, renaming, and moving tab groups.                                              | None.                                           |
 | `notifications` | Desktop notifications about errors, so a parse error is seen while you're in your editor.        | None.                                           |
 
-**100% offline.** Your tabs never leave your computer: no network requests, no tracking, no analytics, no accounts, and no servers. All data stays local.
+100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 
 ## Copyright and License
 
