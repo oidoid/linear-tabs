@@ -56,11 +56,19 @@ From the browser to the file, the [merge](src/core/merge.ts) builds a new docume
 
 Reconciliation guarantees:
 
-- **Unchanged lines are written exactly.** A line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
-- **Tabs and groups are reused, not reopened.** A matched tab is moved, so its page never reloads, and a matched group keeps its color and collapsed state.
-- **Nothing is reported synced that isn't.** A failed op is retried once, and the browser is read and diffed again, up to three passes. Whatever still doesn't match is reported as a failure.
-- **Nothing written is misread.** A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
-- **Changes can be confirmed first.** The tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
+<<<<<<< HEAD
+- Unchanged lines are written exactly: a line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
+- Tabs and groups are reused, not reopened: a matched tab is moved, so its page never reloads, and a matched group keeps its color and collapsed state.
+- Nothing is reported synced that isn't: a failed op is retried once, and the browser is read and diffed again, up to three passes. Whatever still doesn't match is reported as a failure.
+- Nothing written is misread: a group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
+- Changes can be confirmed first: the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
+||||||| 31455c2
+- Unchanged lines are written exactly: a line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
+- Nothing written is misread: a group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
+=======
+- Unchanged lines are written exactly: a line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
+- Nothing written is misread: a group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
+>>>>>>> origin/sync-core
 
 ### Tab and Group Reuse
 
