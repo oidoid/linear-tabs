@@ -1,6 +1,7 @@
 /**
- * URLs that count as the new tab page, normalized (docs/spec.md's Special
- * Cases).
+ * URLs that count as the new tab page, as the browser reports them
+ * (docs/spec.md's Special Cases). Chromium treats its own schemes as standard,
+ * so it adds a slash after the host; `URL` treats them as opaque and doesn't.
  */
 const newTabURLs: ReadonlySet<string> = new Set([
   'chrome://newtab/',
@@ -12,11 +13,16 @@ const newTabURLs: ReadonlySet<string> = new Set([
   'brave://newtab/'
 ])
 
-/** the URL an empty file opens. */
-export const emptyFileURL = 'chrome://newtab/'
+/**
+ * the URL a new tab is written as, and an empty file reads as: any browser's
+ * blank page, where chrome://newtab/ is Chromium's own. a new tab opens with
+ * no URL anyway, so the browser shows its own new tab page.
+ */
+export const newTabURL: string = 'about:blank'
 
+/** a file's `chrome://newtab` counts too, since `URL` leaves off the slash. */
 export function isNewTab(url: string): boolean {
-  return newTabURLs.has(url)
+  return newTabURLs.has(url) || newTabURLs.has(`${url}/`)
 }
 
 /** whether text is a URL the format accepts: no whitespace, and parseable. */
