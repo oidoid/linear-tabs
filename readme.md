@@ -1,6 +1,22 @@
 # Linear Tabs
 
-## Permissions
+## Terminology
+
+- Window: a browser window. In the file, windows are separated by blank lines.
+- Group: a tab group. In the file, a name line with its tabs indented under it. An unnamed group's name line is blank.
+- Pinned group: a window's first group when it's named "pin". Its tabs are the window's pinned tabs.
+- Tab: a browser tab. In the file, one line holding its URL and optionally its title.
+- New tab page: the browser's empty page, eg `chrome://newtab/` or `about:blank`.
+- Comment: a line indented under a tab. It stays with that tab.
+- Blank: a blank line, empty or only whitespace. Blanks separate windows and open unnamed groups.
+- Gap: the blank lines before a window, kept as written for formatting.
+- Line: one line of the `.tabs` file.
+- Raw line: a line's exact text as read. It's written back unchanged unless what it holds changed.
+- Doc: the parsed file, as windows of groups and tabs, each keeping its raw line.
+- Snap: a snapshot of browser state, with its windows, tabs, and groups read all at once. It's short-lived, taken for one sync and then dropped.
+- Op: one browser operation, eg open, move, group, or close a tab.
+
+## Permissions and Privacy
 
 Linear Tabs requires three permissions:
 
@@ -11,6 +27,44 @@ Linear Tabs requires three permissions:
 | `notifications` | Desktop notifications about errors, so a parse error is seen while you're in your editor.        | None.                                           |
 
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
+
+Incognito windows, tabs, and tab groups are never synced.
+
+## Parsing
+
+Parsing splits a `.tabs` file into lines and builds a document tree, keeping each line's raw text for writing back. The [spec](docs/spec.md) defines the format.
+
+```mermaid
+flowchart LR
+  file["<b>.tabs file</b><br>text"]
+  lines["<b>Lines</b><br>raw text + indent."]
+  kinds["<b>Classified lines</b><br>blank · group · tab · comment"]
+  doc["<b>Doc</b><br>windows<br>└ groups<br>&nbsp;&nbsp;&nbsp;└ tabs"]
+  file -- split --> lines
+  lines -- classify --> kinds
+  kinds -- build --> doc
+```
+
+## .tabs ↔ Browser Sync
+
+Sync starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
+
+- Tabs pair by URL, never by title: copies of a URL pair in order within a window, then leftovers pair across windows. All new tab pages count as one URL.
+- Groups pair by the tabs they share, then by name, then by position in the window.
+- Windows pair by the URLs they share.
+
+```mermaid
+flowchart LR
+  doc["<b>Doc</b><br>the parsed file."]
+  snap["<b>Snap</b><br>the browser's windows, tabs, and groups."]
+  matching["<b>Matching</b><br>file and browser pairs."]
+  next["<b>New Doc</b><br>the browser, in the file's lines."]
+  doc -- match --> matching
+  snap -- match --> matching
+  matching -- merge --> next
+```
+
+From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `Work\:` and `\pin`.
 
 ## Copyright and License
 
