@@ -3,16 +3,17 @@
 ## Terminology
 
 - Window: a browser window. In the file, windows are separated by blank lines.
-- Group: a tab group. In the file, a name line with its tabs indented under it; an unnamed group's name line is blank.
-- Pinned section: a window's first group when it's named `pin`, in any case. Its tabs are the window's pinned tabs.
-- Tab: a browser tab. In the file, one line holding its URL, then its title.
-- New tab page: the browser's empty page, eg `chrome://newtab/` or `about:blank`. All of them count as one URL.
+- Group: a tab group. In the file, a name line with its tabs indented under it. An unnamed group's name line is blank.
+- Pinned group: a window's first group when it's named "pin". Its tabs are the window's pinned tabs.
+- Tab: a browser tab. In the file, one line holding its URL and optionally its title.
+- New tab page: the browser's empty page, eg `chrome://newtab/` or `about:blank`.
 - Comment: a line indented under a tab. It stays with that tab.
-- Gap: the blank lines before a window, kept as written.
+- Blank: a blank line, empty or only whitespace. Blanks separate windows and open unnamed groups.
+- Gap: the blank lines before a window, kept as written for formatting.
 - Line: one line of the `.tabs` file.
 - Raw line: a line's exact text as read. It's written back unchanged unless what it holds changed.
-- Doc: the parsed file: windows of groups and tabs, each keeping its raw line.
-- Snap: a snapshot of browser state: its windows, tabs, and groups, read all at once. It's short-lived, taken for one sync and then dropped.
+- Doc: the parsed file, as windows of groups and tabs, each keeping its raw line.
+- Snap: a snapshot of browser state, with its windows, tabs, and groups read all at once. It's short-lived, taken for one sync and then dropped.
 - Op: one browser change, eg open, move, group, or close a tab.
 
 ## Permissions and Privacy
@@ -63,7 +64,7 @@ flowchart LR
   matching -- merge --> next
 ```
 
-From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
+From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `Work\:` and `\pin`.
 
 ## Copyright and License
 

@@ -516,7 +516,7 @@ window
 )
 
 example(
-  'empty-files: about:blank first in a pinned section is a new tab',
+  'empty-files: about:blank first in a pinned group is a new tab',
   tabs`
 Pin
   about:blank
