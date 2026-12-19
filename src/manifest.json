@@ -4,7 +4,7 @@
   "description": "Mirrors every window, tab, and tab group to one plaintext .tabs file, both ways.",
   "minimum_chrome_version": "156",
   "homepage_url": "https://github.com/oidoid/linear-tabs/",
-  "background": {"service_worker": "dist/sw/index.js", "type": "module"},
+  "background": {"service_worker": "dist/worker/index.js", "type": "module"},
   "options_ui": {"page": "opts.html", "open_in_tab": true},
   "action": {
     "default_title": "Linear Tabs",

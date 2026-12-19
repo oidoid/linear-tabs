@@ -26,7 +26,7 @@ async function rebuild(): Promise<void> {
 async function writeBuild(): Promise<void> {
   const build = await Bun.build({
     entrypoints: [
-      'src/sw/index.ts',
+      'src/worker/index.ts',
       'src/pages/opts.ts',
       'src/pages/prompt.ts'
     ],

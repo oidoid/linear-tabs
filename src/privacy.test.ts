@@ -3,15 +3,15 @@ import {expect, test} from 'bun:test'
 // bin/build.ts's entry points. bundling them checks every file they import,
 // dependencies included, so new code can't add a network call unnoticed.
 const entrypoints: readonly string[] = [
-  'src/sw/index.ts',
+  'src/worker/index.ts',
   'src/pages/opts.ts',
   'src/pages/prompt.ts'
 ]
 
 test('privacy: the built extension has no network APIs', async () => {
-  const root = new URL('../', import.meta.url).pathname
+  const rootDir = `${import.meta.dirname}/../`
   const build = await Bun.build({
-    entrypoints: entrypoints.map(path => root + path),
+    entrypoints: entrypoints.map(path => rootDir + path),
     target: 'browser',
     format: 'esm'
   })
