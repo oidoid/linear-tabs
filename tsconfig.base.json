@@ -5,7 +5,9 @@
     // `allowImportingTsExtensions` needs `emitDeclarationOnly` or `noEmit`.
     "composite": true,
     "emitDeclarationOnly": true,
-    "outDir": "dist/", // holds bun check's .tsbuildinfo files; gitignored.
+    // for bun check's .tsbuildinfo files, where Vite puts them: ignored, and out
+    // of dist/, which keeps release zips.
+    "outDir": "node_modules/.tmp/",
     "target": "ES2025",
     "module": "ESNext", // the default rejects import attributes.
     // ESNext would also type unfinished proposals Chrome may lack.
