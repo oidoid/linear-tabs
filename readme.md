@@ -1,6 +1,6 @@
 # Linear Tabs
 
-## Permissions and Privacy
+## Permissions
 
 Linear Tabs requires three permissions:
 
@@ -12,11 +12,29 @@ Linear Tabs requires three permissions:
 
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 
-Private windows are never synced. Linear Tabs runs in them only if you turn on **Allow in Incognito** for it in `chrome://extensions`, and even then a private window's tabs never reach the `.tabs` file or its backups, and file edits never touch them.
-
 ## Parsing
 
-Parsing splits a `.tabs` file into lines and builds a document tree, keeping each line's raw text for writing back. The [spec](docs/spec.md) defines the format.
+Parsing turns a `.tabs` file into a document and back. The format, including indents, line endings, and error codes, is specified in [`docs/spec.md`](docs/spec.md).
+
+- **[Model](src/core/model.ts):** the document: windows of groups and tabs, and tabs with their comments, each keeping the line it came from.
+- **[Parser](src/core/parse.ts):** reads text into a document, or into every error by line.
+- **[Serializer](src/core/serialize.ts):** writes a document back from its kept lines, so an unchanged document is written exactly as it was read.
+- **[URL helpers](src/core/url.ts):** tell a URL from a group name, normalize it, and recognize new tab pages.
+
+For example, this file holds two windows, split by the blank line:
+
+```text
+pin
+  https://mail.example/ Mail
+work
+  https://docs.example/ Docs
+    draft due Friday
+  https://wiki.example/ Wiki
+
+https://news.example/ News
+```
+
+Parsing splits the file into lines, reads each line's indent, tells what each line is, and builds the document tree. Every node keeps its raw line, so writing back leaves unchanged lines as they were:
 
 ```mermaid
 flowchart LR
@@ -27,25 +45,41 @@ flowchart LR
   file -- split --> lines
   lines -- classify --> kinds
   kinds -- build --> doc
+  lines -. keep raw text .-> doc
 ```
 
-## Sync Logic
+## .tabs ↔ Browser Reconciliation
 
-Sync logic turns the file into browser changes and the browser back into the file. It's plain functions over a snapshot of the browser, so all of it runs in unit tests against a [fake browser](src/test/fake-browser.ts).
+Reconciliation keeps the `.tabs` file and the browser in step, in both directions. It's plain functions over a snapshot of the browser, so all of it is unit tested against a [fake browser](src/test/fake-browser.ts).
 
-From the file to the browser:
+Both directions start by [matching](src/core/match.ts) the parsed file against the snapshot: each window, group, and tab in the file is paired with one in the browser where it can be, as [Tab and Group Reuse](#tab-and-group-reuse) describes.
 
-1. **Snapshot:** the browser's windows, tabs, and groups, read at once as a [`Snap`](src/core/model.ts).
-2. **Match:** [`match()`](src/core/match.ts) pairs each window, group, and tab in the file with one in the browser where it can, per [Tab and Group Reuse](#tab-and-group-reuse), so a matched tab is moved rather than reloaded.
-3. **Diff:** [`diff()`](src/core/diff.ts) turns the pairing into a list of ops: create a window or tab, pin, ungroup, move, group, rename a group, and close. Placement is relative ("after this tab or group"), resolved against the live browser just before each op, so no tab lands inside another group.
-4. **Execute:** [`apply()`](src/core/execute.ts) runs the ops in order, retrying a failed op once after 200 ms. Up to three passes of snapshot, diff, and execute run, so a partial apply still converges. If the browser still doesn't match, each op left is reported as a failure, so a browser that never matches is never taken for synced.
+```mermaid
+flowchart LR
+  doc["<b>Doc</b><br>the parsed file"]
+  snap["<b>Snap</b><br>the browser's windows, tabs, and groups"]
+  matching["<b>Matching</b><br>file and browser pairs"]
+  ops["<b>Ops</b><br>create · move · group · close"]
+  browser["<b>Browser</b><br>matching the file"]
+  next["<b>New Doc</b><br>the browser, in the file's lines"]
+  doc -- match --> matching
+  snap -- match --> matching
+  matching -- diff --> ops
+  ops -- execute --> browser
+  matching -- merge --> next
+```
 
-From the browser to the file, [`merge()`](src/core/merge.ts) builds the document from a snapshot, keeping each unchanged line's raw text, comments, blank-line gaps, indent style, and line endings. A line is rewritten only when its tab's URL or title changed. Comments and gaps are remembered by browser ID between merges, so they stay with their tab. A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`, so nothing written is misread.
+From the file to the browser, the [diff](src/core/diff.ts) turns the pairing into ops: create, pin, move, group, rename, and close. The [executor](src/core/execute.ts) runs them, placing each tab relative to its neighbors in the live browser, so no tab lands inside another group.
 
-Before a change applies, it can be shown for confirmation:
+From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match.
 
-- **Counts:** [`readClosing()` and `readOpening()`](src/core/diff.ts) give the tabs and whole windows a file edit would close and open.
-- **Listing:** [`listChanges()`](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, `-` for closing and `+` for opening, with unchanged runs collapsed around one line of context. A write to the file is listed as a [line diff](src/core/text-diff.ts) of its text instead.
+Reconciliation guarantees:
+
+- **Unchanged lines are written exactly.** A line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
+- **Tabs and groups are reused, not reopened.** A matched tab is moved, so its page never reloads, and a matched group keeps its color and collapsed state.
+- **Nothing is reported synced that isn't.** A failed op is retried once, and the browser is read and diffed again, up to three passes. Whatever still doesn't match is reported as a failure.
+- **Nothing written is misread.** A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
+- **Changes can be confirmed first.** The tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
 
 ### Tab and Group Reuse
 

@@ -6,7 +6,8 @@ import {isNewTab} from './url.ts'
 export type OpFailure = {op: Op; msg: string}
 
 /**
- * most passes of diff and execute before giving up (readme: Sync Logic).
+ * most passes of diff and execute before giving up (readme: .tabs ↔ Browser
+ * Reconciliation).
  */
 const maxPasses: number = 3
 const retryDelayMillis: number = 200
