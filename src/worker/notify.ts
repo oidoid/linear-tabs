@@ -22,7 +22,8 @@ export function notification(
   if (!changed) return {type: 'Keep'}
   const problems = status.problems
   if (!problems.length) return {type: 'Clear'}
-  const count = `${problems.length} ${problems.length === 1 ? 'error' : 'errors'}`
+  const noun = problems.length === 1 ? 'error' : 'errors'
+  const count = `${problems.length} ${noun}`
   const [first] = problems
   const msg =
     first?.type === 'Parse'
