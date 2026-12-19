@@ -1,5 +1,11 @@
 # Linear Tabs
 
+A Chrome extension to mirror every browser window, tab, and tab group to one plaintext `.tabs` file, both ways.
+
+- Edit the file, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
+- Change tabs in the browser, and Linear Tabs rewrites the file.
+- Comments under a tab survive, and so does the file's formatting for anything unchanged.
+
 ## Terminology
 
 - Window: a browser window. In the file, windows are separated by blank lines.
@@ -29,6 +35,14 @@ Linear Tabs requires three permissions:
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 
 Incognito windows, tabs, and tab groups are never synced.
+
+## File Access
+
+Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
+
+- Browser to file: Linear Tabs writes the whole file 500 ms after the last change, at most once a second. Each write goes through Chromium's swap file, so an editor never sees half a write. Unchanged lines keep their exact text, comments, and spacing.
+- File to browser: there's no file watcher; browsers don't offer one to extensions. Instead, Linear Tabs checks the file's modified time and size, which costs one file stat, and reads and applies the file only when either changed.
+- Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless you allowed it on every visit. Granting it again needs a click.
 
 ## Parsing
 
@@ -71,6 +85,14 @@ flowchart LR
 From the file to the browser, the [diff](src/core/diff.ts) turns the pairing into ops: create, pin, move, group, rename, and close. Matched tabs are moved rather than reopened, so their pages never reload. The [executor](src/core/execute.ts) runs the ops, placing each tab relative to its neighbors in the live browser, so no tab lands inside another group. A failed op is retried on the next pass, after rereading the browser, up to three passes, then reported. For a confirm, the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `Work\:` and `\pin`.
+
+## Storage
+
+Everything lives in IndexedDB, in three stores:
+
+- Local: the file handle (which extension storage can't hold), the settings, the last file stamp, the last status, whether a picked file's first change is still to ask, and the file version last approved in the prompt window.
+- Session: sync state, comments by tab ID, and window gaps, cleared at browser start, since tab IDs last only a session. After a restart, comments re-attach by URL.
+- Backups: the last 50 file versions.
 
 ## Copyright and License
 

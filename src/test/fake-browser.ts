@@ -108,7 +108,7 @@ export class FakeBrowser implements TabStrip {
   }
 
   async createWin(
-    seed: {readonly tabID: number} | {readonly url: string | undefined}
+    seed: Readonly<{tabID: number} | {url: string | undefined}>
   ): Promise<{winID: number; tabID: number}> {
     const win: FakeWin = {id: this.#newID(), tabs: []}
     let tab: FakeTab
