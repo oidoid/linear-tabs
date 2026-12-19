@@ -270,7 +270,7 @@ example(
 `,
   tabs`
 window
-  tab "" chrome://newtab/
+  tab "" about:blank
 `
 )
 
@@ -283,7 +283,7 @@ example(
 `,
   tabs`
 window
-  tab "" chrome://newtab/
+  tab "" about:blank
 `
 )
 
@@ -516,68 +516,37 @@ window
 )
 
 example(
-  'empty-files: a lone backslash first in a pinned section is a new tab',
+  'empty-files: about:blank first in a pinned section is a new tab',
   tabs`
 Pin
-  \
+  about:blank
 `,
   tabs`
 window
   pinned
-    tab "" chrome://newtab/
+    tab "" about:blank
 `
 )
 
 example(
-  'empty-files: a lone backslash first in a group is a new tab',
+  'empty-files: about:blank opening the file is a new tab in an unnamed group',
   tabs`
-work
-⇥\␣␣
-`,
-  tabs`
-window
-  group "work"
-    tab "" chrome://newtab/
-`
-)
-
-example(
-  'empty-files: a lone backslash opening the file is a new tab in an unnamed group',
-  tabs`
-␣␣\
+␣␣about:blank
 `,
   tabs`
 window
   unnamed
-    tab "" chrome://newtab/
+    tab "" about:blank
 `
 )
 
 example(
-  'empty-files: a lone backslash opens an unnamed group after a blank line too',
-  tabs`
-https://a.example/ A
-
-  \
-  https://b.example/ B
-`,
-  tabs`
-window
-  tab "A" https://a.example/
-  unnamed
-    tab "" chrome://newtab/
-    tab "B" https://b.example/
-`
-)
-
-example(
-  "empty-files: a lone backslash after a group's first tab is E2",
+  'empty-files: a lone backslash is E2, even first in a group',
   tabs`
 work
-  https://a.example/ A
   \
 `,
   tabs`
-error 3 E2 "expected a tab in a group: a URL, then an optional title"
+error 2 E2 "expected a tab in a group: a URL, then an optional title"
 `
 )

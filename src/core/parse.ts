@@ -11,7 +11,7 @@ import type {
   Tab,
   Win
 } from './model.ts'
-import {emptyFileURL, isURL, looksLikeHost, parseURL} from './url.ts'
+import {isURL, looksLikeHost, newTabURL, parseURL} from './url.ts'
 
 /** a line of the file, with its indent read. */
 type RawLine = {
@@ -45,13 +45,6 @@ type Context =
       comments: Comment[] | undefined
       hasLines: boolean
     }
-
-/**
- * a group's first line holding only this is a new tab: how a browser of one
- * pinned or grouped new tab is written, since an empty file would lose the
- * pin or group.
- */
-export const newTabMark: string = '\\'
 
 /**
  * added to E1 and E2 messages when the line starts with what looks like a
@@ -130,7 +123,6 @@ class Parser {
       else this.#report(ln, 'E3', "comment before the group's first tab")
       return
     }
-    const first = context.comments == null
     // a line that should be a tab but isn't still counts as one, so the lines
     // under it read as its comments.
     context.comments = []
@@ -140,10 +132,7 @@ class Parser {
         'E3',
         'uneven indent: a level is two spaces or one tab'
       )
-    const tabLine =
-      first && trimEnd(ln.line.text) === newTabMark
-        ? {url: emptyFileURL, title: ''}
-        : readTabLine(ln.line.text)
+    const tabLine = readTabLine(ln.line.text)
     if (!tabLine) {
       const hint = looksLikeHost(firstWord(ln.line.text)) ? hostHint : ''
       return this.#report(
@@ -284,8 +273,8 @@ function detectEOL(lines: readonly RawLine[]): EOL {
 function newEmptyDoc(eol: EOL): Doc {
   const tab: Tab = {
     type: 'Tab',
-    line: {indent: '', text: emptyFileURL},
-    url: emptyFileURL,
+    line: {indent: '', text: newTabURL},
+    url: newTabURL,
     title: '',
     comments: []
   }
