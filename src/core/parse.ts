@@ -11,7 +11,7 @@ import type {
   Tab,
   Win
 } from './model.ts'
-import {isURL, looksLikeHost, newTabURL, parseURL} from './url.ts'
+import {isLikeHost, isURL, newTabURL, parseURL} from './url.ts'
 
 /** a line of the file, with its indent read. */
 type RawLine = {
@@ -30,21 +30,24 @@ type RawLine = {
 type TabLine = {url: string; title: string}
 
 /** what an indented line belongs to. */
-type Context =
-  /** nothing open, as at a window's start: an indented line can't come here. */
-  | {type: 'Top'}
-  /** a tab outside any group: an indented line is its comment. */
-  | {type: 'TopTab'; comments: Comment[]}
-  /** a group of any kind: an indented line is a tab or a comment. */
-  | {
-      type: 'Group'
-      header: RawLine | undefined
-      name: string
-      tabs: Tab[]
-      /** the last tab's, or undefined before the first tab. */
-      comments: Comment[] | undefined
-      hasLines: boolean
-    }
+type Context = TopContext | TopTabContext | GroupContext
+
+/** nothing open, as at a window's start: an indented line can't come here. */
+type TopContext = {type: 'Top'}
+
+/** a tab outside any group: an indented line is its comment. */
+type TopTabContext = {type: 'TopTab'; comments: Comment[]}
+
+/** a group of any kind: an indented line is a tab or a comment. */
+type GroupContext = {
+  type: 'Group'
+  header: RawLine | undefined
+  name: string
+  tabs: Tab[]
+  /** the last tab's, or undefined before the first tab. */
+  comments: Comment[] | undefined
+  hasLines: boolean
+}
 
 /**
  * added to E1 and E2 messages when the line starts with what looks like a
@@ -59,7 +62,7 @@ export function parse(text: string): ParseResult {
   if (first === -1) return {type: 'Parsed', doc: newEmptyDoc(eol)}
   const last = lines.findLastIndex(ln => !ln.blank)
   const parser = new Parser()
-  if (lines[first]!.indentLevel) parser.openUnnamed(undefined)
+  if (lines[first]!.indentLevel) parser.openUnnamedGroup(undefined)
   for (let i = first; i <= last; i++) {
     const ln = lines[i]!
     if (!ln.blank) {
@@ -89,7 +92,7 @@ class Parser {
   readonly #wins: Win[] = []
   #gap: Line[] = []
   #nodes: Node[] = []
-  #context: Context = {type: 'Top'}
+  #ctx: Context = {type: 'Top'}
 
   /** blanks followed by the next non-blank line. */
   readBlanks(blanks: readonly RawLine[], next: Readonly<RawLine>): void {
@@ -98,34 +101,33 @@ class Parser {
     // one blank line opens an unnamed group in the same window; more start a
     // window that opens with one.
     if (blanks.length > 1) this.#newWindow(blanks.slice(0, -1))
-    this.openUnnamed(blanks.at(-1))
+    this.openUnnamedGroup(blanks.at(-1))
   }
 
   readLine(ln: Readonly<RawLine>): void {
     if (!ln.indentLevel) return this.#readTopLine(ln)
-    const context = this.#context
-    if (context.type === 'TopTab') {
+    const ctx = this.#ctx
+    if (ctx.type === 'TopTab') {
       if (ln.indentLevel < 1)
         return this.#report(
           ln,
           'E3',
           'indented line under a tab with no whole indent level'
         )
-      context.comments.push(newComment(ln, 1))
+      ctx.comments.push(newComment(ln, 1))
       return
     }
-    if (context.type === 'Top')
-      throw Error('indented line outside a group or tab')
+    if (ctx.type === 'Top') throw Error('indented line outside a group or tab')
 
-    context.hasLines = true
+    ctx.hasLines = true
     if (ln.indentLevel >= 2) {
-      if (context.comments) context.comments.push(newComment(ln, 2))
+      if (ctx.comments) ctx.comments.push(newComment(ln, 2))
       else this.#report(ln, 'E3', "comment before the group's first tab")
       return
     }
     // a line that should be a tab but isn't still counts as one, so the lines
     // under it read as its comments.
-    context.comments = []
+    ctx.comments = []
     if (!Number.isInteger(ln.indentLevel))
       return this.#report(
         ln,
@@ -134,23 +136,23 @@ class Parser {
       )
     const tabLine = readTabLine(ln.line.text)
     if (!tabLine) {
-      const hint = looksLikeHost(firstWord(ln.line.text)) ? hostHint : ''
+      const hint = isLikeHost(firstWord(ln.line.text)) ? hostHint : ''
       return this.#report(
         ln,
         'E2',
         `expected a tab in a group: a URL, then an optional title${hint}`
       )
     }
-    context.tabs.push({
+    ctx.tabs.push({
       type: 'Tab',
       line: ln.line,
       ...tabLine,
-      comments: context.comments
+      comments: ctx.comments
     })
   }
 
-  openUnnamed(header: Readonly<RawLine> | undefined): void {
-    this.#context = {
+  openUnnamedGroup(header: Readonly<RawLine> | undefined): void {
+    this.#ctx = {
       type: 'Group',
       header,
       name: '',
@@ -172,10 +174,10 @@ class Parser {
     if (tabLine) {
       const comments: Comment[] = []
       this.#nodes.push({type: 'Tab', line: ln.line, ...tabLine, comments})
-      this.#context = {type: 'TopTab', comments}
+      this.#ctx = {type: 'TopTab', comments}
       return
     }
-    this.#context = {
+    this.#ctx = {
       type: 'Group',
       header: ln,
       name: readGroupName(ln.rawText),
@@ -186,20 +188,18 @@ class Parser {
   }
 
   #close(): void {
-    const context = this.#context
-    this.#context = {type: 'Top'}
-    if (context.type !== 'Group') return
-    if (!context.hasLines && context.header) {
-      const hint = looksLikeHost(firstWord(context.header.rawText))
-        ? hostHint
-        : ''
+    const ctx = this.#ctx
+    this.#ctx = {type: 'Top'}
+    if (ctx.type !== 'Group') return
+    if (!ctx.hasLines && ctx.header) {
+      const hint = isLikeHost(firstWord(ctx.header.rawText)) ? hostHint : ''
       this.#report(
-        context.header,
+        ctx.header,
         'E1',
-        `group "${context.name}" has no indented tab after it${hint}`
+        `group "${ctx.name}" has no indented tab after it${hint}`
       )
     }
-    this.#nodes.push(newGroup(context, this.#nodes.length === 0))
+    this.#nodes.push(newGroup(ctx, this.#nodes.length === 0))
   }
 
   #newWindow(blanks: readonly RawLine[]): void {
@@ -301,16 +301,13 @@ function newComment(ln: Readonly<RawLine>, levels: number): Comment {
   }
 }
 
-function newGroup(
-  context: Readonly<Extract<Context, {type: 'Group'}>>,
-  first: boolean
-): Group {
-  const header = context.header?.rawText
+function newGroup(ctx: Readonly<GroupContext>, first: boolean): Group {
+  const header = ctx.header?.rawText
   return {
     type: 'Group',
-    header: context.header?.line,
-    name: context.name,
+    header: ctx.header?.line,
+    name: ctx.name,
     pinned: first && header != null && trimEnd(header).toLowerCase() === 'pin',
-    tabs: context.tabs
+    tabs: ctx.tabs
   }
 }
