@@ -1,0 +1,28 @@
+// options every project shares.
+{
+  "compilerOptions": {
+    // `isolatedDeclarations` reports only when declarations are emitted, and
+    // `allowImportingTsExtensions` needs `emitDeclarationOnly` or `noEmit`.
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "target": "ES2025",
+    "module": "ESNext",
+    "lib": ["DOM", "ES2025", "ESNext.Disposable"],
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedDeclarations": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    // maximize type checking.
+    "exactOptionalPropertyTypes": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false
+  }
+}
