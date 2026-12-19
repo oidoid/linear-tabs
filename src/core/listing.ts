@@ -134,8 +134,8 @@ function reusedWin(
           )
     const prevMate = mates.findLast(mate => tabs.indexOf(mate) < at)
     const nextMate = mates.find(mate => tabs.indexOf(mate) >= end)
-    const depth = key == null ? 1 : 2
-    const lines = run.map(closing => closingTab(snapWin, closing, depth))
+    const indentLvl = key == null ? 1 : 2
+    const lines = run.map(closing => closingTab(snapWin, closing, indentLvl))
     if (prevMate) add(after, prevMate, lines)
     else if (nextMate) add(before, nextMate, lines)
     else {
@@ -160,10 +160,10 @@ function reusedWin(
   const pushTab = (
     text: string,
     snapTab: Readonly<TabSnap> | undefined,
-    depth: number
+    indentLvl: number
   ): void => {
     if (snapTab) lines.push(...(before.get(snapTab) ?? []))
-    lines.push(fileTab(text, snapTab ? ' ' : '+', depth))
+    lines.push(fileTab(text, snapTab ? ' ' : '+', indentLvl))
     if (snapTab) lines.push(...(after.get(snapTab) ?? []))
   }
   for (const node of win.nodes) {
@@ -254,11 +254,11 @@ function closingWin(
 function closingTab(
   snapWin: Readonly<WinSnap>,
   tab: Readonly<TabSnap>,
-  depth: number
+  indentLvl: number
 ): ListLine {
   return {
     mark: '-',
-    indent: unit.repeat(depth),
+    indent: unit.repeat(indentLvl),
     kind: 'Tab',
     text: tabLineText(tab.url, tab.title),
     winID: snapWin.id,
@@ -266,8 +266,8 @@ function closingTab(
   }
 }
 
-function fileTab(text: string, mark: '+' | ' ', depth: number): ListLine {
-  return {mark, indent: unit.repeat(depth), kind: 'Tab', text: text.trim()}
+function fileTab(text: string, mark: '+' | ' ', indentLvl: number): ListLine {
+  return {mark, indent: unit.repeat(indentLvl), kind: 'Tab', text: text.trim()}
 }
 
 function fileGroup(
