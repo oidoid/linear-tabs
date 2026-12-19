@@ -41,6 +41,15 @@ export function example(
   test(name, () => expectExample(text, reading, written))
 }
 
+/** tests that a canonical text parses and writes back byte for byte. */
+export function roundTrip(name: string, text: string): void {
+  test(name, () => {
+    const result = parse(text)
+    if (result.type === 'Failed') throw Error(formatReading(result))
+    expect(serialize(result.doc)).toBe(text)
+  })
+}
+
 export function expectExample(
   text: string,
   reading: string,

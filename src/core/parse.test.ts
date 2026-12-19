@@ -1,4 +1,4 @@
-import {example, tabs} from '../test/examples.ts'
+import {example, roundTrip, tabs} from '../test/examples.ts'
 
 example(
   'lines: mixed endings, tab indents, and no final newline',
@@ -354,6 +354,103 @@ window
 https://a.example/ A
 https://b.example/ B
 https://c.example/ C␄
+`
+)
+
+roundTrip(
+  'round-trip: windows',
+  tabs`
+https://a.example/ A
+
+https://b.example/ B
+
+
+https://c.example/ C
+`
+)
+
+roundTrip(
+  'round-trip: pinned tabs',
+  tabs`
+pin
+  https://mail.example/ Mail
+  https://cal.example/ Calendar
+https://a.example/ A
+`
+)
+
+roundTrip(
+  'round-trip: named groups',
+  tabs`
+Reading
+  https://a.example/ A
+  https://b.example/
+Work stuff
+⇥https://c.example/ C – “quoted”
+`
+)
+
+roundTrip(
+  'round-trip: comments',
+  tabs`
+https://a.example/ A
+  under a top-level tab␣␣
+    deeper
+work
+  https://b.example/ B
+    under a grouped tab
+      deeper still
+`
+)
+
+roundTrip(
+  'round-trip: blank lines and unnamed groups',
+  tabs`
+https://a.example/ A
+
+  https://b.example/ unnamed, same window
+
+
+  https://c.example/ unnamed, new window
+`
+)
+
+roundTrip(
+  'round-trip: no final newline',
+  tabs`
+work
+  https://a.example/ A␄
+`
+)
+
+roundTrip(
+  'round-trip: CR LF',
+  tabs`
+pin␍
+  https://a.example/ A␍
+␍
+https://b.example/ B␍
+  a comment␍
+`
+)
+
+roundTrip(
+  'round-trip: CR LF and no final newline',
+  tabs`
+https://a.example/ A␍
+https://b.example/ B␄
+`
+)
+
+roundTrip(
+  'round-trip: group name escapes',
+  tabs`
+\pin
+  https://a.example/ A
+https\://b.example/ notes
+  https://b.example/ B
+a\\b
+  https://c.example/ C
 `
 )
 
