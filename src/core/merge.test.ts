@@ -425,6 +425,7 @@ function snapOf(
   return {
     wins: wins.map((tabs, i) => ({
       id: i + 1,
+      activeTabID: undefined,
       tabs: tabs.map(tab => ({
         id: tabID++,
         url: tab.url,

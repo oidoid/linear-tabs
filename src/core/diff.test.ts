@@ -428,7 +428,7 @@ function randomText(rnd: () => number): string {
       groups.push({id: id, winID, title: names[pick(names.length)]!})
       for (let t = 0; t < 1 + pick(3); t++) add(false, id)
     }
-    wins.push({id: winID, tabs})
+    wins.push({id: winID, tabs, activeTabID: undefined})
   }
   return serialize(merge(undefined, {wins, groups}, new Map(), new Map()))
 }

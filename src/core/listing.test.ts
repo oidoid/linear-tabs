@@ -1,7 +1,12 @@
 import {expect, test} from 'bun:test'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {readClosing, readOpening} from './diff.ts'
-import {listChanges, listText, listTextChanges} from './listing.ts'
+import {
+  listChanges,
+  type ListLine,
+  listText,
+  listTextChanges
+} from './listing.ts'
 import type {Doc} from './model.ts'
 import {parse} from './parse.ts'
 
@@ -19,7 +24,7 @@ test(
   'listing: a reused window with no tab a snap could read lists without ' +
     'throwing',
   () => {
-    const snap = {wins: [{id: 1, tabs: []}], groups: []}
+    const snap = {wins: [{id: 1, tabs: [], activeTabID: undefined}], groups: []}
     expect(listText(listChanges(snap, read('https://a/\n')))).toBe(
       '  Window - \n+   https://a/'
     )
@@ -252,21 +257,23 @@ test('listing: only closing lines carry the IDs a click shows', async () => {
   const snap = await FakeBrowser.of(browserText).querySnap()
   const lines = listChanges(snap, read('https://c/ C\n'))
   const [first, second] = snap.wins
-  expect(lines.map(ln => [ln.mark, ln.kind, ln.winID, ln.tabID])).toStrictEqual(
-    [
-      [' ', 'Window', undefined, undefined],
-      ['-', 'Group', undefined, undefined],
-      ['-', 'Tab', first!.id, first!.tabs[0]!.id],
-      ['-', 'Tab', first!.id, first!.tabs[1]!.id],
-      // the file ungroups c, so its group closes with b.
-      ['-', 'Group', undefined, undefined],
-      ['-', 'Tab', first!.id, first!.tabs[2]!.id],
-      [' ', 'Tab', undefined, undefined],
-      ['-', 'Window', second!.id, undefined],
-      ['-', 'Tab', second!.id, second!.tabs[0]!.id],
-      ['-', 'Tab', second!.id, second!.tabs[1]!.id]
-    ]
-  )
+  const ids = (ln: ListLine): (number | undefined)[] => [
+    'winID' in ln ? ln.winID : undefined,
+    'tabID' in ln ? ln.tabID : undefined
+  ]
+  expect(lines.map(ln => [ln.mark, ln.kind, ...ids(ln)])).toStrictEqual([
+    [' ', 'Window', undefined, undefined],
+    ['-', 'Group', undefined, undefined],
+    ['-', 'Tab', first!.id, first!.tabs[0]!.id],
+    ['-', 'Tab', first!.id, first!.tabs[1]!.id],
+    // the file ungroups c, so its group closes with b.
+    ['-', 'Group', undefined, undefined],
+    ['-', 'Tab', first!.id, first!.tabs[2]!.id],
+    [' ', 'Tab', undefined, undefined],
+    ['-', 'Window', second!.id, undefined],
+    ['-', 'Tab', second!.id, second!.tabs[0]!.id],
+    ['-', 'Tab', second!.id, second!.tabs[1]!.id]
+  ])
 })
 
 test(

@@ -6,20 +6,18 @@ import {collapseDiff, diffLines, lineEndingsNote} from './text-diff.ts'
 
 /**
  * one line of a confirm's unified diff: a window, group, or tab in .tabs
- * form, marked as closing (-), opening (+), or unchanged context; or a gap
- * where an unchanged run is collapsed.
+ * form, marked as closing (-), opening (+), or unchanged context; a gap
+ * where an unchanged run is collapsed; or, for a Write File…'s diff of its
+ * text, a line of the file as is. a closing window or tab carries the IDs a
+ * click shows it by.
  */
-export type ListLine = {
-  mark: '-' | '+' | ' '
-  indent: string
-  /** Text: a line of the file as is, for a Write File…'s diff of its text. */
-  kind: 'Window' | 'Group' | 'Tab' | 'Gap' | 'Text'
-  text: string
-  /** a closing line's, so a click can show it. */
-  winID?: number | undefined
-  /** a closing line's, so a click can show it. */
-  tabID?: number | undefined
-}
+export type ListLine = {indent: string; text: string} & (
+  | {mark: '-'; kind: 'Window'; winID: number}
+  | {mark: '-'; kind: 'Tab'; winID: number; tabID: number}
+  | {mark: '-'; kind: 'Group'}
+  | {mark: '+' | ' '; kind: 'Window' | 'Group' | 'Tab'}
+  | {mark: '-' | '+' | ' '; kind: 'Gap' | 'Text'}
+)
 
 /** unchanged lines kept on each side of a change. */
 export const ctxLines: number = 1
