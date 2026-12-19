@@ -29,7 +29,7 @@ export function readMarkers(text: string): string {
 }
 
 /**
- * tests that a `.tabs` text parses as expected and writes back as expected.
+ * tests a `.tabs` text's parse and write-back against what the test wants.
  * @arg name the test's name, `<area>: <case>`.
  * @arg text the file's text, from tabs``.
  * @arg reading the parse in the reading notation (`fmtReading()`), from
@@ -67,8 +67,9 @@ export function expectExample(
 }
 
 /**
- * drops leading and trailing blank lines and makes every ending the detected
- * one: the more common, or LF on a tie or none.
+ * drops leading and trailing blank lines, and makes every ending and indent
+ * level the detected one: the more common, or LF and two spaces on a tie or
+ * none.
  */
 export function normalize(text: string): string {
   const lines = text.split(/(?<=\n)/)
@@ -81,5 +82,16 @@ export function normalize(text: string): string {
   // at least the line at first is non-blank, so last >= first.
   const last = content.findLastIndex(ln => !/^[ \t]*$/.test(ln))
   const eof = lines[last]!.endsWith('\n')
-  return content.slice(first, last + 1).join(eol) + (eof ? eol : '')
+  const kept = content.slice(first, last + 1)
+  const tabs = kept.filter(ln => ln.startsWith('\t')).length
+  const spaces = kept.filter(ln => ln.startsWith('  ')).length
+  const unit = tabs > spaces ? '\t' : '  '
+  const indented = kept.map(ln =>
+    /^[ \t]*$/.test(ln)
+      ? ln
+      : ln.replace(/^(?:\t| {2})+/, levels =>
+          unit.repeat(levels.replace(/ {2}/g, '\t').length)
+        )
+  )
+  return indented.join(eol) + (eof ? eol : '')
 }

@@ -3,6 +3,7 @@ import type {
   Doc,
   EOL,
   Group,
+  Indent,
   Line,
   Node,
   ParseError,
@@ -15,15 +16,16 @@ import {isLikeHost, isURL, newTabURL, parseURL} from './url.ts'
 
 /** a line of the file, with its indent read. */
 type RawLine = {
-  /** 1-based. */
+  /** the line's number, counting from 1. */
   num: number
   /** without its line ending. */
   rawText: string
+  /** undefined only for the last line, when the file ends without one. */
   ending: 'LF' | 'CRLF' | undefined
   /** true if empty or only whitespace. */
   blank: boolean
-  /** whole levels, plus .5 when a stray space or tab follows them. */
-  indentLevel: number
+  /** see `readIndentLvl()`. */
+  indentLvl: number
   line: Line
 }
 
@@ -75,10 +77,11 @@ class Parser {
   parse(): ParseResult {
     const lines = this.#lines
     const eol = detectEOL(lines)
+    const indent = detectIndent(lines)
     const first = lines.findIndex(ln => !ln.blank)
     if (first === -1) return {type: 'Parsed', doc: newEmptyDoc(eol)}
     const last = lines.findLastIndex(ln => !ln.blank)
-    if (lines[first]!.indentLevel) this.#openUnnamedGroup(undefined)
+    if (lines[first]!.indentLvl) this.#openUnnamedGroup(undefined)
     for (let i = first; i <= last; i++) {
       const ln = lines[i]!
       if (!ln.blank) {
@@ -98,14 +101,14 @@ class Parser {
       }
     return {
       type: 'Parsed',
-      doc: {wins, eol, eof: lines[last]!.ending !== undefined}
+      doc: {wins, eol, indent, eof: lines[last]!.ending !== undefined}
     }
   }
 
   /** blanks followed by the next non-blank line. */
   #readBlanks(blanks: readonly RawLine[], next: Readonly<RawLine>): void {
     this.#close()
-    if (!next.indentLevel) return this.#newWindow(blanks)
+    if (!next.indentLvl) return this.#newWindow(blanks)
     // one blank line opens an unnamed group in the same window; more start a
     // window that opens with one.
     if (blanks.length > 1) this.#newWindow(blanks.slice(0, -1))
@@ -113,10 +116,10 @@ class Parser {
   }
 
   #readLine(ln: Readonly<RawLine>): void {
-    if (!ln.indentLevel) return this.#readTopLine(ln)
+    if (!ln.indentLvl) return this.#readTopLine(ln)
     const ctx = this.#ctx
     if (ctx.type === 'TopTab') {
-      if (ln.indentLevel < 1)
+      if (ln.indentLvl < 1)
         return this.#report(
           ln,
           'E3',
@@ -128,7 +131,7 @@ class Parser {
     if (ctx.type === 'Top') throw Error('indented line outside a group or tab')
 
     ctx.hasLines = true
-    if (ln.indentLevel >= 2) {
+    if (ln.indentLvl >= 2) {
       if (ctx.comments) ctx.comments.push(newComment(ln, 2))
       else this.#report(ln, 'E3', "comment before the group's first tab")
       return
@@ -136,7 +139,7 @@ class Parser {
     // a line that should be a tab but isn't still counts as one, so the lines
     // under it read as its comments.
     ctx.comments = []
-    if (!Number.isInteger(ln.indentLevel))
+    if (!Number.isInteger(ln.indentLvl))
       return this.#report(
         ln,
         'E3',
@@ -221,20 +224,41 @@ class Parser {
   }
 }
 
+/**
+ * the leading whitespace in levels: a tab or two spaces is 1, and a lone
+ * space .5, so a fraction means an uneven indent. 3 spaces is 1.5, and a
+ * space then a tab is 1.5 too, since a tab is always a whole level.
+ */
+export function readIndentLvl(rawText: string): number {
+  let lvl = 0
+  for (let i = 0; ;) {
+    if (rawText[i] === '\t') {
+      lvl++
+      i++
+    } else if (rawText[i] === ' ' && rawText[i + 1] === ' ') {
+      lvl++
+      i += 2
+    } else if (rawText[i] === ' ') {
+      lvl += 0.5
+      i++
+    } else return lvl
+  }
+}
+
 /** reads one level at a time: a tab, or two spaces. */
 export function readIndent(
   raw: string,
   maxLevels: number
-): {indentLevel: number; indent: string} {
+): {indentLvl: number; indent: string} {
   let i = 0
-  let indentLevel = 0
-  while (indentLevel < maxLevels) {
+  let indentLvl = 0
+  while (indentLvl < maxLevels) {
     if (raw[i] === '\t') i++
     else if (raw[i] === ' ' && raw[i + 1] === ' ') i += 2
     else break
-    indentLevel++
+    indentLvl++
   }
-  return {indentLevel, indent: raw.slice(0, i)}
+  return {indentLvl, indent: raw.slice(0, i)}
 }
 
 /** reads a group header's name: trailing whitespace dropped, escapes read. */
@@ -255,14 +279,14 @@ function readLines(text: string): RawLine[] {
     const crlf = lf && piece.endsWith('\r')
     const rawText = crlf ? piece.slice(0, -1) : piece
     const blank = /^[ \t]*$/.test(rawText)
-    const {indentLevel, indent} = readIndent(rawText, Infinity)
+    const {indent} = readIndent(rawText, Infinity)
     const rest = rawText.slice(indent.length)
     return {
       num: i + 1,
       rawText,
       ending: crlf ? 'CRLF' : lf ? 'LF' : undefined,
       blank,
-      indentLevel: blank ? 0 : indentLevel + (/^[ \t]/.test(rest) ? 0.5 : 0),
+      indentLvl: blank ? 0 : readIndentLvl(rawText),
       line: blank ? {indent: rawText, text: ''} : {indent, text: rest}
     }
   })
@@ -278,6 +302,17 @@ function detectEOL(lines: readonly RawLine[]): EOL {
   return crlf > lf ? '\r\n' : '\n'
 }
 
+function detectIndent(lines: readonly RawLine[]): Indent {
+  let tabs = 0
+  let spaces = 0
+  for (const ln of lines) {
+    if (ln.blank) continue
+    if (ln.rawText.startsWith('\t')) tabs++
+    else if (ln.rawText.startsWith('  ')) spaces++
+  }
+  return tabs > spaces ? '\t' : '  '
+}
+
 function newEmptyDoc(eol: EOL): Doc {
   const tab: Tab = {
     type: 'Tab',
@@ -287,7 +322,7 @@ function newEmptyDoc(eol: EOL): Doc {
     comments: []
   }
   // a new file ends with a line ending.
-  return {wins: [{gap: [], nodes: [tab]}], eol, eof: true}
+  return {wins: [{gap: [], nodes: [tab]}], eol, indent: '  ', eof: true}
 }
 
 function readTabLine(text: string): TabLine | undefined {

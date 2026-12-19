@@ -328,7 +328,7 @@ window
 `,
   tabs`
 Pin␍
-⇥https://mail.example/ Mail␍
+␣␣https://mail.example/ Mail␍
 https://a.example/ A␍
   note with trailing spaces␣␣␍
 ␍
@@ -386,7 +386,7 @@ Reading
   https://a.example/ A
   https://b.example/
 Work stuff
-⇥https://c.example/ C – “quoted”
+  https://c.example/ C – “quoted”
 `
 )
 

@@ -1,8 +1,14 @@
 export type EOL = '\n' | '\r\n'
 
+/** one indent level. */
+export type Indent = '\t' | '  '
+
 /** a line of the file as written. */
 export type Line = {
-  /** the spaces and tabs before the text, kept as written. */
+  /**
+   * the whole indent levels before the text, as read. a write rewrites them in
+   * the doc's `indent`, except on a blank line.
+   */
   indent: string
   /** the rest, without its line ending, since every write normalizes it. */
   text: string
@@ -13,6 +19,11 @@ export type Doc = {
   wins: Win[]
   /** the more common ending, or LF on a tie or none. */
   eol: EOL
+  /**
+   * the more common first level of an indented line, or two spaces on a tie
+   * or none.
+   */
+  indent: Indent
   /** whether the last non-blank line had a line ending. */
   eof: boolean
 }

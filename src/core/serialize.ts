@@ -1,7 +1,11 @@
 import type {Doc, Line} from './model.ts'
+import {readIndent} from './parse.ts'
 import {isNewTab} from './url.ts'
 
-/** writes raw lines; see the `round-trip:` and `empty-files:` tests. */
+/**
+ * writes raw lines, with each line ending and indent level in the doc's
+ * style; see the `round-trip:` and `empty-files:` tests.
+ */
 export function serialize(doc: Readonly<Doc>): string {
   if (isEmptyState(doc)) return ''
   const lines: Line[] = []
@@ -14,8 +18,16 @@ export function serialize(doc: Readonly<Doc>): string {
         lines.push(tab.line, ...tab.comments.map(comment => comment.line))
     }
   }
-  const text = lines.map(ln => ln.indent + ln.text).join(doc.eol)
+  const text = lines
+    .map(ln => writeIndent(ln, doc.indent) + ln.text)
+    .join(doc.eol)
   return doc.eof ? text + doc.eol : text
+}
+
+/** a blank line keeps its whitespace; it has no levels to rewrite. */
+function writeIndent(ln: Readonly<Line>, indent: string): string {
+  if (!ln.text) return ln.indent
+  return indent.repeat(readIndent(ln.indent, Infinity).indentLvl)
 }
 
 /**
