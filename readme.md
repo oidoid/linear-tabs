@@ -38,7 +38,7 @@ Incognito windows, tabs, and tab groups are never synced.
 
 ## File Access
 
-Linear Tabs reads and writes one file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API). It never sees a path, only a handle to the file you picked.
+Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
 - Browser to file: Linear Tabs writes the whole file 500 ms after the last change, at most once a second. Each write goes through Chromium's swap file, so an editor never sees half a write. Unchanged lines keep their exact text, comments, and spacing.
 - File to browser: there's no file watcher; browsers don't offer one to extensions. Instead, Linear Tabs checks the file's modified time and size, which costs one file stat, and reads and applies the file only when either changed.
