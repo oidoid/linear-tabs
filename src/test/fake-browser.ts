@@ -57,7 +57,7 @@ export class FakeBrowser implements TabStrip {
       }
       this.wins.push(fake)
       for (const node of win.nodes) {
-        let groupID = noGroupID
+        let groupID: number = noGroupID
         if (node.type === 'Group' && !node.pinned) {
           groupID = this.#newID()
           this.groups.set(groupID, {
