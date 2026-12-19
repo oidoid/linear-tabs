@@ -31,7 +31,7 @@ export type Doc = {
 
 export type Win = {
   /**
-   * blank lines before, excluding an unnamed group's header; empty for the
+   * blank lines before, excluding an unnamed group's heading; empty for the
    * first window.
    */
   gap: Line[]
@@ -43,9 +43,9 @@ export type Node = Tab | Group
 export type Group = {
   type: 'Group'
   /** blank for an unnamed group; undefined for one that opens the file. */
-  header: Line | undefined
+  heading: Line | undefined
   /**
-   * '' when unnamed; otherwise the header without trailing whitespace, and
+   * '' when unnamed; otherwise the heading without trailing whitespace, and
    * with each backslash escape read as the character after it: `\pin` is
    * `pin`, not the pinned group.
    */
@@ -81,7 +81,7 @@ export type ParseFailure = {type: 'Failed'; errors: ParseError[]}
 export type ParseResult = Doc | ParseFailure
 
 export type ParseErrorCode =
-  | 'E1' // a group header with no indented tab after it.
+  | 'E1' // a group heading with no indented tab after it.
   | 'E2' // a line in a group that isn't a tab.
   | 'E3' // an indent that doesn't fit: uneven, or with nothing to sit under.
 
@@ -160,9 +160,4 @@ export type TabStrip = {
   closeTabs(tabIDs: number[]): Promise<void>
 }
 
-/**
- * Chrome's `tabGroups.TAB_GROUP_ID_NONE`, typed from it so the two can't drift.
- * the value is spelled out because tests run under Bun, where `chrome` isn't
- * defined.
- */
 export const noGroupID: typeof chrome.tabGroups.TAB_GROUP_ID_NONE = -1

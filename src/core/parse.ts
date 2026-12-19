@@ -43,7 +43,7 @@ type TopTabContext = {type: 'TopTab'; comments: Comment[]}
 /** a group of any kind: an indented line is a tab or a comment. */
 type GroupContext = {
   type: 'Group'
-  header: RawLine | undefined
+  heading: RawLine | undefined
   name: string
   tabs: Tab[]
   /** the last tab's, or undefined before the first tab. */
@@ -165,10 +165,10 @@ class Parser {
     })
   }
 
-  #openUnnamedGroup(header: Readonly<RawLine> | undefined): void {
+  #openUnnamedGroup(heading: Readonly<RawLine> | undefined): void {
     this.#ctx = {
       type: 'Group',
-      header,
+      heading,
       name: '',
       tabs: [],
       comments: undefined,
@@ -193,7 +193,7 @@ class Parser {
     }
     this.#ctx = {
       type: 'Group',
-      header: ln,
+      heading: ln,
       name: readGroupName(ln.rawText),
       tabs: [],
       comments: undefined,
@@ -205,10 +205,10 @@ class Parser {
     const ctx = this.#ctx
     this.#ctx = {type: 'Top'}
     if (ctx.type !== 'Group') return
-    if (!ctx.hasLines && ctx.header) {
-      const hint = isLikeHost(firstWord(ctx.header.rawText)) ? hostHint : ''
+    if (!ctx.hasLines && ctx.heading) {
+      const hint = isLikeHost(firstWord(ctx.heading.rawText)) ? hostHint : ''
       this.#report(
-        ctx.header,
+        ctx.heading,
         'E1',
         `group "${ctx.name}" has no indented tab after it${hint}`
       )
@@ -264,7 +264,7 @@ export function readIndent(
   return {indentLvl, indent: raw.slice(0, i)}
 }
 
-/** reads a group header's name: trailing whitespace dropped, escapes read. */
+/** reads a group heading's name: trailing whitespace dropped, escapes read. */
 function readGroupName(raw: string): string {
   return trimEnd(raw).replace(/\\(.)/gs, '$1')
 }
@@ -354,12 +354,13 @@ function newComment(ln: Readonly<RawLine>, levels: number): Comment {
 }
 
 function newGroup(ctx: Readonly<GroupContext>, first: boolean): Group {
-  const header = ctx.header?.rawText
+  const heading = ctx.heading?.rawText
   return {
     type: 'Group',
-    header: ctx.header?.line,
+    heading: ctx.heading?.line,
     name: ctx.name,
-    pinned: first && header != null && trimEnd(header).toLowerCase() === 'pin',
+    pinned:
+      first && heading != null && trimEnd(heading).toLowerCase() === 'pin',
     tabs: ctx.tabs
   }
 }

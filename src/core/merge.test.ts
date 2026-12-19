@@ -163,7 +163,7 @@ test('writing: empty group names: written as an unnamed group', () => {
   )
 })
 
-test('writing: pin header: keeps its casing', async () => {
+test('writing: pin heading: keeps its casing', async () => {
   expect(
     await write(
       'PIN\n  https://a/ A\n',
@@ -172,7 +172,7 @@ test('writing: pin header: keeps its casing', async () => {
   ).toBe('PIN\n  https://a/ A\n  https://b/ B\n')
 })
 
-test('writing: pin header: a new one is written pin', async () => {
+test('writing: pin heading: a new one is written pin', async () => {
   expect(await write('https://a/ A\n', 'Pin\n  https://a/ A\n')).toBe(
     'pin\n  https://a/ A\n'
   )
