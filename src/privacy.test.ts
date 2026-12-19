@@ -1,22 +1,22 @@
 import {expect, test} from 'bun:test'
 
-// readme: Privacy. the bundles as bin/build.ts makes them, so a dependency or a
-// new page can't add network access unseen.
-const entrypoints = [
-  'src/sw/main.ts',
-  'src/pages/options.ts',
-  'src/pages/confirm.ts'
+// bin/build.ts's entry points. bundling them checks every file they import,
+// dependencies included, so new code can't add a network call unnoticed.
+const entrypoints: readonly string[] = [
+  'src/sw/index.ts',
+  'src/pages/opts.ts',
+  'src/pages/prompt.ts'
 ]
 
 test('privacy: the built extension has no network APIs', async () => {
   const root = new URL('../', import.meta.url).pathname
-  const result = await Bun.build({
+  const build = await Bun.build({
     entrypoints: entrypoints.map(path => root + path),
     target: 'browser',
     format: 'esm'
   })
-  expect(result.success).toBe(true)
-  for (const output of result.outputs) {
+  expect(build.success).toBe(true)
+  for (const output of build.outputs) {
     const code = await output.text()
     for (const api of [
       'fetch',

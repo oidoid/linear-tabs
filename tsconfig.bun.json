@@ -1,8 +1,7 @@
 // tests, test helpers, and scripts.
 {
-  "extends": "./tsconfig.web.json",
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {"types": ["bun", "chrome-types"]},
   "include": ["src/**/*.test.ts", "test/", "bin/"],
-  "exclude": [],
   "references": [{"path": "./tsconfig.web.json"}]
 }

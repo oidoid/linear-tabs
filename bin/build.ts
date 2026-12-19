@@ -15,9 +15,9 @@ if (watching) {
 async function build(): Promise<void> {
   const result = await Bun.build({
     entrypoints: [
-      'src/sw/main.ts',
-      'src/pages/options.ts',
-      'src/pages/confirm.ts'
+      'src/sw/index.ts',
+      'src/pages/opts.ts',
+      'src/pages/prompt.ts'
     ],
     root: 'src/',
     outdir: 'public/dist/',

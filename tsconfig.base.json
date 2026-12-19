@@ -1,0 +1,27 @@
+// options every project shares.
+{
+  "compilerOptions": {
+    // `isolatedDeclarations` reports only when declarations are emitted, and
+    // `allowImportingTsExtensions` needs `emitDeclarationOnly` or `noEmit`.
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "outDir": "dist/", // holds bun check's .tsbuildinfo files; gitignored.
+    "target": "ES2024",
+    "lib": ["DOM", "ESNext"],
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedDeclarations": true,
+    "allowImportingTsExtensions": true,
+    // maximize type checking.
+    "exactOptionalPropertyTypes": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false
+  }
+}
