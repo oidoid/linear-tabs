@@ -43,7 +43,7 @@ export function parseURL(text: string): string | undefined {
   return URL.canParse(encoded) ? new URL(encoded).href : undefined
 }
 
-/** host hint for E1 and E2: a first word with a dot between characters. */
-export function looksLikeHost(word: string): boolean {
+/** host heuristic for E1 and E2: a first word with a dot between characters. */
+export function isLikeHost(word: string): boolean {
   return /[^.\s]\.[^.\s]/.test(word)
 }
