@@ -6,8 +6,7 @@ import {readVersionName} from './version-name.ts'
 
 await writeBuild()
 if (process.argv.includes('--watch')) {
-  console.info('watching src/')
-  // each change's build is awaited, so builds never overlap.
+  console.info('watching…')
   for await (const _ev of watch('src/', {recursive: true})) {
     try {
       await writeBuild()
