@@ -14,7 +14,7 @@
 - Raw line: a line's exact text as read. It's written back unchanged unless what it holds changed.
 - Doc: the parsed file, as windows of groups and tabs, each keeping its raw line.
 - Snap: a snapshot of browser state, with its windows, tabs, and groups read all at once. It's short-lived, taken for one sync and then dropped.
-- Op: one browser change, eg open, move, group, or close a tab.
+- Op: one browser operation, eg open, move, group, or close a tab.
 
 ## Permissions and Privacy
 
@@ -28,7 +28,7 @@ Linear Tabs requires three permissions:
 
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 
-Incognito windows, tabs, and tab groups are never synced. Linear Tabs runs in incognito only if you turn on **Allow in Incognito** for it in `chrome://extensions`, and even then incognito tabs never reach the `.tabs` file or its backups, and file edits never touch them.
+Incognito windows, tabs, and tab groups are never synced.
 
 ## Parsing
 
