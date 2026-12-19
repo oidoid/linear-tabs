@@ -1,7 +1,6 @@
 // mirrors Chrome's async API.
 /* eslint-disable @typescript-eslint/require-await */
-import type {TabStrip} from '../core/execute.ts'
-import type {Snap} from '../core/model.ts'
+import type {Snap, TabStrip} from '../core/model.ts'
 import {noGroupID} from '../core/model.ts'
 import {parse} from '../core/parse.ts'
 

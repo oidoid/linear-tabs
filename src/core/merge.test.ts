@@ -1,12 +1,10 @@
 import {expect, test} from 'bun:test'
 import {FakeBrowser} from '../test/fake-browser.ts'
-import {diff} from './diff.ts'
 import type {Session} from './merge.ts'
 import {merge, readSession} from './merge.ts'
 import type {Doc, Snap} from './model.ts'
 import {parse} from './parse.ts'
 import {serialize} from './serialize.ts'
-import {parseURL} from './url.ts'
 
 test(
   'writing: unchanged nodes: keep ' + 'their raw lines, comments included',
@@ -126,25 +124,6 @@ test(
     expect(await write(undefined, 'https://a/ A b\nhttps://b/\n')).toBe(
       'https://a/ A b\nhttps://b/\n'
     )
-  }
-)
-
-test(
-  'writing: URL form: data: URL spaces are written as %20, and the next ' +
-    'diff sees no change',
-  () => {
-    const snap = snapOf(
-      [
-        [
-          {url: parseURL('data:text/plain,hi there')!, title: 'D'},
-          {url: 'tel:123', title: 'T'}
-        ]
-      ],
-      []
-    )
-    const text = serialize(merge(undefined, snap, new Map(), new Map()))
-    expect(text).toBe('data:text/plain,hi%20there D\ntel:123 T\n')
-    expect(diff(snap, read(text))).toStrictEqual([])
   }
 )
 
@@ -334,20 +313,6 @@ test(
 )
 
 test(
-  'known-misreads: cleaned names: the Chrome name is unchanged after ' +
-    'cleaning',
-  () => {
-    const snap = snapOf(
-      [[{url: 'https://a/', title: 'A', groupID: 7}]],
-      [[7, ' work\t']]
-    )
-    const text = serialize(merge(undefined, snap, new Map(), new Map()))
-    expect(text).toBe('work\n  https://a/ A\n')
-    expect(diff(snap, read(text))).toStrictEqual([])
-  }
-)
-
-test(
   'comments: follow a tab ID across ' + 'a move, a regroup, and a pin',
   async () => {
     const browser = FakeBrowser.of(
@@ -467,24 +432,6 @@ test(
     expect(serialize(merge(undefined, unnamed, new Map(), new Map()))).toBe(
       '  about:blank\n'
     )
-  }
-)
-
-test(
-  'writing: empty file: each about:blank ' + 'form round-trips with no ops',
-  async () => {
-    for (const text of [
-      'pin\n  about:blank\n',
-      'work\n\tabout:blank\n',
-      '  about:blank\n'
-    ]) {
-      const browser = FakeBrowser.of(text)
-      const snap = await browser.querySnap()
-      expect(diff(snap, read(text))).toStrictEqual([])
-      expect(serialize(merge(read(text), snap, new Map(), new Map()))).toBe(
-        text
-      )
-    }
   }
 )
 

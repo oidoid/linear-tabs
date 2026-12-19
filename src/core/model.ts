@@ -123,5 +123,36 @@ export type GroupSnap = {
   title: string
 }
 
+/**
+ * the browser calls ops need; over `browser.*` at runtime, in memory in tests.
+ */
+export type TabStrip = {
+  querySnap(): Promise<Snap>
+  queryTab(tabID: number): Promise<{windowID: number; index: number}>
+  /** the window and the indexes of the group's first and last tabs. */
+  queryGroup(groupID: number): Promise<{
+    windowID: number
+    first: number
+    last: number
+  }>
+  createWindow(
+    seed: {tabID: number} | {url: string | undefined}
+  ): Promise<{windowID: number; tabID: number}>
+  /** opens the browser's own new tab page when url is undefined. */
+  createTab(windowID: number, url: string | undefined): Promise<number>
+  setPinned(tabID: number, pinned: boolean): Promise<void>
+  ungroup(tabIDs: number[]): Promise<void>
+  moveGroup(groupID: number, windowID: number, index: number): Promise<void>
+  moveTab(tabID: number, windowID: number, index: number): Promise<void>
+  /** adds tabs to a group, or to a new one when groupID is undefined. */
+  group(
+    tabIDs: number[],
+    groupID: number | undefined,
+    windowID: number
+  ): Promise<number>
+  setGroupTitle(groupID: number, title: string): Promise<void>
+  closeTabs(tabIDs: number[]): Promise<void>
+}
+
 /** Chrome's `tabGroups.TAB_GROUP_ID_NONE`. */
 export const noGroupID: number = -1
