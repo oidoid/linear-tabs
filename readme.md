@@ -34,45 +34,15 @@ work
 https://news.example/ News
 ```
 
-`readLines()` splits it into a `RawLine` per line, with its number, ending, and indent level. `Parser` then reads each line by its level and what's open, and builds the `Doc`. Each tab, group header, and comment keeps its `Line`:
+Parsing splits the file into lines, reads each line's indent, tells what each line is, and builds the document tree. Every node keeps its raw line, so writing back leaves unchanged lines as they were:
 
 ```mermaid
 flowchart LR
-  subgraph raw["readLines(): a RawLine each"]
-    direction TB
-    L1["1 · level 0 · pin"]
-    L2["2 · level 1 · https://mail.example/ Mail"]
-    L3["3 · level 0 · work"]
-    L4["4 · level 1 · https://docs.example/ Docs"]
-    L5["5 · level 2 · draft due Friday"]
-    L6["6 · level 1 · https://wiki.example/ Wiki"]
-    L7["7 · blank"]
-    L8["8 · level 0 · https://news.example/ News"]
-  end
-  subgraph doc["Doc: eol LF, indent two spaces"]
-    direction TB
-    W1["Win 1"]
-    G1["Group pin, pinned"]
-    T1["Tab Mail"]
-    G2["Group work"]
-    T2["Tab Docs"]
-    C1["Comment draft due Friday"]
-    T3["Tab Wiki"]
-    W2["Win 2, gap: line 7"]
-    T4["Tab News"]
-    W1 --> G1 --> T1
-    W1 --> G2 --> T2 --> C1
-    G2 --> T3
-    W2 --> T4
-  end
-  L1 -- "readTopLine(): not a URL, so a group header; first in its window and named pin, so pinned" --> G1
-  L2 -- "readLine(): a URL under a group, so a tab" --> T1
-  L3 -- "readTopLine(): a group header" --> G2
-  L4 -- "readLine(): a tab" --> T2
-  L5 -- "readLine(): level 2 under a tab, so its comment" --> C1
-  L6 -- "readLine(): a tab" --> T3
-  L7 -- "readBlanks(): next line at level 0, so a new window" --> W2
-  L8 -- "readTopLine(): a URL, so a tab outside any group" --> T4
+  file[".tabs file"] --> lines["Lines<br>raw text + indent"]
+  lines --> kinds["Classified<br>blank · group · tab · comment"]
+  kinds --> doc["Doc<br>window → group → tab"]
+  doc --> write["Written back<br>unchanged lines as read"]
+  lines -. "raw lines kept" .-> doc
 ```
 
 ## Sync Logic
