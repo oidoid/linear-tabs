@@ -31,9 +31,7 @@ flowchart LR
 
 ## .tabs ↔ Browser Reconciliation
 
-Reconciliation keeps the `.tabs` file and the browser in step, in both directions.
-
-Reconciliation starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
+Reconciliation keeps the `.tabs` file and the browser in sync, in both directions. It starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
 
 - Tabs pair by URL, never by title: copies of a URL pair in order within a window, then leftovers pair across windows. All new tab pages count as one URL.
 - Groups pair by the tabs they share, then by name, then by position in the window.
@@ -54,17 +52,9 @@ flowchart LR
   matching -- merge --> next
 ```
 
-From the file to the browser, the [diff](src/core/diff.ts) turns the pairing into ops: create, pin, move, group, rename, and close. The [executor](src/core/execute.ts) runs them, placing each tab relative to its neighbors in the live browser, so no tab lands inside another group.
+From the file to the browser, the [diff](src/core/diff.ts) turns the pairing into ops: create, pin, move, group, rename, and close. Matched tabs are moved rather than reopened, so their pages never reload. The [executor](src/core/execute.ts) runs the ops, placing each tab relative to its neighbors in the live browser, so no tab lands inside another group. A failed op is retried once, and the browser is read and diffed again, up to three passes; whatever still doesn't match is reported as a failure. For a confirm, the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
 
-From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match.
-
-Reconciliation guarantees:
-
-- Unchanged lines are written exactly: a line is rewritten only when its tab's URL or title changed. Comments, blank-line gaps, indents, and line endings stay as they were.
-- Tabs and groups are reused, not reopened: a matched tab is moved, so its page never reloads, and a matched group keeps its color and collapsed state.
-- Nothing is reported synced that isn't: a failed op is retried once, and the browser is read and diffed again, up to three passes. Whatever still doesn't match is reported as a failure.
-- Nothing written is misread: a group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
-- Changes can be confirmed first: the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
+From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
 
 ## Copyright and License
 
