@@ -82,7 +82,8 @@ export class FakeBrowser implements TabStrip {
     return {
       wins: this.wins.map(win => ({
         id: win.id,
-        tabs: win.tabs.map(tab => ({...tab}))
+        tabs: win.tabs.map(tab => ({...tab})),
+        activeTabID: undefined
       })),
       groups: [...this.groups].map(([id, group]) => ({id, ...group}))
     }

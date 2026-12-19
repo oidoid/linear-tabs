@@ -103,8 +103,8 @@ export type Snap = {
 export type WinSnap = {
   id: number
   tabs: TabSnap[]
-  /** names a closing window in the confirm list; absent in some test fakes. */
-  activeTabID?: number | undefined
+  /** names a closing window in the confirm list. */
+  activeTabID: number | undefined
 }
 
 export type TabSnap = {
