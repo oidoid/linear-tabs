@@ -53,5 +53,7 @@ test('privacy: the manifest asks for no host access and no content scripts', asy
   ])
     expect(manifest).not.toHaveProperty(key)
   // a link on the extension's details page, not a permission.
-  expect(manifest['homepage_url']).toBe('https://github.com/oidoid/linear-tabs')
+  expect(manifest['homepage_url']).toBe(
+    'https://github.com/oidoid/linear-tabs/'
+  )
 })

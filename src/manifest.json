@@ -3,17 +3,12 @@
   "name": "Linear Tabs",
   "description": "Mirrors every window, tab, and tab group to one plaintext .tabs file, both ways.",
   "minimum_chrome_version": "156",
-  "homepage_url": "https://github.com/oidoid/linear-tabs",
+  "homepage_url": "https://github.com/oidoid/linear-tabs/",
   "background": {"service_worker": "dist/sw/index.js", "type": "module"},
   "options_ui": {"page": "opts.html", "open_in_tab": true},
   "action": {
     "default_title": "Linear Tabs",
-    "default_icon": {
-      "16": "icon-16.png",
-      "32": "icon-32.png",
-      "48": "icon-48.png",
-      "128": "icon-128.png"
-    }
+    "default_icon": {"16": "icon-16.png", "32": "icon-32.png"}
   },
   "icons": {
     "16": "icon-16.png",
