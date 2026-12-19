@@ -77,8 +77,9 @@ export function normalize(text: string): string {
   const eol = crlf > lf ? '\r\n' : '\n'
   const content = lines.map(ln => ln.replace(/\r?\n$/, ''))
   const first = content.findIndex(ln => !/^[ \t]*$/.test(ln))
-  const last = content.findLastIndex(ln => !/^[ \t]*$/.test(ln))
   if (first === -1) return ''
+  // at least the line at first is non-blank, so last >= first.
+  const last = content.findLastIndex(ln => !/^[ \t]*$/.test(ln))
   const eof = lines[last]!.endsWith('\n')
   return content.slice(first, last + 1).join(eol) + (eof ? eol : '')
 }
