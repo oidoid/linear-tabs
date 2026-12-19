@@ -12,7 +12,7 @@
 - Line: one line of the `.tabs` file.
 - Raw line: a line's exact text as read. It's written back unchanged unless what it holds changed.
 - Doc: the parsed file: windows of groups and tabs, each keeping its raw line.
-- Snapshot: the browser's windows, tabs, and groups, read all at once. In code, a `Snap`.
+- Snap: a snapshot of browser state: its windows, tabs, and groups, read all at once. It's short-lived, taken for one reconciliation and then dropped.
 - Op: one browser change, eg open, move, group, or close a tab.
 
 ## Permissions and Privacy
