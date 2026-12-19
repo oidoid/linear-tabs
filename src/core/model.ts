@@ -15,6 +15,7 @@ export type Line = {
 }
 
 export type Doc = {
+  type: 'Doc'
   /** leading and trailing blank lines are dropped. */
   wins: Win[]
   /** the more common ending, or LF on a tie or none. */
@@ -74,8 +75,10 @@ export type Comment = {
   text: string
 }
 
-export type ParseResult =
-  {type: 'Parsed'; doc: Doc} | {type: 'Failed'; errors: ParseError[]}
+/** a file with errors has no doc, so every error is listed instead. */
+export type ParseFailure = {type: 'Failed'; errors: ParseError[]}
+
+export type ParseResult = Doc | ParseFailure
 
 export type ParseErrorCode =
   | 'E1' // a group header with no indented tab after it.

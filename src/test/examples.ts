@@ -51,7 +51,7 @@ export function roundTrip(name: string, text: string): void {
   test(name, () => {
     const result = parse(text)
     if (result.type === 'Failed') throw Error(fmtReading(result))
-    expect(serialize(result.doc)).toBe(text)
+    expect(serialize(result)).toBe(text)
   })
 }
 
@@ -62,8 +62,8 @@ export function expectExample(
 ): void {
   const result = parse(text)
   expect(fmtReading(result)).toBe(reading.replace(/\n$/, ''))
-  if (result.type === 'Parsed')
-    expect(serialize(result.doc)).toBe(written ?? normalize(text))
+  if (result.type === 'Doc')
+    expect(serialize(result)).toBe(written ?? normalize(text))
 }
 
 /**

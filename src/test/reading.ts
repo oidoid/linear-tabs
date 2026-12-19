@@ -14,7 +14,7 @@ export function fmtReading(result: ParseResult): string {
       .map(err => `error ${err.line} ${err.code} ${quote(err.msg)}`)
       .join('\n')
   const lines: string[] = []
-  for (const win of result.doc.wins) {
+  for (const win of result.wins) {
     lines.push('window')
     for (const node of win.nodes) {
       if (node.type === 'Tab') {

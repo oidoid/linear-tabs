@@ -79,7 +79,7 @@ class Parser {
     const eol = detectEOL(lines)
     const indent = detectIndent(lines)
     const first = lines.findIndex(ln => !ln.blank)
-    if (first === -1) return {type: 'Parsed', doc: newEmptyDoc(eol)}
+    if (first === -1) return newEmptyDoc(eol)
     const last = lines.findLastIndex(ln => !ln.blank)
     if (lines[first]!.indentLvl) this.#openUnnamedGroup(undefined)
     for (let i = first; i <= last; i++) {
@@ -100,8 +100,11 @@ class Parser {
         errors: this.#errors.toSorted((l, r) => l.line - r.line)
       }
     return {
-      type: 'Parsed',
-      doc: {wins, eol, indent, eof: lines[last]!.ending !== undefined}
+      type: 'Doc',
+      wins,
+      eol,
+      indent,
+      eof: lines[last]!.ending !== undefined
     }
   }
 
@@ -322,7 +325,13 @@ function newEmptyDoc(eol: EOL): Doc {
     comments: []
   }
   // a new file ends with a line ending.
-  return {wins: [{gap: [], nodes: [tab]}], eol, indent: '  ', eof: true}
+  return {
+    type: 'Doc',
+    wins: [{gap: [], nodes: [tab]}],
+    eol,
+    indent: '  ',
+    eof: true
+  }
 }
 
 function readTabLine(text: string): TabLine | undefined {
