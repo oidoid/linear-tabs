@@ -56,55 +56,63 @@ type GroupContext = {
 const hostHint: string = '; URLs need a scheme, eg https://example.com'
 
 export function parse(text: string): ParseResult {
-  const lines = readLines(text)
-  const eol = detectEOL(lines)
-  const first = lines.findIndex(ln => !ln.blank)
-  if (first === -1) return {type: 'Parsed', doc: newEmptyDoc(eol)}
-  const last = lines.findLastIndex(ln => !ln.blank)
-  const parser = new Parser()
-  if (lines[first]!.indentLevel) parser.openUnnamedGroup(undefined)
-  for (let i = first; i <= last; i++) {
-    const ln = lines[i]!
-    if (!ln.blank) {
-      parser.readLine(ln)
-      continue
-    }
-    let next = i
-    while (lines[next]!.blank) next++
-    parser.readBlanks(lines.slice(i, next), lines[next]!)
-    i = next - 1
-  }
-  const wins = parser.end()
-  if (parser.errors.length)
-    return {
-      type: 'Failed',
-      errors: parser.errors.toSorted((l, r) => l.line - r.line)
-    }
-  return {
-    type: 'Parsed',
-    doc: {wins, eol, eof: lines[last]!.ending !== undefined}
-  }
+  return new Parser(readLines(text)).parse()
 }
 
 /** reads non-blank lines and runs of blank lines into windows. */
 class Parser {
-  readonly errors: ParseError[] = []
+  readonly #lines: readonly RawLine[]
+  readonly #errors: ParseError[] = []
   readonly #wins: Win[] = []
   #gap: Line[] = []
   #nodes: Node[] = []
   #ctx: Context = {type: 'Top'}
 
+  constructor(lines: readonly RawLine[]) {
+    this.#lines = lines
+  }
+
+  parse(): ParseResult {
+    const lines = this.#lines
+    const eol = detectEOL(lines)
+    const first = lines.findIndex(ln => !ln.blank)
+    if (first === -1) return {type: 'Parsed', doc: newEmptyDoc(eol)}
+    const last = lines.findLastIndex(ln => !ln.blank)
+    if (lines[first]!.indentLevel) this.#openUnnamedGroup(undefined)
+    for (let i = first; i <= last; i++) {
+      const ln = lines[i]!
+      if (!ln.blank) {
+        this.#readLine(ln)
+        continue
+      }
+      let next = i
+      while (lines[next]!.blank) next++
+      this.#readBlanks(lines.slice(i, next), lines[next]!)
+      i = next - 1
+    }
+    const wins = this.#end()
+    if (this.#errors.length)
+      return {
+        type: 'Failed',
+        errors: this.#errors.toSorted((l, r) => l.line - r.line)
+      }
+    return {
+      type: 'Parsed',
+      doc: {wins, eol, eof: lines[last]!.ending !== undefined}
+    }
+  }
+
   /** blanks followed by the next non-blank line. */
-  readBlanks(blanks: readonly RawLine[], next: Readonly<RawLine>): void {
+  #readBlanks(blanks: readonly RawLine[], next: Readonly<RawLine>): void {
     this.#close()
     if (!next.indentLevel) return this.#newWindow(blanks)
     // one blank line opens an unnamed group in the same window; more start a
     // window that opens with one.
     if (blanks.length > 1) this.#newWindow(blanks.slice(0, -1))
-    this.openUnnamedGroup(blanks.at(-1))
+    this.#openUnnamedGroup(blanks.at(-1))
   }
 
-  readLine(ln: Readonly<RawLine>): void {
+  #readLine(ln: Readonly<RawLine>): void {
     if (!ln.indentLevel) return this.#readTopLine(ln)
     const ctx = this.#ctx
     if (ctx.type === 'TopTab') {
@@ -151,7 +159,7 @@ class Parser {
     })
   }
 
-  openUnnamedGroup(header: Readonly<RawLine> | undefined): void {
+  #openUnnamedGroup(header: Readonly<RawLine> | undefined): void {
     this.#ctx = {
       type: 'Group',
       header,
@@ -162,7 +170,7 @@ class Parser {
     }
   }
 
-  end(): Win[] {
+  #end(): Win[] {
     this.#close()
     this.#wins.push({gap: this.#gap, nodes: this.#nodes})
     return this.#wins
@@ -209,7 +217,7 @@ class Parser {
   }
 
   #report(ln: Readonly<RawLine>, code: ParseErrorCode, msg: string): void {
-    this.errors.push({line: ln.num, code, msg})
+    this.#errors.push({line: ln.num, code, msg})
   }
 }
 
