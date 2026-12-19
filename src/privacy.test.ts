@@ -34,22 +34,25 @@ test('privacy: the built extension has no network APIs', async () => {
   }
 })
 
-test('privacy: the manifest asks for no host access and no content scripts', async () => {
-  const manifest = (await Bun.file(
-    new URL('manifest.json', import.meta.url)
-  ).json()) as {[key: string]: unknown}
-  expect(manifest['permissions']).toStrictEqual([
-    'tabs',
-    'tabGroups',
-    'notifications'
-  ])
-  for (const key of [
-    'host_permissions',
-    'optional_host_permissions',
-    'optional_permissions',
-    'content_scripts',
-    'externally_connectable',
-    'web_accessible_resources'
-  ])
-    expect(manifest).not.toHaveProperty(key)
-})
+test(
+  'privacy: the manifest asks for no ' + 'host access and no content scripts',
+  async () => {
+    const manifest = (await Bun.file(
+      new URL('manifest.json', import.meta.url)
+    ).json()) as {[key: string]: unknown}
+    expect(manifest['permissions']).toStrictEqual([
+      'tabs',
+      'tabGroups',
+      'notifications'
+    ])
+    for (const key of [
+      'host_permissions',
+      'optional_host_permissions',
+      'optional_permissions',
+      'content_scripts',
+      'externally_connectable',
+      'web_accessible_resources'
+    ])
+      expect(manifest).not.toHaveProperty(key)
+  }
+)
