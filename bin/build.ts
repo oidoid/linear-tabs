@@ -1,22 +1,19 @@
 #!/usr/bin/env bun
 // bundles the extension's TypeScript into public/dist/ and writes
 // public/manifest.json.
-import {watch} from 'node:fs'
+import {watch} from 'node:fs/promises'
 import {readVersionName} from './version-name.ts'
 
-const watching: boolean = process.argv.includes('--watch')
 await writeBuild()
-if (watching) {
-  watch('src/', {recursive: true}, () => void rebuild())
+if (process.argv.includes('--watch')) {
   console.info('watching src/')
-}
-
-/** builds, logging a failure instead of throwing, so watching continues. */
-async function rebuild(): Promise<void> {
-  try {
-    await writeBuild()
-  } catch (err) {
-    console.error(err)
+  // each change's build is awaited, so builds never overlap.
+  for await (const _ev of watch('src/', {recursive: true})) {
+    try {
+      await writeBuild()
+    } catch (err) {
+      console.error(err) // logged, so watching continues.
+    }
   }
 }
 
