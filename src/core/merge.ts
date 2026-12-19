@@ -18,7 +18,7 @@ import {isNewTab, isURL, newTabURL} from './url.ts'
 /** what a session remembers about the file, by browser ID (readme: Storage). */
 export type Session = {
   commentsByTabID: ReadonlyMap<number, Comment[]>
-  gapsByWindowID: ReadonlyMap<number, Line[]>
+  gapsByWinID: ReadonlyMap<number, Line[]>
 }
 
 const blankLine: Line = {indent: '', text: ''}
@@ -31,42 +31,42 @@ export function merge(
   prev: Readonly<Doc> | undefined,
   snap: Readonly<Snap>,
   commentsByTabID: ReadonlyMap<number, readonly Comment[]>,
-  gapsByWindowID: ReadonlyMap<number, readonly Line[]>
+  gapsByWinID: ReadonlyMap<number, readonly Line[]>
 ): Doc {
   const matching = prev ? match(prev, snap) : undefined
   const prevWins = new Map<WinSnap, Win>()
   const prevTabs = new Map<number, {tab: Tab; depth: number}>()
   const prevGroups = new Map<number, Group>()
   if (prev && matching) {
-    for (const [win, winSnap] of matching.windows) prevWins.set(winSnap, win)
+    for (const [win, winSnap] of matching.wins) prevWins.set(winSnap, win)
     for (const win of prev.wins)
       for (const node of win.nodes)
         for (const tab of node.type === 'Tab' ? [node] : node.tabs) {
           const tabSnap = matching.tabs.get(tab)
           if (tabSnap)
-            prevTabs.set(tabSnap.tabID, {
+            prevTabs.set(tabSnap.id, {
               tab,
               depth: node.type === 'Tab' ? 0 : 1
             })
         }
     for (const [group, groupSnap] of matching.groups)
-      prevGroups.set(groupSnap.groupID, group)
+      prevGroups.set(groupSnap.id, group)
   }
   const unit = prev?.indent ?? '  '
   const titles = new Map(
-    snap.groups.map(group => [group.groupID, cleanName(group.title)])
+    snap.groups.map(group => [group.id, cleanName(group.title)])
   )
 
   // keep the file's window order; new windows go last.
   const ordered = [
     ...(prev?.wins ?? []).flatMap(win => {
-      const winSnap = matching?.windows.get(win)
+      const winSnap = matching?.wins.get(win)
       return winSnap ? [winSnap] : []
     }),
-    ...snap.windows.filter(winSnap => !prevWins.has(winSnap))
+    ...snap.wins.filter(winSnap => !prevWins.has(winSnap))
   ].filter(winSnap => winSnap.tabs.length)
 
-  const windows = ordered.map((winSnap, i): Win => {
+  const wins = ordered.map((winSnap, i): Win => {
     const prevWin = prevWins.get(winSnap)
     const nodes: Node[] = []
     const newTab = (tabSnap: Readonly<TabSnap>, depth: number): Tab =>
@@ -74,8 +74,8 @@ export function merge(
         tabSnap,
         depth,
         unit,
-        prevTabs.get(tabSnap.tabID),
-        commentsByTabID.get(tabSnap.tabID)
+        prevTabs.get(tabSnap.id),
+        commentsByTabID.get(tabSnap.id)
       )
 
     const pinned = winSnap.tabs.filter(tab => tab.pinned)
@@ -117,13 +117,13 @@ export function merge(
         tabs
       })
     }
-    const gap = gapsByWindowID.get(winSnap.windowID) ?? prevWin?.gap ?? []
+    const gap = gapsByWinID.get(winSnap.id) ?? prevWin?.gap ?? []
     return {gap: i && !gap.length ? [blankLine] : [...gap], nodes}
   })
 
   return {
     type: 'Doc',
-    wins: markLoneNewTab(windows, unit),
+    wins: markLoneNewTab(wins, unit),
     eol: prev?.eol ?? '\n',
     indent: unit,
     eof: prev?.eof ?? true
@@ -135,11 +135,11 @@ export function readSession(doc: Readonly<Doc>, snap: Readonly<Snap>): Session {
   const matching = match(doc, snap)
   const commentsByTabID = new Map<number, Comment[]>()
   for (const [tab, tabSnap] of matching.tabs)
-    commentsByTabID.set(tabSnap.tabID, tab.comments)
-  const gapsByWindowID = new Map<number, Line[]>()
-  for (const [win, winSnap] of matching.windows)
-    gapsByWindowID.set(winSnap.windowID, win.gap)
-  return {commentsByTabID, gapsByWindowID}
+    commentsByTabID.set(tabSnap.id, tab.comments)
+  const gapsByWinID = new Map<number, Line[]>()
+  for (const [win, winSnap] of matching.wins)
+    gapsByWinID.set(winSnap.id, win.gap)
+  return {commentsByTabID, gapsByWinID}
 }
 
 /**
@@ -158,12 +158,12 @@ export function escapeGroupName(name: string): string {
  * comments, is written with the tab as about:blank, since an empty file would
  * lose the pin or group.
  */
-function markLoneNewTab(windows: Win[], unit: string): Win[] {
-  const [win] = windows
+function markLoneNewTab(wins: Win[], unit: string): Win[] {
+  const [win] = wins
   const [node] = win?.nodes ?? []
   const [tab] = node?.type === 'Group' ? node.tabs : []
   if (
-    windows.length !== 1 ||
+    wins.length !== 1 ||
     win!.nodes.length !== 1 ||
     node?.type !== 'Group' ||
     node.tabs.length !== 1 ||
@@ -171,7 +171,7 @@ function markLoneNewTab(windows: Win[], unit: string): Win[] {
     !isNewTab(tab.url) ||
     tab.comments.length
   )
-    return windows
+    return wins
   const marked: Tab = {
     ...tab,
     line: {indent: unit, text: newTabURL},

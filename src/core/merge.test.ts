@@ -358,13 +358,13 @@ test(
         '    on c\n'
     )
     const session = readSession(prev, await browser.querySnap())
-    const [a, b, c] = browser.windows[0]!.tabs.map(tab => tab.tabID)
-    await browser.moveTab(a!, browser.windows[0]!.windowID, 3)
-    await browser.group([b!], undefined, browser.windows[0]!.windowID)
+    const [a, b, c] = browser.wins[0]!.tabs.map(tab => tab.id)
+    await browser.moveTab(a!, browser.wins[0]!.id, 3)
+    await browser.group([b!], undefined, browser.wins[0]!.id)
     await browser.setPinned(c!, true)
     // navigating changes the URL, so only the ID can carry the comment.
-    browser.windows[0]!.tabs = browser.windows[0]!.tabs.map(tab =>
-      tab.tabID === a ? {...tab, url: 'https://a2/'} : tab
+    browser.wins[0]!.tabs = browser.wins[0]!.tabs.map(tab =>
+      tab.id === a ? {...tab, url: 'https://a2/'} : tab
     )
     expect(await write(prev, browser, session)).toBe(
       'pin\n  https://c/ C\n    on c\n\n  https://b/ B\n    on b\n' +
@@ -406,14 +406,14 @@ async function write(
       doc,
       await fake.querySnap(),
       session?.commentsByTabID ?? new Map(),
-      session?.gapsByWindowID ?? new Map()
+      session?.gapsByWinID ?? new Map()
     )
   )
 }
 
 /** a snapshot built by hand, for titles and URLs a `.tabs` file can't hold. */
 function snapOf(
-  windows: readonly (readonly {
+  wins: readonly (readonly {
     url: string
     title: string
     groupID?: number
@@ -423,10 +423,10 @@ function snapOf(
 ): Snap {
   let tabID = 100
   return {
-    windows: windows.map((tabs, i) => ({
-      windowID: i + 1,
+    wins: wins.map((tabs, i) => ({
+      id: i + 1,
       tabs: tabs.map(tab => ({
-        tabID: tabID++,
+        id: tabID++,
         url: tab.url,
         title: tab.title,
         pinned: tab.pinned ?? false,
@@ -434,10 +434,10 @@ function snapOf(
       }))
     })),
     groups: groups.map(([groupID, title]) => ({
-      groupID,
+      id: groupID,
       title,
-      windowID:
-        windows.findIndex(tabs => tabs.some(tab => tab.groupID === groupID)) + 1
+      winID:
+        wins.findIndex(tabs => tabs.some(tab => tab.groupID === groupID)) + 1
     }))
   }
 }

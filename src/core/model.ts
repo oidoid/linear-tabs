@@ -92,22 +92,23 @@ export type ParseError = {
   msg: string
 }
 
-// browser side, from windows.getAll({populate: true}) and tabGroups.query({}).
+// what the browser holds, read all at once: its windows, each window's tabs,
+// and its tab groups. the file's side is the `Doc`, above.
 
 export type Snap = {
-  windows: WinSnap[]
+  wins: WinSnap[]
   groups: GroupSnap[]
 }
 
 export type WinSnap = {
-  windowID: number
+  id: number
   tabs: TabSnap[]
   /** names a closing window in the confirm list; absent in some test fakes. */
   activeTabID?: number | undefined
 }
 
 export type TabSnap = {
-  tabID: number
+  id: number
   /** normalized. */
   url: string
   /** written to the file; never used to match. */
@@ -118,37 +119,42 @@ export type TabSnap = {
 }
 
 export type GroupSnap = {
-  groupID: number
-  windowID: number
+  id: number
+  winID: number
   title: string
 }
 
 /**
- * the browser calls ops need; over `browser.*` at runtime, in memory in tests.
+ * the browser calls ops need: a narrow wrapper of Chrome's extension APIs
+ * [`tabs`](https://developer.chrome.com/docs/extensions/reference/api/tabs),
+ * [`tabGroups`](https://developer.chrome.com/docs/extensions/reference/api/tabGroups),
+ * and [`windows`](https://developer.chrome.com/docs/extensions/reference/api/windows),
+ * not an implementation of them. backed by those APIs at runtime, and held in
+ * memory in tests.
  */
 export type TabStrip = {
   querySnap(): Promise<Snap>
-  queryTab(tabID: number): Promise<{windowID: number; index: number}>
+  queryTab(tabID: number): Promise<{winID: number; index: number}>
   /** the window and the indexes of the group's first and last tabs. */
   queryGroup(groupID: number): Promise<{
-    windowID: number
+    winID: number
     first: number
     last: number
   }>
-  createWindow(
+  createWin(
     seed: {tabID: number} | {url: string | undefined}
-  ): Promise<{windowID: number; tabID: number}>
+  ): Promise<{winID: number; tabID: number}>
   /** opens the browser's own new tab page when url is undefined. */
-  createTab(windowID: number, url: string | undefined): Promise<number>
+  createTab(winID: number, url: string | undefined): Promise<number>
   setPinned(tabID: number, pinned: boolean): Promise<void>
   ungroup(tabIDs: number[]): Promise<void>
-  moveGroup(groupID: number, windowID: number, index: number): Promise<void>
-  moveTab(tabID: number, windowID: number, index: number): Promise<void>
+  moveGroup(groupID: number, winID: number, index: number): Promise<void>
+  moveTab(tabID: number, winID: number, index: number): Promise<void>
   /** adds tabs to a group, or to a new one when groupID is undefined. */
   group(
     tabIDs: number[],
     groupID: number | undefined,
-    windowID: number
+    winID: number
   ): Promise<number>
   setGroupTitle(groupID: number, title: string): Promise<void>
   closeTabs(tabIDs: number[]): Promise<void>

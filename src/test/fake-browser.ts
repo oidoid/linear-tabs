@@ -5,7 +5,7 @@ import {noGroupID} from '../core/model.ts'
 import {parse} from '../core/parse.ts'
 
 export type FakeTab = {
-  tabID: number
+  id: number
   url: string
   title: string
   pinned: boolean
@@ -15,8 +15,8 @@ export type FakeTab = {
 /** what Chrome reports for a tab opened with no URL. */
 const newTabPageURL: string = 'chrome://newtab/'
 
-export type FakeWindow = {
-  windowID: number
+export type FakeWin = {
+  id: number
   tabs: FakeTab[]
   /** a private window, which only chromeAPI() reports. */
   incognito?: boolean
@@ -30,8 +30,8 @@ export type FakeWindow = {
 export class FakeBrowser implements TabStrip {
   /** every tab ID ever closed. */
   readonly closed: number[] = []
-  windows: FakeWindow[] = []
-  readonly groups: Map<number, {title: string; windowID: number}> = new Map()
+  wins: FakeWin[] = []
+  readonly groups: Map<number, {title: string; winID: number}> = new Map()
   #nextID = 1
 
   /**
@@ -49,25 +49,25 @@ export class FakeBrowser implements TabStrip {
     if (result.type === 'Failed')
       throw Error(`fixture doesn't parse: ${JSON.stringify(result.errors)}`)
     for (const win of result.wins) {
-      const fake: FakeWindow = {
-        windowID: this.#newID(),
+      const fake: FakeWin = {
+        id: this.#newID(),
         tabs: [],
         ...(incognito && {incognito})
       }
-      this.windows.push(fake)
+      this.wins.push(fake)
       for (const node of win.nodes) {
         let groupID = noGroupID
         if (node.type === 'Group' && !node.pinned) {
           groupID = this.#newID()
           this.groups.set(groupID, {
             title: node.name,
-            windowID: fake.windowID
+            winID: fake.id
           })
         }
         const pinned = node.type === 'Group' && node.pinned
         for (const tab of node.type === 'Tab' ? [node] : node.tabs)
           fake.tabs.push({
-            tabID: this.#newID(),
+            id: this.#newID(),
             url: tab.url,
             title: tab.title,
             pinned,
@@ -79,64 +79,64 @@ export class FakeBrowser implements TabStrip {
 
   async querySnap(): Promise<Snap> {
     return {
-      windows: this.windows.map(win => ({
-        windowID: win.windowID,
+      wins: this.wins.map(win => ({
+        id: win.id,
         tabs: win.tabs.map(tab => ({...tab}))
       })),
-      groups: [...this.groups].map(([groupID, group]) => ({groupID, ...group}))
+      groups: [...this.groups].map(([id, group]) => ({id, ...group}))
     }
   }
 
-  async queryTab(tabID: number): Promise<{windowID: number; index: number}> {
+  async queryTab(tabID: number): Promise<{winID: number; index: number}> {
     const {win, index} = this.#find(tabID)
-    return {windowID: win.windowID, index}
+    return {winID: win.id, index}
   }
 
   async queryGroup(
     groupID: number
-  ): Promise<{windowID: number; first: number; last: number}> {
+  ): Promise<{winID: number; first: number; last: number}> {
     const group = this.groups.get(groupID)
     if (!group) throw Error(`no group ${groupID}`)
-    const win = this.#window(group.windowID)
+    const win = this.#win(group.winID)
     return {
-      windowID: win.windowID,
+      winID: win.id,
       first: win.tabs.findIndex(tab => tab.groupID === groupID),
       last: win.tabs.findLastIndex(tab => tab.groupID === groupID)
     }
   }
 
-  async createWindow(
+  async createWin(
     seed: {readonly tabID: number} | {readonly url: string | undefined}
-  ): Promise<{windowID: number; tabID: number}> {
-    const win: FakeWindow = {windowID: this.#newID(), tabs: []}
+  ): Promise<{winID: number; tabID: number}> {
+    const win: FakeWin = {id: this.#newID(), tabs: []}
     let tab: FakeTab
     if ('tabID' in seed) {
       tab = this.#remove(seed.tabID)
       tab.groupID = noGroupID
     } else
       tab = {
-        tabID: this.#newID(),
+        id: this.#newID(),
         url: seed.url ?? newTabPageURL,
         title: '',
         pinned: false,
         groupID: noGroupID
       }
     win.tabs.push(tab)
-    this.windows.push(win)
+    this.wins.push(win)
     this.#tidy()
-    return {windowID: win.windowID, tabID: tab.tabID}
+    return {winID: win.id, tabID: tab.id}
   }
 
-  async createTab(windowID: number, url: string | undefined): Promise<number> {
+  async createTab(winID: number, url: string | undefined): Promise<number> {
     const tab: FakeTab = {
-      tabID: this.#newID(),
+      id: this.#newID(),
       url: url ?? newTabPageURL,
       title: '',
       pinned: false,
       groupID: noGroupID
     }
-    this.#window(windowID).tabs.push(tab)
-    return tab.tabID
+    this.#win(winID).tabs.push(tab)
+    return tab.id
   }
 
   async setPinned(tabID: number, pinned: boolean): Promise<void> {
@@ -166,16 +166,16 @@ export class FakeBrowser implements TabStrip {
 
   async moveGroup(
     groupID: number,
-    windowID: number,
+    winID: number,
     index: number
   ): Promise<void> {
     const group = this.groups.get(groupID)
     if (!group) throw Error(`no group ${groupID}`)
-    const from = this.#window(group.windowID)
+    const from = this.#win(group.winID)
     const block = from.tabs.filter(tab => tab.groupID === groupID)
     const fromTabs = from.tabs
     from.tabs = from.tabs.filter(tab => tab.groupID !== groupID)
-    const to = this.#window(windowID)
+    const to = this.#win(winID)
     const at = Math.max(pinnedCount(to), Math.min(index, to.tabs.length))
     try {
       this.#assertNotInsideGroup(to, at, groupID)
@@ -184,13 +184,13 @@ export class FakeBrowser implements TabStrip {
       throw err
     }
     to.tabs.splice(at, 0, ...block)
-    group.windowID = windowID
+    group.winID = winID
     this.#tidy()
   }
 
-  async moveTab(tabID: number, windowID: number, index: number): Promise<void> {
+  async moveTab(tabID: number, winID: number, index: number): Promise<void> {
     const {win: from, index: fromIndex} = this.#find(tabID)
-    const to = this.#window(windowID)
+    const to = this.#win(winID)
     const tab = this.#remove(tabID)
     const pinned = pinnedCount(to)
     const at = tab.pinned
@@ -216,15 +216,15 @@ export class FakeBrowser implements TabStrip {
   async group(
     tabIDs: readonly number[],
     groupID: number | undefined,
-    windowID: number
+    winID: number
   ): Promise<number> {
     if (groupID == null) {
       groupID = this.#newID()
-      this.groups.set(groupID, {title: '', windowID})
+      this.groups.set(groupID, {title: '', winID})
     }
     const group = this.groups.get(groupID)
     if (!group) throw Error(`no group ${groupID}`)
-    const win = this.#window(group.windowID)
+    const win = this.#win(group.winID)
     // Chrome keeps strip order, whatever order the IDs come in.
     const tabs = tabIDs
       .map(tabID => this.#find(tabID))
@@ -247,7 +247,7 @@ export class FakeBrowser implements TabStrip {
     // the first tab in strip order, so nothing before it moves.
     const formAt = win.tabs.indexOf(tabs[0]!)
     for (const tab of tabs) {
-      this.#remove(tab.tabID)
+      this.#remove(tab.id)
       tab.pinned = false
       tab.groupID = groupID
     }
@@ -284,15 +284,15 @@ export class FakeBrowser implements TabStrip {
     return this.#nextID++
   }
 
-  #window(windowID: number): FakeWindow {
-    const win = this.windows.find(win => win.windowID === windowID)
-    if (!win) throw Error(`no window ${windowID}`)
+  #win(winID: number): FakeWin {
+    const win = this.wins.find(win => win.id === winID)
+    if (!win) throw Error(`no window ${winID}`)
     return win
   }
 
-  #find(tabID: number): {win: FakeWindow; tab: FakeTab; index: number} {
-    for (const win of this.windows) {
-      const index = win.tabs.findIndex(tab => tab.tabID === tabID)
+  #find(tabID: number): {win: FakeWin; tab: FakeTab; index: number} {
+    for (const win of this.wins) {
+      const index = win.tabs.findIndex(tab => tab.id === tabID)
       if (index !== -1) return {win, tab: win.tabs[index]!, index}
     }
     throw Error(`no tab ${tabID}`)
@@ -311,7 +311,7 @@ export class FakeBrowser implements TabStrip {
    * fails both, and a test catches a diff that would.
    */
   #assertNotInsideGroup(
-    win: Readonly<FakeWindow>,
+    win: Readonly<FakeWin>,
     index: number,
     own: number
   ): void {
@@ -323,15 +323,15 @@ export class FakeBrowser implements TabStrip {
 
   /** removes empty groups and windows, and checks the strip's rules. */
   #tidy(): void {
-    this.windows = this.windows.filter(win => win.tabs.length)
+    this.wins = this.wins.filter(win => win.tabs.length)
     for (const [groupID, group] of this.groups) {
-      const win = this.windows.find(win =>
+      const win = this.wins.find(win =>
         win.tabs.some(tab => tab.groupID === groupID)
       )
       if (!win) this.groups.delete(groupID)
-      else group.windowID = win.windowID
+      else group.winID = win.id
     }
-    for (const win of this.windows) {
+    for (const win of this.wins) {
       const pinned = pinnedCount(win)
       if (win.tabs.slice(pinned).some(tab => tab.pinned))
         throw Error('pinned tab after unpinned')
@@ -350,6 +350,6 @@ export class FakeBrowser implements TabStrip {
   }
 }
 
-function pinnedCount(win: Readonly<FakeWindow>): number {
+function pinnedCount(win: Readonly<FakeWin>): number {
   return win.tabs.filter(tab => tab.pinned).length
 }
