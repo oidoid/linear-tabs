@@ -27,7 +27,6 @@ flowchart LR
   file -- split --> lines
   lines -- classify --> kinds
   kinds -- build --> doc
-  lines -. keep raw text .-> doc
 ```
 
 ## Sync Logic
