@@ -31,9 +31,13 @@ flowchart LR
 
 ## .tabs ↔ Browser Reconciliation
 
-Reconciliation keeps the `.tabs` file and the browser in step, in both directions. It's plain functions over a snapshot of the browser, so all of it is unit tested against a [fake browser](src/test/fake-browser.ts).
+Reconciliation keeps the `.tabs` file and the browser in step, in both directions.
 
-Both directions start by [matching](src/core/match.ts) the parsed file against the snapshot: each window, group, and tab in the file is paired with one in the browser where it can be, as [Tab and Group Reuse](#tab-and-group-reuse) describes.
+Reconciliation starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
+
+- Tabs pair by URL, never by title: copies of a URL pair in order within a window, then leftovers pair across windows. All new tab pages count as one URL.
+- Groups pair by the tabs they share, then by name, then by position in the window.
+- Windows pair by the URLs they share.
 
 ```mermaid
 flowchart LR
@@ -61,16 +65,6 @@ Reconciliation guarantees:
 - Nothing is reported synced that isn't: a failed op is retried once, and the browser is read and diffed again, up to three passes. Whatever still doesn't match is reported as a failure.
 - Nothing written is misread: a group name that would read as a tab or the pinned section is escaped, eg `Work\:` and `\pin`.
 - Changes can be confirmed first: the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
-
-### Tab and Group Reuse
-
-Linear Tabs always reuses what it can instead of closing and reopening it, so a page never reloads, and a group keeps its color and collapsed state:
-
-- **Tabs** match by URL, never by title: the k-th copy of a URL in a window pairs with the k-th copy there, then leftovers pair across windows and move. Only the surplus copies of a URL close or open. All new tab pages (`chrome://newtab/`, `about:blank`, and the others) count as one URL.
-- **Groups** match by the tabs they share, then by name, then by order within a window. A renamed group is renamed, a moved one moved, and a group whose tabs all changed keeps its ID.
-- **Windows** match by the URLs they share, ties broken by tabs already in place. A window of only new tabs, such as the one Chromium opens at startup, is reused, and so is a window whose tabs all changed.
-
-Chrome deletes a group once it's empty, so a group whose tabs all leave for other groups, keeping none and closing none, can't be kept. The same goes for a window whose tabs all leave before any tab arrives.
 
 ## Copyright and License
 
