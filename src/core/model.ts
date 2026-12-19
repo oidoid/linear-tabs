@@ -75,5 +75,5 @@ export type ParseError = {
   /** 1-based, counting every line of the file. */
   line: number
   code: ParseErrorCode
-  message: string
+  msg: string
 }

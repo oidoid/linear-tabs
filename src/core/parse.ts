@@ -208,8 +208,8 @@ class Parser {
     this.#nodes = []
   }
 
-  #report(ln: Readonly<RawLine>, code: ParseErrorCode, message: string): void {
-    this.errors.push({line: ln.num, code, message})
+  #report(ln: Readonly<RawLine>, code: ParseErrorCode, msg: string): void {
+    this.errors.push({line: ln.num, code, msg})
   }
 }
 

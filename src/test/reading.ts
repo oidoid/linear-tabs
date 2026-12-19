@@ -5,13 +5,13 @@ import type {ParseResult, Tab} from '../core/model.ts'
  * spaces a level: `window`, `tab "<title>" <normalized URL>`,
  * `group "<name>"`, `unnamed` (an unnamed group), `pinned` (a window's
  * pinned tabs), `comment "<text>"` (without its tab's levels), or, for a
- * failed parse, `error <line> <code> "<message>"`. quoted strings escape `"`
+ * failed parse, `error <line> <code> "<msg>"`. quoted strings escape `"`
  * and `\`, and tests mark a space `␣` and a tab `⇥`.
  */
 export function fmtReading(result: ParseResult): string {
   if (result.type === 'Failed')
     return result.errors
-      .map(err => `error ${err.line} ${err.code} ${quote(err.message)}`)
+      .map(err => `error ${err.line} ${err.code} ${quote(err.msg)}`)
       .join('\n')
   const lines: string[] = []
   for (const win of result.doc.wins) {
