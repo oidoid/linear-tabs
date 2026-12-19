@@ -39,7 +39,7 @@ export const changeOrigins: readonly ChangeOrigin[] = [
 ]
 
 /**
- * a file edit closing or opening more tabs than this asks, unless its don't-ask
+ * a file edit closing or opening more tabs than this asks, unless the don't-ask
  * setting is on.
  */
 const largeEditTabs: number = 10
@@ -51,15 +51,12 @@ export type ChangeSize = {
   ops: number
 }
 
-export type AskSettings = {
-  dontAskLargeCloses: boolean
-  dontAskLargeOpens: boolean
-}
+export type AskSettings = {dontAskBigDiffs: boolean}
 
 /**
- * the one policy for asking first: the don't-ask settings cover only the
+ * the one policy for asking first: the don't-ask setting covers only the
  * user's own file edits; a change a button started always asks, whatever its
- * size or the settings, since the user can't see it coming in their editor.
+ * size or the setting, since the user can't see it coming in their editor.
  * FirstApply and EndByHand ask only when there's something to do: a file
  * matching the browser just links. Restore, Read, and Write ask even then:
  * a rollback, or a sync by hand, is deliberate, and its answer is the sync.
@@ -80,8 +77,8 @@ export function asksFirst(
       return size.ops > 0
     case 'Edit':
       return (
-        (!settings.dontAskLargeCloses && isLarge(size.closing)) ||
-        (!settings.dontAskLargeOpens && isLarge(size.opening))
+        !settings.dontAskBigDiffs &&
+        (isLarge(size.closing) || isLarge(size.opening))
       )
   }
 }

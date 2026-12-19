@@ -38,15 +38,10 @@ export type LocalValues = {
   handle: FileSystemFileHandle
   stamp: Stamp
   /**
-   * the options page's don't ask before large closes (readme: Safety); off
-   * unless true.
+   * the options page's don't ask before a file edit closes or opens more than
+   * 10 tabs or a window (readme: Safety); off unless true.
    */
-  dontAskLargeCloses: boolean
-  /**
-   * the options page's don't ask before large opens (readme: Safety); off
-   * unless true.
-   */
-  dontAskLargeOpens: boolean
+  dontAskBigDiffs: boolean
   /**
    * a file was just loaded, so its first change to the browser asks (readme:
    * Safety).
