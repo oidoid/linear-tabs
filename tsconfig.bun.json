@@ -1,4 +1,4 @@
-// tests, test helpers, and scripts.
+// tests, test utils, and scripts.
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {"types": ["bun", "chrome-types"]},

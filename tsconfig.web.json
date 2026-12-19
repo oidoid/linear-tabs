@@ -1,7 +1,7 @@
-// extension code.
+// browser code.
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": {"types": ["chrome-types"]}, // declares `browser`.
+  "compilerOptions": {"types": ["chrome-types"]},
   "include": ["src/"],
   "exclude": ["src/**/*.test.ts"]
 }

@@ -5,18 +5,14 @@
     // `allowImportingTsExtensions` needs `emitDeclarationOnly` or `noEmit`.
     "composite": true,
     "emitDeclarationOnly": true,
-    // for bun check's .tsbuildinfo files, where Vite puts them: ignored, and out
-    // of dist/, which keeps release zips.
-    "outDir": "node_modules/.tmp/",
     "target": "ES2025",
-    "module": "ESNext", // the default rejects import attributes.
-    // ESNext would also type unfinished proposals Chrome may lack.
+    "module": "ESNext",
     "lib": ["DOM", "ES2025", "ESNext.Disposable"],
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "isolatedDeclarations": true,
     "allowImportingTsExtensions": true,
-    "skipLibCheck": true, // dependencies' .d.ts files aren't ours to fix.
+    "skipLibCheck": true,
     // maximize type checking.
     "exactOptionalPropertyTypes": true,
     "noFallthroughCasesInSwitch": true,

@@ -2,3 +2,4 @@
 /public/dist/
 /public/manifest.json
 /dist/
+/*.tsbuildinfo

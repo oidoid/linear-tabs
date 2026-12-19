@@ -2,11 +2,9 @@
 // without building.
 
 /**
- * `v<version>+<commit time>.<commit>`, like void's, eg
+ * `v<version>+<commit time>.<commit>`, eg
  * `v0.1.0+20261217T1453Z.1a2b3c4-dirty`, so chrome://extensions tells builds
- * of one version apart. the time is UTC in ISO 8601's basic format, which
- * semver's build metadata allows. undefined outside git, which leaves out
- * `version_name`.
+ * of one version apart.
  */
 export async function readVersionName(
   version: string
