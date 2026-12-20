@@ -75,3 +75,22 @@ test(
     expect(callers).toStrictEqual([])
   }
 )
+
+test('privacy: the pages load only their own files', async () => {
+  for (const page of [
+    'opts.html',
+    'prompt.html',
+    'pages.css',
+    'opts.css',
+    'prompt.css'
+  ]) {
+    const text = await Bun.file(
+      new URL(`../public/${page}`, import.meta.url)
+    ).text()
+    const refs = [
+      ...text.matchAll(/(?:src|href)="([^"]*)"|url\(['"]?([^'")]*)/g)
+    ].map(match => match[1] ?? match[2] ?? '')
+    if (page.endsWith('.html')) expect(refs.length).toBeGreaterThan(0)
+    for (const ref of refs) expect(ref).not.toMatch(/^([a-z]+:)?\/\//)
+  }
+})
