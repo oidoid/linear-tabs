@@ -1,6 +1,6 @@
 # <img src="public/icon.svg" alt="" width="32" height="32"> Linear Tabs
 
-A Chromium extension to mirror every browser window, tab, and tab group to one plaintext `.tabs` file, both ways.
+Your tabs, as one plaintext file. A Chromium extension to mirror every browser window, tab, and tab group to a `.tabs` file, both ways.
 
 - Edit the file, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
 - Change tabs in the browser, and Linear Tabs rewrites the file.
@@ -139,7 +139,7 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads to the store automatically.
 
 1. `bun run release <version>`, with a version newer than the highest `v<version>` git tag, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test` and `bun run test:e2e`, writes the version to `package.json` and commits it only once they pass, then builds and zips `public/` and the license. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
-2. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under **Package**, and update the listing and screenshots if they changed.
+2. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under Package, and update the listing and screenshots if they changed.
 3. Submit for review.
 4. Publish the draft GitHub release once the store accepts it.
 
