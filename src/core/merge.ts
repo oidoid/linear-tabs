@@ -15,7 +15,7 @@ import {noGroupID} from './model.ts'
 import {readIndent, trimEnd} from './parse.ts'
 import {isNewTab, isURL, newTabURL} from './url.ts'
 
-/** what a session remembers about the file, by browser ID (readme: Storage). */
+/** what a session remembers about the file, by browser ID. */
 export type Session = {
   commentsByTabID: ReadonlyMap<number, Comment[]>
   gapsByWinID: ReadonlyMap<number, Line[]>
