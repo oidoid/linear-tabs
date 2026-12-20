@@ -24,69 +24,74 @@ const confirmation: Readonly<Confirmation> | undefined =
   await store.getSession('pendingConfirm')
 if (!confirmation) await closeWin()
 else {
-  const {question, button} = formatConfirm(confirmation)
-  document.title = `Linear Tabs: ${statusText(question)}`
-  byID('question').replaceChildren(...statusNodes(question, document))
-  byID('intro').replaceChildren(
-    ...statusNodes(formatConfirmIntro(confirmation), document)
-  )
-  const changes = byID('changes')
-  const clearing = confirmation.origin.type === 'ClearBackups'
-  changes.querySelector('h2')!.textContent = clearing
-    ? 'Backups'
-    : formatChangesLabel(confirmation.closing, confirmation.opening)
-  changes
-    .querySelector('.list')!
-    .replaceChildren(
-      ...(clearing
-        ? (await store.queryBackups()).map(renderBackup)
-        : confirmation.lines.length
-          ? confirmation.lines.map(renderLine)
-          : [noChanges(confirmation)])
+  try {
+    const {question, button} = formatConfirm(confirmation)
+    document.title = `Linear Tabs: ${statusText(question)}`
+    byID('question').replaceChildren(...statusNodes(question, document))
+    byID('intro').replaceChildren(
+      ...statusNodes(formatConfirmIntro(confirmation), document)
     )
-  const others = confirmation.firstApply
-    ? formatOtherItems(confirmation.firstApply)
-    : []
-  byID('other').hidden = !others.length
-  byID('other')
-    .querySelector('ul')!
-    .replaceChildren(
-      ...others.map(text => {
-        const item = document.createElement('li')
-        item.textContent = text
-        return item
-      })
-    )
-  const yes = byID<HTMLButtonElement>('yes')
-  yes.textContent = button
-  yes.className = formatConfirmButtonClass(confirmation)
-  const buttons = [
-    ['yes', true],
-    ['cancel', false]
-  ] as const
-  for (const [id, ok] of buttons) {
-    const el = byID<HTMLButtonElement>(id)
-    el.addEventListener(
-      'click',
-      fire(async () => {
-        // one answer per question, however many clicks.
-        for (const [other] of buttons)
-          byID<HTMLButtonElement>(other).disabled = true
-        if (await followPending(confirmation)) return
-        await sendMsg({type: 'ConfirmAnswer', hash: confirmation.hash, ok})
-        await closeWin()
-      })
-    )
-    // disabled in the page until now, so an early click isn't lost.
-    el.disabled = false
+    const changes = byID('changes')
+    const clearing = confirmation.origin.type === 'ClearBackups'
+    changes.querySelector('h2')!.textContent = clearing
+      ? 'Backups'
+      : formatChangesLabel(confirmation.closing, confirmation.opening)
+    changes
+      .querySelector('.list')!
+      .replaceChildren(
+        ...(clearing
+          ? (await store.queryBackups()).map(renderBackup)
+          : confirmation.lines.length
+            ? confirmation.lines.map(renderLine)
+            : [noChanges(confirmation)])
+      )
+    const others = confirmation.firstApply
+      ? formatOtherItems(confirmation.firstApply)
+      : []
+    byID('other').hidden = !others.length
+    byID('other')
+      .querySelector('ul')!
+      .replaceChildren(
+        ...others.map(text => {
+          const item = document.createElement('li')
+          item.textContent = text
+          return item
+        })
+      )
+    const yes = byID<HTMLButtonElement>('yes')
+    yes.textContent = button
+    yes.className = formatConfirmButtonClass(confirmation)
+    const buttons = [
+      ['yes', true],
+      ['cancel', false]
+    ] as const
+    for (const [id, ok] of buttons) {
+      const el = byID<HTMLButtonElement>(id)
+      el.addEventListener(
+        'click',
+        fire(async () => {
+          // one answer per question, however many clicks.
+          for (const [other] of buttons)
+            byID<HTMLButtonElement>(other).disabled = true
+          if (await followPending(confirmation)) return
+          await sendMsg({type: 'ConfirmAnswer', hash: confirmation.hash, ok})
+          await closeWin()
+        })
+      )
+      // disabled in the page until now, so an early click isn't lost.
+      el.disabled = false
+    }
+    // the worker reports after each ask and answer.
+    // plain, not async: a listener returning a promise holds the message
+    // channel open as if it would answer.
+    browser.runtime.onMessage.addListener((msg: unknown) => {
+      if (isMsg(msg) && msg.type === 'Status')
+        fire(async () => await followPending(confirmation))()
+    })
+  } finally {
+    // shown once filled, so the window first paints at its final layout.
+    document.body.removeAttribute('data-loading')
   }
-  // the worker reports after each ask and answer.
-  // plain, not async: a listener returning a promise holds the message
-  // channel open as if it would answer.
-  browser.runtime.onMessage.addListener((msg: unknown) => {
-    if (isMsg(msg) && msg.type === 'Status')
-      fire(async () => await followPending(confirmation))()
-  })
 }
 
 /**

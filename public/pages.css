@@ -35,6 +35,11 @@
     --added-fill: #173029;
   }
 }
+/* hidden, not display: none, so the layout is computed but unpainted until the
+   script's first render: the first paint is the final layout, with no shift. */
+body[data-loading] {
+  visibility: hidden;
+}
 body {
   margin: 2rem auto;
   max-width: 48rem;
