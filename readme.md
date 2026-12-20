@@ -21,7 +21,7 @@ Reading
 https://example.org/ A tab in a second window
 ```
 
-A group name typed by hand that starts with a URL, eg `Work: Q3` or `https://a.example/ notes`, reads as a tab, and its tabs as comments, since any scheme is a URL. Escape it, eg `Work\: Q3`. The close confirmation and backups cover a missed one.
+A group name typed by hand that starts with a URL, eg `Work: Q3` or `https://a.example/ notes`, reads as a tab, and its tabs as comments, since any scheme is a URL. Escape it, eg `Work\: Q3`.
 
 The format is specified in [`docs/spec.md`](docs/spec.md).
 
