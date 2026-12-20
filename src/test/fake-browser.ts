@@ -19,7 +19,7 @@ const newTabPageURL: string = 'chrome://newtab/'
 export type FakeWin = {
   id: number
   tabs: FakeTab[]
-  /** a private window, which only chromeAPI() reports. */
+  /** an incognito window, which only FakeChrome reports. */
   incognito?: boolean
 }
 
@@ -29,12 +29,6 @@ export type FakeWin = {
  * windows removed.
  */
 export class FakeBrowser implements TabStrip {
-  /** every tab ID ever closed. */
-  readonly closed: number[] = []
-  wins: FakeWin[] = []
-  readonly groups: Map<number, {title: string; winID: number}> = new Map()
-  #nextID = 1
-
   /**
    * a browser holding the windows, tabs, and groups a `.tabs` file reads as.
    */
@@ -43,6 +37,12 @@ export class FakeBrowser implements TabStrip {
     browser.add(text, false)
     return browser
   }
+
+  /** every tab ID ever closed. */
+  readonly closed: number[] = []
+  wins: FakeWin[] = []
+  readonly groups: Map<number, {title: string; winID: number}> = new Map()
+  #nextID: number = 1
 
   /** adds the windows a `.tabs` text reads as, private ones if incognito. */
   add(text: string, incognito: boolean): void {
