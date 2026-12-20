@@ -8,10 +8,6 @@ import type {
   Problem
 } from '../worker/store.ts'
 
-export function formatSize(bytes: number): string {
-  return bytes < 1_024 ? `${bytes} B` : `${(bytes / 1_024).toFixed(1)} KB`
-}
-
 /** what the options page knows about the sync, for its file line. */
 export type FileState = {
   /** no file picked yet. */
@@ -31,6 +27,67 @@ export type FileState = {
  * <strong><code>, and code, such as an extension, as plain <code>.
  */
 export type FileStatus = (string | {name: string} | {code: string})[]
+
+/**
+ * a file button's state and its visible tip. a control has a visible
+ * description or a hover title, never both, so these have no title.
+ */
+export type FileButton = {
+  disabled: boolean
+  tip: string
+}
+
+export type FileButtonID = (typeof fileButtonIDs)[number]
+
+/** a part of a backup's Diff cell. */
+export type ChangePart = {
+  text: string
+  /** Added shows green, Removed red, and undefined plain. */
+  sign: 'Added' | 'Removed' | undefined
+}
+
+/** the File section's buttons, top to bottom, by element ID. */
+export const fileButtonIDs = [
+  'open',
+  'create',
+  'view',
+  'read',
+  'write',
+  'unlink'
+] as const
+
+/** the tip of a button that needs a file. */
+export const noFileTip: string = 'Open or create a file first.'
+
+/** the tip of Read File… and Write File… while manual sync is off. */
+export const manualSyncOffTip: string = 'Turn on manual sync to use.'
+
+/** the regrant advice. */
+const regrantTip: string =
+  'Enable "Allow on every visit" if prompted to skip future confirmations.'
+
+/**
+ * hover text for each button whose effect isn't obvious, by element ID, or
+ * by role for the backup rows' and prompt window's buttons. the File
+ * section's are formatFileButtons()'s.
+ */
+export const buttonTitles = {
+  backupView: "Show this backup's text.",
+  backupHide: "Hide this backup's text.",
+  backupDiff:
+    'Show how this backup differs from the one before it: - lines it no longer had, + lines it added.',
+  backupHideDiff: 'Hide the differences.',
+  backupNoDiff: 'No earlier backup to compare with.',
+  restore:
+    "Write this backup's text to the file, after backing up its current text, and change the browser to match. Asks first, showing what would close and open.",
+  restoreUnsaved:
+    "Write this backup's text to the file without saving its current text, since backups are off, and change the browser to match. Asks first, showing what would close and open.",
+  restoreNoFile: 'Open or create a file first.'
+} as const
+
+export function formatSize(bytes: number): string {
+  return bytes < 1_024 ? `${bytes} B` : `${(bytes / 1_024).toFixed(1)} KB`
+}
 
 export function formatFileStatus(state: Readonly<FileState>): FileStatus {
   const name = state.filename
@@ -83,37 +140,6 @@ export function statusNodes(stat: FileStatus, doc: Document): Node[] {
     return strong
   })
 }
-
-/**
- * a file button's state and its visible tip. a control has a visible
- * description or a hover title, never both, so these have no title.
- */
-export type FileButton = {
-  disabled: boolean
-  tip: string
-}
-
-/** the File section's buttons, top to bottom, by element ID. */
-export const fileButtonIDs = [
-  'open',
-  'create',
-  'view',
-  'read',
-  'write',
-  'unlink'
-] as const
-
-export type FileButtonID = (typeof fileButtonIDs)[number]
-
-/** the tip of a button that needs a file. */
-export const noFileTip: string = 'Open or create a file first.'
-
-/** the tip of Read File… and Write File… while manual sync is off. */
-export const manualSyncOffTip: string = 'Turn on manual sync to use.'
-
-/** the regrant advice. */
-const regrantTip: string =
-  'Enable "Allow on every visit" if prompted to skip future confirmations.'
 
 /**
  * the File section's rows, each a button and its tip, always all shown. a
@@ -372,25 +398,6 @@ export function formatOtherItems(firstApply: Readonly<FirstApply>): string[] {
   return items
 }
 
-/**
- * hover text for each button whose effect isn't obvious, by element ID, or
- * by role for the backup rows' and prompt window's buttons. the File
- * section's are formatFileButtons()'s.
- */
-export const buttonTitles = {
-  backupView: "Show this backup's text.",
-  backupHide: "Hide this backup's text.",
-  backupDiff:
-    'Show how this backup differs from the one before it: - lines it no longer had, + lines it added.',
-  backupHideDiff: 'Hide the differences.',
-  backupNoDiff: 'No earlier backup to compare with.',
-  restore:
-    "Write this backup's text to the file, after backing up its current text, and change the browser to match. Asks first, showing what would close and open.",
-  restoreUnsaved:
-    "Write this backup's text to the file without saving its current text, since backups are off, and change the browser to match. Asks first, showing what would close and open.",
-  restoreNoFile: 'Open or create a file first.'
-} as const
-
 /** a backup row's Restore… button: there's nothing to restore to without a file. */
 export function formatRestoreButton(
   filename: string | undefined,
@@ -414,13 +421,6 @@ export function formatBackupsKey(
   restore: Readonly<{disabled: boolean; title: string}>
 ): string {
   return JSON.stringify([backupIDs, restore])
-}
-
-/** a part of a backup's Diff cell. */
-export type ChangePart = {
-  text: string
-  /** Added shows green, Removed red, and undefined plain. */
-  sign: 'Added' | 'Removed' | undefined
 }
 
 /**

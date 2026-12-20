@@ -25,6 +25,8 @@ import {linkPicked, pickerOpts, regrant} from './picker.ts'
 
 const store: Store = Store.open()
 
+const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
+
 byID('open').addEventListener(
   'click',
   fire(async () => {
@@ -65,7 +67,6 @@ byID<HTMLInputElement>('dont-ask-big-applies').addEventListener(
 )
 /** the backups table as last built, so a sync that changes none skips it. */
 let backupsKey: string | undefined
-const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
 fileView.addEventListener(
   'click',
   fire(async () => {

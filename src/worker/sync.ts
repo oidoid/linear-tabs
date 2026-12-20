@@ -91,6 +91,12 @@ type ReadBy =
  */
 type Sides = 'Merge' | 'FileWins'
 
+/** the local values that are settings, kept by Unlink File. */
+type SettingKey = keyof Pick<
+  LocalValues,
+  'dontAskBigApplies' | 'disableBackups' | 'manualSyncOnly'
+>
+
 /** how long after restore's last new tab to sync; ten times that at most. */
 export const settleMillis: number = 1_000
 /**
@@ -100,6 +106,48 @@ export const settleMillis: number = 1_000
 export const parseRecheckMillis: number = 300
 /** re-reads of a file still changing, before believing its parse error. */
 const maxParseRechecks: number = 3
+
+/** asks about applying the file to the browser, rather than a button's. */
+const fileSideOrigins: ReadonlySet<ConfirmOrigin['type']> = new Set([
+  'Edit',
+  'FirstApply',
+  'Read',
+  'EndManualSync'
+])
+
+export const noWinID: typeof chrome.windows.WINDOW_ID_NONE = -1
+
+/**
+ * every other local value, all about the linked file, which Unlink File
+ * deletes. a new local key must join one list, or this won't compile.
+ */
+const linkLocalKeys = [
+  'handle',
+  'stamp',
+  'rawBase',
+  'firstApplyPending',
+  'status',
+  'approval'
+] as const satisfies readonly Exclude<keyof LocalValues, SettingKey>[]
+exhaustive<
+  Exclude<keyof LocalValues, SettingKey>,
+  (typeof linkLocalKeys)[number]
+>()
+
+/** every session value, which Unlink File deletes too. */
+const sessionKeys = [
+  'syncing',
+  'applying',
+  'dirty',
+  'lastEventAt',
+  'lastWriteAt',
+  'paused',
+  'pendingConfirm',
+  'commentsByTabID',
+  'gapsByWinID',
+  'urlsByTabID'
+] as const satisfies readonly (keyof SessionValues)[]
+exhaustive<keyof SessionValues, (typeof sessionKeys)[number]>()
 
 /** the sync loop: file to browser and browser to file, one at a time. */
 export class Sync {
@@ -1078,16 +1126,6 @@ export class Sync {
   }
 }
 
-/** asks about applying the file to the browser, rather than a button's. */
-const fileSideOrigins: ReadonlySet<ConfirmOrigin['type']> = new Set([
-  'Edit',
-  'FirstApply',
-  'Read',
-  'EndManualSync'
-])
-
-export const noWinID: typeof chrome.windows.WINDOW_ID_NONE = -1
-
 function readTabIDs(closing: Readonly<Closing> | undefined): number[] {
   return closing?.tabs.map(tab => tab.id) ?? []
 }
@@ -1215,44 +1253,6 @@ export function lostAccessStatus(
     ]
   }
 }
-
-/** the local values that are settings, kept by Unlink File. */
-type SettingKey = keyof Pick<
-  LocalValues,
-  'dontAskBigApplies' | 'disableBackups' | 'manualSyncOnly'
->
-
-/**
- * every other local value, all about the linked file, which Unlink File
- * deletes. a new local key must join one list, or this won't compile.
- */
-const linkLocalKeys = [
-  'handle',
-  'stamp',
-  'rawBase',
-  'firstApplyPending',
-  'status',
-  'approval'
-] as const satisfies readonly Exclude<keyof LocalValues, SettingKey>[]
-exhaustive<
-  Exclude<keyof LocalValues, SettingKey>,
-  (typeof linkLocalKeys)[number]
->()
-
-/** every session value, which Unlink File deletes too. */
-const sessionKeys = [
-  'syncing',
-  'applying',
-  'dirty',
-  'lastEventAt',
-  'lastWriteAt',
-  'paused',
-  'pendingConfirm',
-  'commentsByTabID',
-  'gapsByWinID',
-  'urlsByTabID'
-] as const satisfies readonly (keyof SessionValues)[]
-exhaustive<keyof SessionValues, (typeof sessionKeys)[number]>()
 
 /** fails to compile unless the listed keys cover every key. */
 function exhaustive<All extends string, Listed extends All>(

@@ -25,6 +25,11 @@ import {
   readsOnResume
 } from './sync.ts'
 
+// readme: Use. Chrome reports private windows to an extension allowed in
+// incognito; Linear Tabs leaves them out of everything.
+const privateText: string =
+  'https://secret.test/ Secret\nshh\n  https://hidden.test/ Hidden\n'
+
 test(
   'sync: reading the file opens ' + 'its tabs and writes back titles',
   async () => {
@@ -1434,11 +1439,6 @@ test(
     expect(env.urls().length).toBe(13)
   }
 )
-
-// readme: Use. Chrome reports private windows to an extension allowed in
-// incognito; Linear Tabs leaves them out of everything.
-const privateText: string =
-  'https://secret.test/ Secret\nshh\n  https://hidden.test/ Hidden\n'
 
 test(
   'incognito: a private window never ' +
