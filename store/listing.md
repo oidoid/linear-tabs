@@ -40,51 +40,51 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 4. [`screenshots/4-opts-parse-error.jpg`](screenshots/4-opts-parse-error.jpg): a file with errors pauses syncing and lists them.
 5. [`screenshots/5-opts-backups-dark.jpg`](screenshots/5-opts-backups-dark.jpg): dark mode.
 
-**Promo video:** Demo video: record with `bun run demo-video` (to build), upload to YouTube (the store only takes a YouTube URL), paste the URL in the listing's video field. The plan is in [Demo Video](#demo-video), below.
+**Promo video:** record with `bun run demo-video`, upload `linear-tabs-demo.mp4` to YouTube (the store only takes a YouTube URL), and paste the URL in the listing's video field. See [Demo Video](#demo-video), below.
 
 ## Demo Video
 
-Not recorded yet. This is the plan; `bun run demo-video` doesn't exist yet and would be built from it.
+A 26-second screen recording of the real extension, made by `bun run demo-video`: Chromium on the left, the `.tabs` file in vim on the right.
 
 ### Best Practices
 
 - **Optional, YouTube only:** the store needs only the icon and one screenshot; the promo video is optional and takes a YouTube URL, shown before the screenshots, per Google's [listing information guide](https://developer.chrome.com/docs/webstore/cws-dashboard-listing). [Google recommends](https://developer.chrome.com/docs/webstore/best-listing) a video of how the extension works, so people are onboarded on the listing.
-- **Length:** aim for 30 to 60 seconds, one main promise, as [Shopify](https://www.shopify.com/blog/product-video) advises.
+- **Length:** under 30 seconds, one main promise. [Shopify](https://www.shopify.com/blog/product-video) advises 30 to 60; shorter keeps it to the core promise.
 - **First seconds:** show the core value at once, with no logo intro or slow fade; the first two to three seconds decide whether people keep watching, per [Biteable](https://biteable.com/blog/best-practices-short-social-video/).
-- **No audio dependence:** most video autoplays muted, so on-screen captions carry the message, as [Biteable](https://biteable.com/blog/best-practices-short-social-video/) and [Shopify](https://www.shopify.com/blog/product-video) both note. No voice-over; music is optional.
+- **For newcomers:** someone who has never heard of Linear Tabs should follow it. An opening caption says what it is; after that, each change visibly updates the other side, and short captions name only what isn't self-evident.
+- **No audio dependence:** most video autoplays muted, so on-screen captions carry the message, as [Biteable](https://biteable.com/blog/best-practices-short-social-video/) and [Shopify](https://www.shopify.com/blog/product-video) both note. No voice-over or music.
 - **Shape:** 16:9 at 1920 by 1080, YouTube's standard player shape. The store docs give no size.
 - **Light mode only:** Chromium, the pages, and the editor all record in light mode, so the video never switches themes. The screenshots cover dark mode.
-- **Honest:** the real extension and real UI, unedited between cuts; made-up but plausible tabs (example.com sites), never personal data. [The listing rules](https://developer.chrome.com/docs/webstore/best-listing) forbid superlatives and misleading claims, so the captions avoid them too.
+- **Honest:** the real extension and real UI in one unedited take; made-up but plausible tabs (example.com sites), never personal data. [The listing rules](https://developer.chrome.com/docs/webstore/best-listing) forbid superlatives and misleading claims, so the captions avoid them too.
 
 ### Storyboard
 
-About 45 seconds; each caption is one short line at the bottom.
+Each caption is one short line in a white band at the bottom. Every key and click shows as a label above it, under the side it happens on.
 
-| Beat | Time   | Shows                                                                                                                                                                                                           | Caption                                        |
-| ---- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| 1    | 0-5s   | A text editor (left) and Chromium (right), side by side; the file lists the browser's two windows.                                                                                                              | Your tabs, as one plaintext file.              |
-| 2    | 5-14s  | URLs copied from a notes file into the file under a new group name, `Ctrl+S`, then a click into Chromium, labeled like a key (Linear Tabs reads the file when a window gains focus); the group fills with tabs. | Edit the file, and the browser follows.        |
-| 3    | 14-21s | A tab closed in the browser; its line leaves the file in the editor.                                                                                                                                            | Change the browser, and the file follows.      |
-| 4    | 21-31s | Many lines deleted and saved; the prompt window lists the closes in red, then Cancel.                                                                                                                           | Big changes ask first, showing every line.     |
-| 5    | 31-39s | The options page: a backup's Diff, then Restore… and its confirm.                                                                                                                                               | Every write is backed up, and can be restored. |
-| 6    | 39-45s | A still card: icon, name, the line, and the URL.                                                                                                                                                                | Linear Tabs · github.com/oidoid/linear-tabs    |
+| Beat | Time   | Shows                                                                                                                                                                                               | Caption                                                                         |
+| ---- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1    | 0-4s   | Chromium (left) with four tabs, two in a Recipes group, and the same tabs as lines of `linear.tabs` in vim (right).                                                                                 | Linear Tabs keeps your browser tabs in a plaintext file.                        |
+| 2    | 4-12s  | In vim, a Trip group with two URLs typed at the end of the file, then `Esc :w ⏎`.                                                                                                                   | Add a group to the file and save it…                                            |
+| 3    | 12-17s | A click into Chromium (Linear Tabs reads the file when the browser gains focus); a Trip group opens with both tabs, and their titles appear in the file. A click on the Flights tab shows its page. | …and the browser follows.                                                       |
+| 4    | 17-22s | The Bread tab closed by its ✕; its line leaves the file.                                                                                                                                            | Close a tab, and its line leaves the file.                                      |
+| 5    | 22-26s | A card: icon, name, the line, and the URL.                                                                                                                                                          | Linear Tabs · Your tabs, as one plaintext file. · github.com/oidoid/linear-tabs |
+
+Cut to fit under 30 seconds: the big-change prompt (Cancel on a list of closes) and the options page's backups (Diff and Restore…). The screenshots show both.
 
 ### Recording
 
-Reproducible from a script, like the screenshots:
+`bun run demo-video [--out=dir/]` records it again, and writes `linear-tabs-demo.mp4` (full quality), `linear-tabs-demo-small.mp4` (compressed, for sharing), and a few stills to the folder, a new one in the OS temp folder by default:
 
-- **Throwaway everything:** a new `--user-data-dir` under `/tmp/claude-1000/` and a scratch `.tabs` file in a temporary folder, filled from a fixture; no real profile, history, or tabs.
-- **A real window, not a page capture:** CDP's screencast captures only page content, not Chromium's tab strip, and the tab strip is the point. So the script starts a virtual X server, `Xvfb :99 -screen 0 1920x1080x24` (installed, invisible, so nothing shows on the owner's screen while it records), runs a headed Chromium with the unpacked extension in it on the right half, with an empty environment except `DISPLAY=:99` (`env -i`): no `WAYLAND_DISPLAY`, or Chromium draws on the owner's Wayland desktop, and no session bus, or Chromium's file picker and other dialogs open through the desktop's portal on the owner's screen (both happened in a 2026-12-18 test), and records the display with `ffmpeg -f x11grab` (installed, 7.1, with `libx264`).
-- **The editor half, honestly:** a real editor showing the real file: `xterm` (installed) on the left half, running `vim` (installed) on the scratch file, with `autoread` so it shows the browser's writes. Its keystrokes are real typing: `vim` runs in a PTY the script owns (`Bun.Terminal`), so the script types into it as a person would, at a human pace. No faked frames and no post-edited text; the only edits are cuts between beats and the captions.
-- **Browser actions:** driven over CDP, as the e2e tests do: closing a tab, clicking Cancel, Diff, and Restore….
-- **Keystrokes on screen:** every key and chord the script sends (`yy`-style vim commands, `Ctrl+S`, clicks) is shown briefly as a key label above the caption, so viewers see what was pressed. The script logs each key with its time as it types, and ffmpeg's `drawtext` burns the log in; no key-overlay tool is needed.
-- **Captions:** burned in with ffmpeg's `drawtext` or `subtitles` filter from one plaintext caption file, so a wording change is a rerun.
-- **Output:** H.264 MP4 at 1080p, 30 fps, about 45 seconds; checked by eye, then uploaded.
+- **Throwaway everything:** a new profile and `.tabs` file in a temporary folder, with made-up pages served by the script over the DevTools protocol, so nothing reaches the network; no real profile, history, or tabs.
+- **A hidden screen:** a virtual X server (`Xvfb`, on the first free display from `:99`) records with `ffmpeg -f x11grab`. Every program starts with an empty environment besides `DISPLAY` (`env --ignore-environment`): no `WAYLAND_DISPLAY`, or Chromium draws on the owner's Wayland desktop, and no session bus, or its file picker opens through the desktop's portal on the owner's screen (both happened in a 2026-12-18 test).
+- **A real file, linked for real:** before recording, the script clicks Create File… and types the path into Chromium's GTK save dialog with `xdotool`, so the extension holds a real handle to the file vim edits.
+- **Real input:** keys and clicks are real X events from `xdotool`, typed at a human pace into `xterm` running `vim`, and clicked into Chromium. vim rereads the file every 150 ms, as an editor does when it regains focus, so the browser's writes show. The Flights tab and Bread's ✕ are at fixed positions measured from a still; the script fails if a different tab activates or closes.
+- **Labels and captions:** the script logs each key and click with its time as it sends them, then burns them and the captions in with ffmpeg's `subtitles` filter, from one generated ASS subtitle file. The pointer isn't drawn; click labels say what's clicked.
+- **Output:** H.264 MP4 at 1080p, 30 fps; checked by eye, then uploaded.
 
 ### Blockers
 
 - **The YouTube upload needs the owner's account**, and so does pasting the URL into the dashboard. Unlisted works.
-- The file picker can't be driven in a headed browser the way the e2e tests stub it, so the recording starts with the file already linked, set up before the recording begins.
 
 ## Privacy
 
