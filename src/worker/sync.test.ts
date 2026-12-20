@@ -25,7 +25,7 @@ import {
   readsOnResume
 } from './sync.ts'
 
-// readme: Use. Chrome reports private windows to an extension allowed in
+// readme: Use. Chromium reports private windows to an extension allowed in
 // incognito; Linear Tabs leaves them out of everything.
 const privateText: string =
   'https://secret.test/ Secret\nshh\n  https://hidden.test/ Hidden\n'
@@ -609,7 +609,7 @@ test(
     await env.sync.readFromFile('Force')
     env.backups.push('https://b/ B\n')
     await env.sync.restore(0)
-    // a new worker over the same stores, as after Chrome stops an idle one.
+    // a new worker over the same stores, as after Chromium stops an idle one.
     const restarted = env.restartWorker()
     await restarted.answerConfirm(env.asked[0]!.hash, true)
     expect(env.urls()).toStrictEqual(['https://b/'])
@@ -1654,7 +1654,7 @@ test(
     )
     const env = new Env(text, text, 'Confirm')
     await env.sync.readFromFile('Force')
-    // Chrome's "Open the New Tab page" startup: only one tab comes back.
+    // Chromium's "Open the New Tab page" startup: only one tab comes back.
     const [, ...rest] = env.browser.wins[0]!.tabs
     await env.browser.closeTabs(rest.map(tab => tab.id))
     env.session.clear()
@@ -1805,7 +1805,7 @@ test(
     env.file.edit('https://t0/ T\n', Date.now() + 1)
     await env.sync.readFromFile('IfChanged')
     expect(env.asked.length).toBe(1)
-    // left set by a worker Chrome stopped mid-sync.
+    // left set by a worker Chromium stopped mid-sync.
     env.session.set('syncing', true)
     const worker = env.restartWorker()
     const focused = worker.onFocusChanged(env.browser.wins[0]!.id)

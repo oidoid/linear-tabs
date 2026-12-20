@@ -1,6 +1,6 @@
 # <img src="public/icon.svg" alt="" width="32" height="32"> Linear Tabs
 
-A Chrome extension to mirror every browser window, tab, and tab group to one plaintext `.tabs` file, both ways.
+A Chromium extension to mirror every browser window, tab, and tab group to one plaintext `.tabs` file, both ways.
 
 - Edit the file, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
 - Change tabs in the browser, and Linear Tabs rewrites the file.
@@ -26,10 +26,10 @@ A Chrome extension to mirror every browser window, tab, and tab group to one pla
 
 Linear Tabs requires two permissions:
 
-| Permission  | Why                                                                                              | Warning                                         |
-| ----------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `tabs`      | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. | Chrome warns it can read your browsing history. |
-| `tabGroups` | Reading, creating, renaming, and moving tab groups.                                              | None.                                           |
+| Permission  | Why                                                                                              | Warning                                           |
+| ----------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| `tabs`      | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. | Chromium warns it can read your browsing history. |
+| `tabGroups` | Reading, creating, renaming, and moving tab groups.                                              | None.                                             |
 
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 

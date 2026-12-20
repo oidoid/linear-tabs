@@ -114,7 +114,7 @@ export type TabSnap = {
   /** written to the file; never used to match. */
   title: string
   pinned: boolean
-  /** -1 when ungrouped, as Chrome reports it. */
+  /** -1 when ungrouped, as Chromium reports it. */
   groupID: number
 }
 
@@ -125,7 +125,7 @@ export type GroupSnap = {
 }
 
 /**
- * the browser calls ops need: a narrow wrapper of Chrome's extension APIs
+ * the browser calls ops need: a narrow wrapper of Chromium's extension APIs
  * [`tabs`](https://developer.chrome.com/docs/extensions/reference/api/tabs),
  * [`tabGroups`](https://developer.chrome.com/docs/extensions/reference/api/tabGroups),
  * and [`windows`](https://developer.chrome.com/docs/extensions/reference/api/windows),

@@ -221,7 +221,7 @@ export class Env {
     confirm: 'Confirm' | 'NoConfirm' = 'NoConfirm',
     /**
      * a private window's text: syncs then go through ChromeStrip and the
-     * `browser.*` calls Chrome sees.
+     * `browser.*` calls Chromium sees.
      */
     incognitoText?: string
   ) {
@@ -265,7 +265,7 @@ export class Env {
   }
 
   /**
-   * a new worker over the same stores and browser, as after Chrome stops an
+   * a new worker over the same stores and browser, as after Chromium stops an
    * idle one. its restore settle is instant unless given.
    */
   restartWorker(settleMillis: number = 0): Sync {

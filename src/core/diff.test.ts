@@ -584,7 +584,7 @@ test(
 )
 
 test(
-  'reuse: a group whose tabs all left for other groups goes, as Chrome ' +
+  'reuse: a group whose tabs all left for other groups goes, as Chromium ' +
     'removes it once empty',
   async () => {
     const browser = FakeBrowser.of('work\n  https://a/\nplay\n  https://b/\n')

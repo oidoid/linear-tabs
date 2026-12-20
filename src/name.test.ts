@@ -60,3 +60,26 @@ test(
     expect(manifest).not.toHaveProperty('incognito')
   }
 )
+
+test(
+  'name: the browser is Chromium in code, tests, and docs, except in the ' +
+    "store's own name",
+  async () => {
+    const rootDir = `${import.meta.dirname}/../`
+    const found: string[] = []
+    for (const pattern of [
+      '{src,bin}/**/*.ts',
+      '*.md',
+      'docs/**/*.md',
+      'public/*.{html,css}'
+    ])
+      for await (const path of new Bun.Glob(pattern).scan(rootDir)) {
+        const lines = (await Bun.file(rootDir + path).text()).split('\n')
+        for (const [i, ln] of lines.entries())
+          // by pieces, so this file doesn't trip itself.
+          if (new RegExp(`\\b${'Chr'}ome\\b(?! Web Store)`).test(ln))
+            found.push(`${path}:${i + 1}`)
+      }
+    expect(found).toStrictEqual([])
+  }
+)
