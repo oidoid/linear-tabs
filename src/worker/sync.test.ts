@@ -448,6 +448,26 @@ test(
 )
 
 test(
+  'sync: Delete for Clear Backups… asks again when a backup was saved ' +
+    "since, rather than deleting one it didn't list",
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    env.backups.push('https://a/ A\n', 'https://b/ B\n')
+    await env.sync.clearBackups()
+    const first = env.asked.at(-1)!
+    env.backups.push('https://c/ C\n')
+    await env.sync.answerConfirm(first.hash, true)
+    expect(env.backups).toHaveLength(3)
+    expect(env.asked.at(-1)?.origin).toStrictEqual({
+      type: 'ClearBackups',
+      count: 3
+    })
+    await env.sync.answerConfirm(env.asked.at(-1)!.hash, true)
+    expect(env.backups).toStrictEqual([])
+  }
+)
+
+test(
   "sync: Clear Backups…' Cancel or X deletes nothing and keeps the file " +
     'linked',
   async () => {
