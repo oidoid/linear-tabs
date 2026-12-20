@@ -123,7 +123,7 @@ export class Sync {
   /**
    * how many starts are waiting for session restore to settle: until none
    * is, nothing reads or writes, so a half-restored browser never
-   * overwrites the file (readme: Which Side Wins).
+   * overwrites the file.
    */
   #settling: number = 0
   /** runtime.onStartup fired: this worker came up with the browser. */
