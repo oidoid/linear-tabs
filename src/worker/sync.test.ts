@@ -1,9 +1,9 @@
 import {expect, test} from 'bun:test'
 import {listText} from '../core/listing.ts'
 import {
+  Env,
   expectUnlinked,
   newEditor,
-  newEnv,
   newManualSyncEnv,
   restoreApproved,
   side,
@@ -15,7 +15,7 @@ import {noWinID} from './sync.ts'
 test(
   'sync: reading the file opens ' + 'its tabs and writes back titles',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\nhttps://b/ edited\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\nhttps://b/ edited\n')
     await env.sync.readFromFile('Force')
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     // the fake's new tab has no title yet, so the hand-edited one goes.
@@ -27,7 +27,7 @@ test(
   'sync: a parse error pauses syncing until the file parses, then the file ' +
     'wins',
   async () => {
-    const env = newEnv('https://a/ A\n', 'work\n')
+    const env = new Env('https://a/ A\n', 'work\n')
     await env.sync.readFromFile('Force')
     expect(env.problems()).toStrictEqual(['Parse 1 E1 work'])
     // a browser change while paused writes nothing.
@@ -43,7 +43,7 @@ test(
 )
 
 test("sync: a newer browser change never overwrites a save that doesn't parse", async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
   // a heading saved before its tabs, not read yet, then a newer tab.
   env.file.edit('https://a/ A\nwork\n', Date.now() - 10_000)
@@ -58,7 +58,7 @@ test(
   "regrant: Open File…'s regained access writes browser changes since " +
     'startup to an unchanged file, and asks before applying a changed one',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     // a restart without persistent access: browser changes write nothing.
     env.file.access = false
@@ -91,7 +91,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, tabs, 'Confirm')
+    const env = new Env(tabs, tabs, 'Confirm')
     await env.sync.readFromFile('Force')
     env.file.edit('https://t0/ T\n', Date.now() + 1_000)
     await env.sync.readFromFile('IfChanged')
@@ -114,7 +114,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, tabs, 'Confirm')
+    const env = new Env(tabs, tabs, 'Confirm')
     await env.sync.readFromFile('Force')
     env.file.edit('https://t0/ T\n', Date.now() + 1_000)
     await env.sync.readFromFile('IfChanged')
@@ -135,7 +135,7 @@ test(
   'sync: a read caught mid-save, eg a truncated file, closes nothing; the ' +
     'finished save is read instead',
   async () => {
-    const env = newEnv('https://a/ A\nhttps://b/ B\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\nhttps://b/ B\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
     await env.sync.readFromFile('IfChanged')
@@ -153,7 +153,7 @@ test(
   'sync: a save caught half-written is ' +
     're-read, and never pauses or reports',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     // eg an editor that truncates, then writes: the first read sees a group
     // with no tab yet.
@@ -166,7 +166,7 @@ test(
 )
 
 test('sync: a parse error that stays reports after one re-read', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
   env.file.edit('https://a/ A\nwork\n', Date.now() + 1_000)
   await env.sync.readFromFile('Force')
@@ -177,7 +177,7 @@ test(
   'sync: a parse error leaves the last ' +
     'sync time alone, and a fix moves it',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     const synced = env.status()?.lastSyncAt
     expect(synced).toBeNumber()
@@ -195,7 +195,7 @@ test(
   'sync: switching to an empty file writes ' +
     'the browser to it without asking',
   async () => {
-    const env = newEnv('https://a/ A\nhttps://b/ B\n', '')
+    const env = new Env('https://a/ A\nhttps://b/ B\n', '')
     await env.sync.switchFile()
     expect(env.asked).toStrictEqual([])
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
@@ -207,7 +207,7 @@ test(
   "sync: a new file picked while the last one's parse error paused syncing " +
     'clears the errors and syncs',
   async () => {
-    const env = newEnv('https://a/ A\n', 'work\n')
+    const env = new Env('https://a/ A\n', 'work\n')
     await env.sync.readFromFile('Force')
     expect(env.problems()).toStrictEqual(['Parse 1 E1 work'])
     // Create File…: a new, blank file.
@@ -229,7 +229,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, tabs, 'Confirm')
+    const env = new Env(tabs, tabs, 'Confirm')
     await env.sync.readFromFile('Force')
     env.file.edit('https://t0/ T\n', Date.now() + 1)
     await env.sync.readFromFile('IfChanged')
@@ -246,7 +246,7 @@ test(
   'sync: a tab that fails to open is an error on the badge and in a ' +
     'notification, and its line stays in the file',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\nhttps://bad/ Bad\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\nhttps://bad/ Bad\n')
     const createTab = env.browser.createTab.bind(env.browser)
     env.browser.createTab = async (winID, url) => {
       if (url === 'https://bad/') throw Error('blocked')
@@ -271,7 +271,7 @@ test(
   'sync: a browser that never matches the file is an error on the badge, ' +
     "and the file isn't overwritten",
   async () => {
-    const env = newEnv(
+    const env = new Env(
       'https://a/ A\nw\n  https://b/ B\n',
       'https://a/ A\nWork\n  https://b/ B\n'
     )
@@ -291,7 +291,7 @@ test(
   'sync: an edit saved between the read and the write is kept and read, ' +
     'not overwritten',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
     await env.sync.onBrowserEvent('Structure')
@@ -308,7 +308,7 @@ test(
   'sync: picking a file of only blank lines writes the browser to it ' +
     'without asking',
   async () => {
-    const env = newEnv('https://a/ A\n', '\n\n  \n')
+    const env = new Env('https://a/ A\n', '\n\n  \n')
     await env.sync.switchFile()
     expect(env.asked).toStrictEqual([])
     expect(env.file.text).toBe('https://a/ A\n')
@@ -316,7 +316,7 @@ test(
 )
 
 test('sync: a browser change newer than the file is written', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
   await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
   await env.sync.onBrowserEvent('Structure')
@@ -329,7 +329,7 @@ test(
   'sync: disabling backups keeps the saved ones and writes none; enabling ' +
     'resumes',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     env.backups.push('https://old/ Old\n')
     env.local.set('disableBackups', true)
     await env.sync.readFromFile('Force')
@@ -351,7 +351,7 @@ test(
 )
 
 test('sync: with backups disabled, a write keeps no backup', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   env.local.set('disableBackups', true)
   await env.sync.readFromFile('Force')
   await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
@@ -365,7 +365,7 @@ test(
   'sync: Clear Backups… always asks, and deletes every backup only on ' +
     'Delete',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     env.backups.push('https://a/ A\n', 'https://b/ B\n')
     await env.sync.clearBackups()
     expect(env.asked.at(-1)?.origin).toStrictEqual({
@@ -383,7 +383,7 @@ test(
   "sync: Clear Backups…' Cancel or X deletes nothing and keeps the file " +
     'linked',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     env.backups.push('https://a/ A\n')
     await env.sync.clearBackups()
     await env.sync.answerConfirm(env.asked.at(-1)!.hash, false)
@@ -409,7 +409,7 @@ test(
   'sync: lost file access shows no file and touches nothing, and a regrant ' +
     'syncs again',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://b/ B\n')
+    const env = new Env('https://a/ A\n', 'https://b/ B\n')
     env.file.access = false
     await env.sync.readFromFile('Force')
     // the handle stays, so Open File… can ask to allow it again.
@@ -427,7 +427,7 @@ test(
 )
 
 test('sync: Clear Backups… with none saved asks nothing', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.clearBackups()
   expect(env.asked).toStrictEqual([])
 })
@@ -436,7 +436,7 @@ test(
   'sync: a Restore always asks, even a small one with asking off, and ' +
     'writes nothing until approved',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     env.backups.push('https://a/ A\nhttps://b/ B\n')
     await env.sync.restore(0)
@@ -460,7 +460,7 @@ test(
 test(
   'sync: a Restore asks even when ' + 'the browser would not change',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     env.backups.push('https://a/ A\n')
     await env.sync.restore(0)
     expect(env.asked.length).toBe(1)
@@ -472,7 +472,7 @@ for (const how of ['Cancel', 'X'] as const)
   test(
     `sync: a Restore's ${how} keeps the ` + `file linked and changes nothing`,
     async () => {
-      const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+      const env = new Env('https://a/ A\n', 'https://a/ A\n')
       await env.sync.readFromFile('Force')
       env.backups.push('https://b/ B\n')
       await env.sync.restore(0)
@@ -494,7 +494,7 @@ test(
   'sync: a pending Restore survives a worker restart, and its answer still ' +
     'applies it',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     env.backups.push('https://b/ B\n')
     await env.sync.restore(0)
@@ -510,7 +510,7 @@ test(
   'sync: a stale prompt page answering ' +
     'an earlier question changes nothing',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     env.backups.push('https://b/ B\n')
     await env.sync.restore(0)
@@ -525,7 +525,7 @@ test(
   "sync: a second Cancel, as by a double click, doesn't unlink the file " +
     "after a Restore's",
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     env.backups.push('https://b/ B\n')
     await env.sync.restore(0)
@@ -540,7 +540,7 @@ test(
 test(
   'sync: with backups disabled, a ' + 'restore keeps no backup but restores',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     env.backups.push('https://b/ B\n')
     env.local.set('disableBackups', true)
     await restoreApproved(env, 0)
@@ -557,7 +557,7 @@ test(
   'sync: a write over text the newest backup holds keeps no new backup, ' +
     'and changed text does',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     env.backups.push('https://a/ A\n')
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
@@ -577,7 +577,7 @@ test(
 test(
   'sync: a restore over text the newest ' + 'backup holds keeps no new backup',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     env.backups.push('https://b/ B\n', 'https://a/ A\n')
     await restoreApproved(env, 0)
     expect(env.file.text).toBe('https://b/\n')
@@ -592,7 +592,7 @@ test(
 )
 
 test('sync: a restore over changed text backs it up', async () => {
-  const env = newEnv('https://a/ A\n', 'https://c/ C\n')
+  const env = new Env('https://a/ A\n', 'https://c/ C\n')
   env.backups.push('https://b/ B\n')
   await restoreApproved(env, 0)
   expect(env.backups).toStrictEqual([
@@ -603,7 +603,7 @@ test('sync: a restore over changed text backs it up', async () => {
 })
 
 test('sync: a file edit newer than the browser change wins', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
   await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
   await env.sync.onBrowserEvent('Structure')
@@ -619,7 +619,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, 'https://t0/ T\n', 'Confirm')
+    const env = new Env(tabs, 'https://t0/ T\n', 'Confirm')
     await env.sync.readFromFile('Force')
     expect(env.asked.map(sides)).toStrictEqual([
       {closing: [11, 0], opening: undefined}
@@ -635,7 +635,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, tabs, 'Confirm')
+    const env = new Env(tabs, tabs, 'Confirm')
     await env.sync.readFromFile('Force')
     env.file.edit('https://t0/ T\n', Date.now() - 1_000)
     await env.sync.readFromFile('Force')
@@ -656,7 +656,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(
+    const env = new Env(
       `${tabs}\nchrome://newtab/ New Tab\n`,
       'https://t0/ T\n',
       'Confirm'
@@ -669,7 +669,7 @@ test(
 )
 
 test('sync: a blank window closing alone still asks nothing', async () => {
-  const env = newEnv(
+  const env = new Env(
     'https://a/ A\n\nchrome://newtab/ New Tab\n',
     'https://a/ A\n',
     'Confirm'
@@ -681,7 +681,7 @@ test('sync: a blank window closing alone still asks nothing', async () => {
 
 test('sync: a big open asks first, and Cancel unsyncs the file', async () => {
   const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join('')
-  const env = newEnv('https://t0/ T\n', tabs, 'Confirm')
+  const env = new Env('https://t0/ T\n', tabs, 'Confirm')
   await env.sync.readFromFile('Force')
   expect(env.asked.map(sides)).toStrictEqual([
     {closing: undefined, opening: [11, 0]}
@@ -690,7 +690,7 @@ test('sync: a big open asks first, and Cancel unsyncs the file', async () => {
   await expectUnlinked(env, tabs, 1)
 })
 test('sync: an edit opening a window asks, even with few tabs', async () => {
-  const env = newEnv(
+  const env = new Env(
     'https://a/ A\n',
     'https://a/ A\n\nhttps://b/ B\n',
     'Confirm'
@@ -713,7 +713,7 @@ test(
     const after = Array.from({length: 12}, (_, i) => `https://b${i}/ B\n`).join(
       ''
     )
-    const env = newEnv(before, after, 'Confirm')
+    const env = new Env(before, after, 'Confirm')
     await env.sync.readFromFile('Force')
     expect(env.asked.map(sides)).toStrictEqual([
       {closing: [12, 0], opening: [12, 0]}
@@ -732,7 +732,7 @@ for (const [label, before, after] of [
       const text = (count: number): string =>
         Array.from({length: count}, (_, i) => `https://t${i}/ T\n`).join('')
       const asks = async (val: boolean | undefined): Promise<boolean> => {
-        const env = newEnv(text(before), text(after), 'Confirm')
+        const env = new Env(text(before), text(after), 'Confirm')
         if (val === undefined) env.local.delete('dontAskBigApplies')
         else env.local.set('dontAskBigApplies', val)
         await env.sync.readFromFile('Force')
@@ -750,7 +750,7 @@ for (const [label, before, after] of [
 test(
   'sync: a closing one-tab window ' + 'asks for its window, and lists it',
   async () => {
-    const env = newEnv(
+    const env = new Env(
       'https://a/ A\n\nhttps://b/ B\n',
       'https://a/ A\n',
       'Confirm'
@@ -769,7 +769,7 @@ test(
   'sync: a window whose only tab is replaced is reused: one tab closes, ' +
     'one opens, and the window stays',
   async () => {
-    const env = newEnv('https://p/ Photograph\n', 'https://a/ Against\n')
+    const env = new Env('https://p/ Photograph\n', 'https://a/ Against\n')
     const [win] = env.browser.wins
     await env.sync.switchFile()
     expect(
@@ -797,7 +797,7 @@ test(
   "sync: a window that keeps a tab doesn't close, so closing its other tab " +
     'applies',
   async () => {
-    const env = newEnv(
+    const env = new Env(
       'https://a/ A\n\nhttps://b/ B\nhttps://c/ C\n',
       'https://a/ A\n\nhttps://b/ B\n',
       'Confirm'
@@ -809,7 +809,7 @@ test(
 )
 
 test('sync: an opening window is listed by its file position', async () => {
-  const env = newEnv(
+  const env = new Env(
     'https://a/ A\n',
     'https://a/ A\n\nhttps://b/ B\nhttps://c/ C\n',
     'Confirm'
@@ -827,7 +827,7 @@ test('sync: an opening window is listed by its file position', async () => {
 
 test('sync: 10 opened tabs apply without asking', async () => {
   const tabs = Array.from({length: 11}, (_, i) => `https://t${i}/ T\n`).join('')
-  const env = newEnv('https://t0/ T\n', tabs, 'Confirm')
+  const env = new Env('https://t0/ T\n', tabs, 'Confirm')
   await env.sync.readFromFile('Force')
   expect(env.asked).toStrictEqual([])
   expect(env.urls().length).toBe(11)
@@ -837,7 +837,7 @@ test(
   'sync: loading a file asks before its first change, even a small one ' +
     'with asking off',
   async () => {
-    const env = newEnv(
+    const env = new Env(
       'https://a/ A\nhttps://b/ B\n',
       'https://b/ B\nhttps://a/ A\nhttps://c/ C\n'
     )
@@ -876,7 +876,7 @@ test(
   'sync: Cancel on a first apply unsyncs the file, and picking it again ' +
     'asks again',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://b/ B\n')
+    const env = new Env('https://a/ A\n', 'https://b/ B\n')
     await env.sync.switchFile()
     await env.sync.answerConfirm(env.asked[0]!.hash, false)
     await expectUnlinked(env, 'https://b/ B\n', 1)
@@ -888,7 +888,7 @@ test(
   }
 )
 test('sync: loading a file that matches the browser asks nothing', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.switchFile()
   expect(env.asked).toStrictEqual([])
   env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
@@ -904,7 +904,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, 'https://t0/ T\n', 'Confirm')
+    const env = new Env(tabs, 'https://t0/ T\n', 'Confirm')
     await env.sync.readFromFile('Force')
     expect(env.asked.length).toBe(1)
     await env.sync.onPromptClosed()
@@ -925,7 +925,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, 'https://t0/ T\n', 'Confirm')
+    const env = new Env(tabs, 'https://t0/ T\n', 'Confirm')
     await env.sync.readFromFile('Force')
     // still open: a second read focuses the same question.
     await env.sync.readFromFile('IfChanged')
@@ -947,7 +947,7 @@ test(
   'sync: a reload after a cancelled first apply asks nothing, since the ' +
     'file is unlinked',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://b/ B\n')
+    const env = new Env('https://a/ A\n', 'https://b/ B\n')
     await env.sync.switchFile()
     await env.sync.answerConfirm(env.asked[0]!.hash, false)
     await env.reload()
@@ -961,7 +961,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, 'https://t0/ T\n', 'Confirm')
+    const env = new Env(tabs, 'https://t0/ T\n', 'Confirm')
     await env.sync.readFromFile('Force')
     await env.sync.onPromptClosed()
     await env.reload()
@@ -969,7 +969,7 @@ test(
   }
 )
 test('sync: a reload with no file change asks nothing', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
   await env.reload()
   expect(env.asked).toStrictEqual([])
@@ -979,7 +979,7 @@ test(
   'sync: a reload or startup never asks ' +
     'to apply a file nobody just picked',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     env.file.edit('https://b/ B\n', Date.now() + 1_000)
     await env.reload()
@@ -989,7 +989,7 @@ test(
 )
 
 test('sync: comments survive a browser write', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n  note\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n  note\n')
   await env.sync.readFromFile('Force')
   await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
   await env.sync.onBrowserEvent('Structure')
@@ -1142,7 +1142,7 @@ test(
   'manual sync: Open File… only links a file with text; nothing syncs until ' +
     'Read or Write',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://b/ B\n')
+    const env = new Env('https://a/ A\n', 'https://b/ B\n')
     env.local.set('manualSyncOnly', true)
     await env.sync.switchFile()
     expect(env.asked).toStrictEqual([])
@@ -1161,7 +1161,7 @@ test(
   'manual sync: Create File… fills the new, blank file with the browser right ' +
     'away, without asking',
   async () => {
-    const env = newEnv('https://a/ A\n\nhttps://b/ B\n', '')
+    const env = new Env('https://a/ A\n\nhttps://b/ B\n', '')
     env.local.set('manualSyncOnly', true)
     await env.sync.switchFile()
     expect(env.asked).toStrictEqual([])
@@ -1207,7 +1207,7 @@ test(
     const env = await newManualSyncEnv('https://a/ A\n')
     await env.sync.endManualSync()
     expect(env.local.get('manualSyncOnly')).toBe(false)
-    const unlinked = newEnv('https://a/ A\n', 'https://b/ B\n')
+    const unlinked = new Env('https://a/ A\n', 'https://b/ B\n')
     unlinked.local.set('manualSyncOnly', true)
     unlinked.local.delete('handle')
     await unlinked.sync.endManualSync()
@@ -1219,7 +1219,7 @@ test(
 test(
   'manual sync: Read and Write do nothing ' + 'while sync runs on its own',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     await env.sync.read()
     await env.sync.write()
@@ -1232,7 +1232,7 @@ test(
 // delete it, each saved in an editor and picked up on returning to Chromium.
 for (const report of ['Reported', 'NeverReported'] as const)
   test(`focus: the owner's 8 steps, losing focus ${report}`, async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     const editor = newEditor(env, report)
     // 1. open the file in the editor.
@@ -1271,7 +1271,7 @@ test(
     'focus between',
   async () => {
     const text = 'https://a/ A\n\nhttps://b/ B\n'
-    const env = newEnv(text, text)
+    const env = new Env(text, text)
     await env.sync.readFromFile('Force')
     const [first, second] = env.browser.wins
     await env.sync.onFocusChanged(first!.id)
@@ -1282,7 +1282,7 @@ test(
 )
 
 test('focus: each refocus of an unchanged file only stats it', async () => {
-  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
   const winID = env.browser.wins[0]!.id
   const {reads} = env.file
@@ -1299,7 +1299,7 @@ test(
       ''
     )
     const text = `${tabs}\nhttps://w/ W\n`
-    const env = newEnv(text, text, 'Confirm')
+    const env = new Env(text, text, 'Confirm')
     await env.sync.readFromFile('Force')
     env.file.edit('https://t0/ T\n\nhttps://w/ W\n', Date.now() + 1_000)
     await env.sync.readFromFile('Force')
@@ -1329,7 +1329,7 @@ test(
   'incognito: a private window never ' +
     'reaches the file, not a URL or a title',
   async () => {
-    const env = newEnv(
+    const env = new Env(
       'https://a/ A\n',
       'https://a/ A\n',
       'NoConfirm',
@@ -1356,7 +1356,7 @@ test(
   'incognito: a file edit never closes, moves, pins, or regroups a private ' +
     'tab',
   async () => {
-    const env = newEnv(
+    const env = new Env(
       'https://a/ A\nhttps://b/ B\n',
       'https://a/ A\nhttps://b/ B\n',
       'NoConfirm',
@@ -1386,7 +1386,7 @@ test(
   'incognito: tabs and windows the file opens never land in a private ' +
     'window',
   async () => {
-    const env = newEnv(
+    const env = new Env(
       'https://a/ A\n',
       'https://a/ A\n',
       'NoConfirm',
@@ -1407,7 +1407,7 @@ test(
 )
 
 test('incognito: a private window changing never writes the file', async () => {
-  const env = newEnv(
+  const env = new Env(
     'https://a/ A\n',
     'https://a/ A\n',
     'NoConfirm',
@@ -1429,7 +1429,7 @@ test(
   'reload: an unchanged file with a browser change still pending writes ' +
     'the browser',
   async () => {
-    const env = newEnv('https://a/ A\n', 'https://a/ A\n  note\n')
+    const env = new Env('https://a/ A\n', 'https://a/ A\n  note\n')
     await env.sync.readFromFile('Force')
     // a tab opened just before Update, within the write gap: dirty, not
     // written.
@@ -1446,7 +1446,7 @@ test(
 test(
   'reload: a file edited since the ' + 'last sync wins, with the usual asks',
   async () => {
-    const env = newEnv(
+    const env = new Env(
       'https://a/ A\nhttps://b/ B\n',
       'https://a/ A\nhttps://b/ B\n'
     )
@@ -1462,7 +1462,7 @@ test(
 
 test('reload: a big file edit since the last sync still asks', async () => {
   const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join('')
-  const env = newEnv(tabs, tabs, 'Confirm')
+  const env = new Env(tabs, tabs, 'Confirm')
   await env.sync.readFromFile('Force')
   env.file.edit('https://t0/ T\n', Date.now() + 1)
   await env.reload()
@@ -1475,7 +1475,7 @@ test(
     'overwrites it',
   async () => {
     const text = 'https://a/ A\nhttps://b/ B\n'
-    const env = newEnv(text, text)
+    const env = new Env(text, text)
     await env.sync.readFromFile('Force')
     // session restore hasn't brought b back yet.
     await env.browser.closeTabs([env.browser.wins[0]!.tabs[1]!.id])
@@ -1496,7 +1496,7 @@ for (const [first, second] of [
       `${second}, reads the file and never writes the half-restored browser`,
     async () => {
       const text = 'https://a/ A\nhttps://b/ B\n'
-      const env = newEnv(text, text)
+      const env = new Env(text, text)
       await env.sync.readFromFile('Force')
       // session restore hasn't brought b back yet.
       await env.browser.closeTabs([env.browser.wins[0]!.tabs[1]!.id])
@@ -1517,7 +1517,7 @@ test(
     'write the half-restored browser',
   async () => {
     const text = 'https://a/ A\nhttps://b/ B\n'
-    const env = newEnv(text, text)
+    const env = new Env(text, text)
     await env.sync.readFromFile('Force')
     // session restore hasn't brought b back yet, and a's restore was an event.
     await env.browser.closeTabs([env.browser.wins[0]!.tabs[1]!.id])
@@ -1540,7 +1540,7 @@ test(
     const text = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(text, text, 'Confirm')
+    const env = new Env(text, text, 'Confirm')
     await env.sync.readFromFile('Force')
     // Chrome's "Open the New Tab page" startup: only one tab comes back.
     const [, ...rest] = env.browser.wins[0]!.tabs
@@ -1565,7 +1565,7 @@ test(
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
     )
-    const env = newEnv(tabs, tabs, 'Confirm')
+    const env = new Env(tabs, tabs, 'Confirm')
     await env.sync.readFromFile('Force')
     env.file.edit('https://t0/ T\n', Date.now() + 1)
     await env.sync.readFromFile('IfChanged')

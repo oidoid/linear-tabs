@@ -259,8 +259,8 @@ window
     tab "D" https://d.example/
   group "trailing\\"
     tab "E" https://e.example/
-  group "Todo: later"
-    tab "F" https://f.example/
+  tab "later" todo:
+    comment "https://f.example/ F"
 `
 )
 

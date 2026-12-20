@@ -27,7 +27,7 @@ export async function newManualSyncEnv(
   browserText: string,
   fileText: string = browserText
 ): Promise<Env> {
-  const env = newEnv(browserText, fileText)
+  const env = new Env(browserText, fileText)
   await env.sync.readFromFile('Force')
   env.local.set('manualSyncOnly', true)
   return env
@@ -57,53 +57,6 @@ export function newEditor(
       await env.sync.onFocusChanged(env.browser.wins[0]!.id)
     }
   }
-}
-
-export type Env = {
-  sync: Sync
-  browser: FakeBrowser
-  file: FakeFile
-  asked: Confirmation[]
-  /**
-   * each ask's kind: Ask, Reask focusing the confirm, or Check leaving focus.
-   */
-  askKinds: ConfirmKind[]
-  backups: string[]
-  /** the local store, for settings. */
-  local: Map<string, unknown>
-  /** the session store, eg for a pending confirm. */
-  session: Map<string, unknown>
-  /** each `browser.*` call that reached a private window, tab, or group. */
-  touched: string[]
-  /** the private windows' URLs, in order. */
-  privateURLs(): string[]
-  /**
-   * the browser starting again with this profile; its session store is cleared.
-   */
-  startBrowser(): Promise<void>
-  /**
-   * a new worker over the same stores and browser, as after Chrome stops an
-   * idle one. its restore settle is instant unless given.
-   */
-  restartWorker(settleMillis?: number): Sync
-  /**
-   * closes the prompt window without its listener running yet, as a racing X
-   * does.
-   */
-  closePrompt(): void
-  /** reloads the extension, as Update in chrome://extensions does. */
-  reload(): Promise<void>
-  urls(): string[]
-  /** each tab as `[group] url`, or the URL alone outside a group. */
-  tabs(): string[]
-  /**
-   * every untitled tab finishes loading with the title, as onUpdated reports.
-   */
-  loadTitles(title: string): Promise<void>
-  problems(): string[]
-  status(): Status | undefined
-  /** every status reported, oldest first. */
-  reported: Status[]
 }
 
 export class FakeFile implements SyncFile {
@@ -221,114 +174,158 @@ export async function expectUnlinked(
   })
 }
 
-export function newEnv(
-  browserText: string,
-  fileText: string,
-  confirm: 'Confirm' | 'NoConfirm' = 'NoConfirm',
+/** a sync world: a fake browser, file, and stores, and a worker over them. */
+export class Env {
+  readonly sync: Sync
+  /** the stores, eg to make a write fail. */
+  readonly store: FakeSyncStore
+  readonly browser: FakeBrowser
+  readonly file: FakeFile
+  readonly asked: Confirmation[] = []
   /**
-   * a private window's text: syncs then go through ChromeStrip and the
-   * `browser.*` calls Chrome sees.
+   * each ask's kind: Ask, Reask focusing the confirm, or Check leaving focus.
    */
-  incognitoText?: string
-): Env {
-  const browser = FakeBrowser.of(browserText)
-  let strip: TabStrip = browser
-  let touched: string[] = []
-  if (incognitoText != null) {
-    browser.add(incognitoText, true)
-    const chrome = new FakeChrome(browser)
-    ;(globalThis as {browser?: typeof globalThis.browser}).browser = chrome.api
-    touched = chrome.touched
-    strip = new ChromeStrip()
+  readonly askKinds: ConfirmKind[] = []
+  readonly backups: string[]
+  /** the local store, for settings. */
+  readonly local: Map<string, unknown>
+  /** the session store, eg for a pending confirm. */
+  readonly session: Map<string, unknown>
+  /** each `browser.*` call that reached a private window, tab, or group. */
+  readonly touched: string[] = []
+  /** every status reported, oldest first. */
+  readonly reported: Status[] = []
+  readonly #strip: TabStrip
+  /** the prompt window, open once asked until closePrompt(). */
+  #promptOpen: boolean = true
+  #stat: Status | undefined
+
+  constructor(
+    browserText: string,
+    fileText: string,
+    confirm: 'Confirm' | 'NoConfirm' = 'NoConfirm',
+    /**
+     * a private window's text: syncs then go through ChromeStrip and the
+     * `browser.*` calls Chrome sees.
+     */
+    incognitoText?: string
+  ) {
+    this.browser = FakeBrowser.of(browserText)
+    this.#strip = this.browser
+    if (incognitoText != null) {
+      this.browser.add(incognitoText, true)
+      const chrome = new FakeChrome(this.browser)
+      ;(globalThis as {browser?: typeof globalThis.browser}).browser =
+        chrome.api
+      this.touched = chrome.touched
+      this.#strip = new ChromeStrip()
+    }
+    this.file = new FakeFile(fileText)
+    this.store = new FakeSyncStore(
+      new Map<string, unknown>([
+        // stands in for the picked file's handle; Cancel deletes it.
+        ['handle', 'picked'],
+        ['dontAskBigApplies', confirm === 'NoConfirm']
+      ])
+    )
+    this.local = this.store.local
+    this.session = this.store.session
+    this.backups = this.store.backups
+    this.sync = this.restartWorker()
   }
-  const file = new FakeFile(fileText)
-  // the prompt window, open once asked until closePrompt().
-  let promptOpen = true
-  const promptClosed = (): boolean => !promptOpen
-  const store = new FakeSyncStore(
-    new Map<string, unknown>([
-      // stands in for the picked file's handle; Cancel deletes it.
-      ['handle', 'picked'],
-      ['dontAskBigApplies', confirm === 'NoConfirm']
-    ])
-  )
-  const {local, session, backups} = store
-  const asked: Confirmation[] = []
-  const askKinds: ConfirmKind[] = []
-  let stat: Status | undefined
-  const reported: Status[] = []
-  const newSync = (settleMillis = 0): Sync =>
-    new Sync(
-      store,
-      strip,
+
+  /** the private windows' URLs, in order. */
+  privateURLs(): string[] {
+    return this.browser.wins.flatMap(win =>
+      win.incognito ? win.tabs.map(tab => tab.url) : []
+    )
+  }
+
+  /**
+   * the browser starting again with this profile; its session store is cleared.
+   */
+  async startBrowser(): Promise<void> {
+    this.session.clear()
+    await this.restartWorker().start('Startup', Promise.resolve())
+  }
+
+  /**
+   * a new worker over the same stores and browser, as after Chrome stops an
+   * idle one. its restore settle is instant unless given.
+   */
+  restartWorker(settleMillis: number = 0): Sync {
+    return new Sync(
+      this.store,
+      this.#strip,
       {
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
         showStatus: async next => {
-          stat = next
-          reported.push(next)
+          this.#stat = next
+          this.reported.push(next)
         },
         askConfirm: async (confirmation, kind) => {
-          asked.push(confirmation)
-          askKinds.push(kind)
+          this.asked.push(confirmation)
+          this.askKinds.push(kind)
           await Promise.resolve()
-          return kind !== 'Ask' && promptClosed() ? 'Closed' : 'Shown'
+          return kind !== 'Ask' && !this.#promptOpen ? 'Closed' : 'Shown'
         }
       },
       // fakes an async API.
       // eslint-disable-next-line @typescript-eslint/require-await
-      async () => (local.has('handle') ? file : undefined),
+      async () => (this.local.has('handle') ? this.file : undefined),
       0,
       settleMillis
     )
-  const sync = newSync()
-  return {
-    sync,
-    restartWorker: newSync,
-    browser,
-    file,
-    asked,
-    askKinds,
-    backups,
-    local,
-    session,
-    touched,
-    privateURLs: () =>
-      browser.wins.flatMap(win =>
-        win.incognito ? win.tabs.map(tab => tab.url) : []
-      ),
-    closePrompt: () => {
-      promptOpen = false
-    },
-    reload: async () => {
-      session.clear()
-      await sync.start('Reload', Promise.resolve())
-    },
-    startBrowser: async () => {
-      session.clear()
-      await newSync().start('Startup', Promise.resolve())
-    },
-    reported,
-    status: () => stat,
-    urls: () => browser.wins.flatMap(win => win.tabs.map(tab => tab.url)),
-    tabs: () =>
-      browser.wins.flatMap(win =>
-        win.tabs.map(tab => {
-          const group = browser.groups.get(tab.groupID)
-          return group ? `[${group.title}] ${tab.url}` : tab.url
-        })
-      ),
-    loadTitles: async title => {
-      for (const win of browser.wins)
-        for (const tab of win.tabs) if (!tab.title) tab.title = title
-      await sync.onBrowserEvent('Title')
-      await sync.flush()
-    },
-    problems: () =>
-      (stat?.problems ?? []).map(problem =>
-        problem.type === 'Parse'
-          ? `Parse ${problem.line} ${problem.code} ${problem.text}`
-          : `Failure ${problem.msg}`
-      )
+  }
+
+  /**
+   * closes the prompt window without its listener running yet, as a racing X
+   * does.
+   */
+  closePrompt(): void {
+    this.#promptOpen = false
+  }
+
+  /** reloads the extension, as Update in chrome://extensions does. */
+  async reload(): Promise<void> {
+    this.session.clear()
+    await this.sync.start('Reload', Promise.resolve())
+  }
+
+  urls(): string[] {
+    return this.browser.wins.flatMap(win => win.tabs.map(tab => tab.url))
+  }
+
+  /** each tab as `[group] url`, or the URL alone outside a group. */
+  tabs(): string[] {
+    return this.browser.wins.flatMap(win =>
+      win.tabs.map(tab => {
+        const group = this.browser.groups.get(tab.groupID)
+        return group ? `[${group.title}] ${tab.url}` : tab.url
+      })
+    )
+  }
+
+  /**
+   * every untitled tab finishes loading with the title, as onUpdated reports.
+   */
+  async loadTitles(title: string): Promise<void> {
+    for (const win of this.browser.wins)
+      for (const tab of win.tabs) if (!tab.title) tab.title = title
+    await this.sync.onBrowserEvent('Title')
+    await this.sync.flush()
+  }
+
+  problems(): string[] {
+    return (this.#stat?.problems ?? []).map(problem =>
+      problem.type === 'Parse'
+        ? `Parse ${problem.line} ${problem.code} ${problem.text}`
+        : `Failure ${problem.msg}`
+    )
+  }
+
+  status(): Status | undefined {
+    return this.#stat
   }
 }
