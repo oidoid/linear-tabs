@@ -194,6 +194,7 @@ test(
     await allowBigOpens()
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
+    await askBigApplies()
     await chromium.writeFile(`${urls[0]} T\n`)
     await chromium.resume()
     const confirm = await attachPrompt()
@@ -235,6 +236,7 @@ test(
     await allowBigOpens()
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
+    await askBigApplies()
     await chromium.writeFile(`${urls[0]} T\n`)
     await chromium.resume()
     const confirm = await attachPrompt()
@@ -246,12 +248,12 @@ test(
 
 test(
   'sync: a file of a lone pinned new tab pins a new tab, and the file ' +
-    'keeps its backslash',
+    'keeps its about:blank',
   async () => {
-    await pick('pin\n  \\\n')
+    await pick('pin\n  about:blank\n')
     await waitForTabs([['pin newtab']])
     await settle()
-    expect(await chromium.readFile()).toBe('pin\n  \\\n')
+    expect(await chromium.readFile()).toBe('pin\n  about:blank\n')
   },
   testTimeoutMillis
 )
@@ -541,6 +543,7 @@ test(
     await allowBigOpens()
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
+    await askBigApplies()
     await chromium.writeFile(`${urls[0]} T\n`)
     await chromium.resume()
     await attachPrompt()
@@ -571,6 +574,7 @@ test(
     await allowBigOpens()
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
+    await askBigApplies()
     await chromium.writeFile(`${urls[0]} T\n`)
     await chromium.resume()
     await attachPrompt()
@@ -596,12 +600,13 @@ test(
     await allowBigOpens()
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
+    await askBigApplies()
     await chromium.writeFile(`${urls[0]} T\n`)
     await chromium.resume()
     const confirm = await attachPrompt()
     await chromium.evalIn(
       confirm,
-      `[...document.querySelectorAll('#changes a.line')].find(el => el.textContent.includes('https://t5.test/')).click()`
+      `[...document.querySelectorAll('#changes .line[role=button]')].find(el => el.textContent.includes('https://t5.test/')).click()`
     )
     expect(
       await waitFor(
@@ -624,6 +629,7 @@ test(
     await allowBigOpens()
     await pick('https://a.test/ A\n\nhttps://b.test/ B\n')
     await waitForTabs([['https://a.test/'], ['https://b.test/']])
+    await askBigApplies()
     await chromium.writeFile('https://a.test/ A\n')
     await chromium.resume()
     const confirm = await attachPrompt()
@@ -638,9 +644,9 @@ test(
     expect(
       await chromium.evalIn(
         confirm,
-        `(el => [el.tagName, el.className, el.querySelector('.mark').textContent])(document.querySelector('#changes .line.window'))`
+        `(el => [el.role, el.className, el.querySelector('.mark').textContent])(document.querySelector('#changes .line.window'))`
       )
-    ).toEqual(['A', 'line window close', '-'])
+    ).toEqual(['button', 'line window close', '-'])
   },
   testTimeoutMillis
 )
@@ -1101,6 +1107,14 @@ async function pick(text: string): Promise<void> {
 /** for tests about other things, whose files open a window or many tabs. */
 async function allowBigOpens(): Promise<void> {
   await chromium.setLocal('dontAskBigApplies', true)
+}
+
+/**
+ * after allowBigOpens() set up the browser: the one don't-ask setting covers
+ * closes too, so a test of a close prompt turns it back off.
+ */
+async function askBigApplies(): Promise<void> {
+  await chromium.setLocal('dontAskBigApplies', false)
 }
 
 /** the prompt window's question, yes button, diff label, and diff lines. */
