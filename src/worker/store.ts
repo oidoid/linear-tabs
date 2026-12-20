@@ -168,30 +168,21 @@ export type Confirmation = {
 /** most backups kept; the oldest is dropped first. */
 export const maxBackups: number = 50
 const dbName: string = 'linear-tabs'
-const dbVersion: number = 2
+const dbVersion: number = 1
 
 /** the part of `IDBDatabase` an upgrade uses, so tests can fake it. */
 export type UpgradingDB = {
-  objectStoreNames: {contains(name: string): boolean}
   createObjectStore(
     name: string,
     opts?: {keyPath: string; autoIncrement: boolean}
   ): unknown
-  deleteObjectStore(name: string): void
 }
 
-/**
- * creates the stores a new database lacks. version 2 renamed a backup's key
- * from `backupID` to `id`, so an older backups store is recreated, dropping its
- * backups rather than migrating them.
- */
-export function upgradeDB(db: UpgradingDB, oldVersion: number): void {
-  if (!db.objectStoreNames.contains('local')) db.createObjectStore('local')
-  if (!db.objectStoreNames.contains('session')) db.createObjectStore('session')
-  if (oldVersion < 2) {
-    if (db.objectStoreNames.contains('backups')) db.deleteObjectStore('backups')
-    db.createObjectStore('backups', {keyPath: 'id', autoIncrement: true})
-  }
+/** creates a new database's stores. */
+export function upgradeDB(db: UpgradingDB): void {
+  db.createObjectStore('local')
+  db.createObjectStore('session')
+  db.createObjectStore('backups', {keyPath: 'id', autoIncrement: true})
 }
 
 /** IndexedDB, shared by the worker and the extension's pages. */
@@ -199,9 +190,7 @@ export class Store {
   /** opens without waiting, so the worker can register listeners first. */
   static open(): Store {
     const req = indexedDB.open(dbName, dbVersion)
-    req.addEventListener('upgradeneeded', ev =>
-      upgradeDB(req.result, ev.oldVersion)
-    )
+    req.addEventListener('upgradeneeded', () => upgradeDB(req.result))
     return new Store(done(req))
   }
 
