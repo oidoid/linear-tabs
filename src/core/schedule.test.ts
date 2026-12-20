@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import type {Focus} from './schedule.ts'
-import {nextFlushAt, readWinner} from './schedule.ts'
+import {nextFlushAt} from './schedule.ts'
 
 test('schedule: nextFlushAt', () => {
   const cases: [
@@ -46,17 +46,3 @@ test('schedule: nextFlushAt', () => {
       nextFlushAt(now, lastWriteAt, lastEventAt, focus)
     ]).toStrictEqual([description, want])
 })
-
-test('schedule: the later change wins', () => {
-  expect(readWinner(1_000, 2_000)).toBe('Browser')
-  expect(readWinner(3_000, 2_000)).toBe('File')
-})
-
-test(
-  'schedule: a title-only change never makes the browser win over a newer ' +
-    'hand edit',
-  () => {
-    // a title change leaves changedAt unset.
-    expect(readWinner(1_000, undefined)).toBe('File')
-  }
-)

@@ -43,6 +43,11 @@ export type LocalValues = {
   handle: FileSystemFileHandle
   stamp: Stamp
   /**
+   * the raw text Linear Tabs last wrote or read, which the file and browser
+   * agreed on: each side's changes since are merged.
+   */
+  rawBase: string
+  /**
    * the options page's don't ask before a file edit closes or opens more than
    * 10 tabs or a window (readme: Safety); off unless true.
    */
@@ -79,11 +84,6 @@ export type SessionValues = {
   applying: boolean
   /** a browser change is waiting to be written to the file. */
   dirty: boolean
-  /**
-   * first non-title browser change since the last write, in epoch millis, for
-   * which side wins.
-   */
-  changedAt: number
   /** last browser change, in epoch millis, for the 500 ms write delay. */
   lastEventAt: number
   /** last file write, in epoch millis, for the once-a-second write cap. */

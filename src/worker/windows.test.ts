@@ -16,8 +16,8 @@ function newWatch(opts: {
     getAll: async () => await Promise.resolve(opts.open),
     promptPageOpen: async () => await Promise.resolve(opts.promptPage),
     confirmPending: async () => await Promise.resolve(opts.pending),
-    onBrowserEvent: async kind => {
-      calls.push(kind)
+    onBrowserEvent: async () => {
+      calls.push('Change')
       await Promise.resolve()
     },
     onTabCreated: () => calls.push('TabCreated'),
@@ -42,11 +42,11 @@ test(
       promptPage: false,
       pending: false
     })
-    await watch.onWinEvent(incognito.id, 'Structure')
-    await watch.onWinEvent(incognito.id, 'Title')
+    await watch.onWinEvent(incognito.id, 'Change')
+    await watch.onWinEvent(incognito.id, 'Change')
     expect(calls).toStrictEqual([])
-    await watch.onWinEvent(normal.id, 'Title')
-    expect(calls).toStrictEqual(['Title'])
+    await watch.onWinEvent(normal.id, 'Change')
+    expect(calls).toStrictEqual(['Change'])
   }
 )
 
@@ -90,15 +90,15 @@ test(
     })
     // the popup and incognito windows' changes are ignored; the normal one's
     // count.
-    await watch.onWinEvent(popup.id, 'Structure')
-    await watch.onWinEvent(3, 'Structure')
+    await watch.onWinEvent(popup.id, 'Change')
+    await watch.onWinEvent(3, 'Change')
     expect(calls).toStrictEqual([])
-    await watch.onWinEvent(normal.id, 'Title')
-    expect(calls).toStrictEqual(['Title'])
+    await watch.onWinEvent(normal.id, 'Change')
+    expect(calls).toStrictEqual(['Change'])
     calls.length = 0
     // with the confirm still open, a normal window closing is a browser change.
     await watch.onRemoved(normal.id)
-    expect(calls).toStrictEqual(['Structure'])
+    expect(calls).toStrictEqual(['Change'])
   }
 )
 
@@ -115,7 +115,7 @@ test(
     await watch.onCreated({id: 4, type: 'devtools', incognito: false})
     expect(calls).toStrictEqual([])
     await watch.onCreated({id: 5, type: 'normal', incognito: false})
-    expect(calls).toStrictEqual(['Structure'])
+    expect(calls).toStrictEqual(['Change'])
   }
 )
 
@@ -144,7 +144,7 @@ test(
       promptPage: false,
       pending: false
     })
-    await watch.onWinEvent(app.id, 'Structure')
+    await watch.onWinEvent(app.id, 'Change')
     expect(calls).toStrictEqual([])
   }
 )
@@ -168,6 +168,6 @@ test(
     await watch.onWinEvent(popup.id, 'TabCreated')
     expect(calls).toStrictEqual([])
     await watch.onWinEvent(normal.id, 'TabCreated')
-    expect(calls).toStrictEqual(['TabCreated', 'Structure'])
+    expect(calls).toStrictEqual(['TabCreated', 'Change'])
   }
 )

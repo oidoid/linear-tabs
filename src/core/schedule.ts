@@ -2,7 +2,10 @@
  * quiet time after the last event before a write, so a burst makes one write.
  */
 export const debounceMillis: number = 500
-/** least time between writes (readme: Which Side Wins). */
+/**
+ * least time between writes, so a steady stream of changes, eg a page
+ * retitling itself, rewrites the file at most once a second.
+ */
 export const minWriteGapMillis: number = 1_000
 
 export type Focus = 'Kept' | 'Lost'
@@ -24,16 +27,4 @@ export function nextFlushAt(
     lastEventAt + debounceMillis,
     (lastWriteAt ?? -Infinity) + minWriteGapMillis
   )
-}
-
-/**
- * which side wins when both changed: the later change. changedAt is the first
- * browser change since the last write that isn't only a title, so a title
- * change never beats a hand edit.
- */
-export function readWinner(
-  fileModifiedAt: number,
-  changedAt: number | undefined
-): 'File' | 'Browser' {
-  return changedAt != null && changedAt > fileModifiedAt ? 'Browser' : 'File'
 }

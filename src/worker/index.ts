@@ -92,7 +92,7 @@ const winWatch: WinWatch = new WinWatch({
   promptPageOpen,
   confirmPending: async () =>
     (await store.getSession('pendingConfirm')) != null,
-  onBrowserEvent: async kind => await sync.onBrowserEvent(kind),
+  onBrowserEvent: async () => await sync.onBrowserEvent(),
   onTabCreated: () => sync.onTabCreated(),
   onPromptClosed: async () => await sync.onPromptClosed()
 })
@@ -112,28 +112,31 @@ browser.tabs.onCreated.addListener(tab =>
 // types.
 browser.tabs.onUpdated.addListener((_tabID, change, tab) =>
   fire(async () => {
-    if (change.url != null || change.pinned != null || change.groupId != null)
-      await winWatch.onWinEvent(tab.windowId, 'Structure')
-    else if (change.title != null)
-      await winWatch.onWinEvent(tab.windowId, 'Title')
+    if (
+      change.url != null ||
+      change.pinned != null ||
+      change.groupId != null ||
+      change.title != null
+    )
+      await winWatch.onWinEvent(tab.windowId, 'Change')
   })()
 )
 browser.tabs.onRemoved.addListener((_tabID, info) =>
-  fire(async () => await winWatch.onWinEvent(info.windowId, 'Structure'))()
+  fire(async () => await winWatch.onWinEvent(info.windowId, 'Change'))()
 )
 browser.tabs.onMoved.addListener((_tabID, info) =>
-  fire(async () => await winWatch.onWinEvent(info.windowId, 'Structure'))()
+  fire(async () => await winWatch.onWinEvent(info.windowId, 'Change'))()
 )
 browser.tabs.onAttached.addListener((_tabID, info) =>
-  fire(async () => await winWatch.onWinEvent(info.newWindowId, 'Structure'))()
+  fire(async () => await winWatch.onWinEvent(info.newWindowId, 'Change'))()
 )
 browser.tabs.onDetached.addListener((_tabID, info) =>
-  fire(async () => await winWatch.onWinEvent(info.oldWindowId, 'Structure'))()
+  fire(async () => await winWatch.onWinEvent(info.oldWindowId, 'Change'))()
 )
 browser.tabs.onReplaced.addListener(addedTabID =>
   fire(async () => {
     const tab = await browser.tabs.get(addedTabID)
-    await winWatch.onWinEvent(tab.windowId, 'Structure')
+    await winWatch.onWinEvent(tab.windowId, 'Change')
   })()
 )
 for (const ev of [
@@ -142,12 +145,12 @@ for (const ev of [
   browser.tabGroups.onMoved
 ])
   ev.addListener(group =>
-    fire(async () => await winWatch.onWinEvent(group.windowId, 'Structure'))()
+    fire(async () => await winWatch.onWinEvent(group.windowId, 'Change'))()
   )
-// also a collapse or color change, which the file doesn't hold, so like a
-// title it's written but never wins (readme: Which Side Wins).
+// a rename, or a collapse or color change, which the file doesn't hold but
+// costs only a write that changes nothing.
 browser.tabGroups.onUpdated.addListener(group =>
-  fire(async () => await winWatch.onWinEvent(group.windowId, 'Title'))()
+  fire(async () => await winWatch.onWinEvent(group.windowId, 'Change'))()
 )
 browser.windows.onFocusChanged.addListener(
   winID => void sync.onFocusChanged(winID)

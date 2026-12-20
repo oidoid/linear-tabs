@@ -1,0 +1,202 @@
+import {expect, test} from 'bun:test'
+import {mergeThreeWay, readUnits} from './three-way.ts'
+
+/** merges texts; lost lists each dropped browser change as its lines. */
+function merge3(
+  base: string,
+  file: string,
+  browser: string
+): {text: string; lost: string[]} {
+  const merged = mergeThreeWay(lines(base), lines(file), lines(browser))
+  return {
+    text: merged.lines.map(ln => `${ln}\n`).join(''),
+    lost: merged.lost.map(lost => lost.browser.join('\n'))
+  }
+}
+
+function lines(text: string): string[] {
+  return text ? text.replace(/\n$/, '').split('\n') : []
+}
+
+const base =
+  'Work\n' +
+  '  https://a.example/ A\n' +
+  '  https://b.example/ B\n' +
+  'Read\n' +
+  '  https://c.example/ C\n'
+
+test('three-way: no change on either side keeps base', () => {
+  expect(merge3(base, base, base)).toStrictEqual({text: base, lost: []})
+})
+
+test("three-way: one side's change is taken whole", () => {
+  const edited = base.replace('B\n', 'B\n    note\n')
+  expect(merge3(base, edited, base)).toStrictEqual({text: edited, lost: []})
+  expect(merge3(base, base, edited)).toStrictEqual({text: edited, lost: []})
+})
+
+test('three-way: the decision example: the file wins each conflict', () => {
+  const file =
+    'Work\n' +
+    '  https://a.example/v2 A\n' +
+    '  https://b.example/ B\n' +
+    '    ask Jill about this.\n' +
+    'Later\n' +
+    '  https://c.example/ C\n'
+  const browser =
+    'Work\n' +
+    '  https://a.example/login A\n' +
+    'Queue\n' +
+    '  https://c.example/ C\n'
+  expect(merge3(base, file, browser)).toStrictEqual({
+    text: file,
+    lost: ['  https://a.example/login A', '', 'Queue']
+  })
+})
+
+test('three-way: edits to neighboring tabs both apply', () => {
+  const file = base.replace('/ A', '/ A\n    note')
+  const browser = base.replace('  https://b.example/ B\n', '')
+  expect(merge3(base, file, browser)).toStrictEqual({
+    text:
+      'Work\n' +
+      '  https://a.example/ A\n' +
+      '    note\n' +
+      'Read\n' +
+      '  https://c.example/ C\n',
+    lost: []
+  })
+})
+
+test('three-way: closing two tabs while the file edits one closes the other', () => {
+  const tabs = 'https://a/ A\nhttps://b/ B\nhttps://c/ C\n'
+  const file = 'https://a/ A\nhttps://b/ B\n  keep\nhttps://c/ C\n'
+  expect(merge3(tabs, file, 'https://c/ C\n')).toStrictEqual({
+    text: 'https://b/ B\n  keep\nhttps://c/ C\n',
+    lost: ['']
+  })
+})
+
+test("three-way: a browser title change fills a line the file didn't touch", () => {
+  const browser = base.replace('/ C', '/ C, Renamed')
+  expect(merge3(base, base, browser)).toStrictEqual({
+    text: browser,
+    lost: []
+  })
+})
+
+test('three-way: a title change never wins, nor counts as lost', () => {
+  const file = base.replace('/ B', '/ my B')
+  const browser = base.replace('/ B', '/ B, Renamed')
+  expect(merge3(base, file, browser)).toStrictEqual({text: file, lost: []})
+  const closed = base.replace('  https://b.example/ B\n', '')
+  expect(merge3(base, closed, browser)).toStrictEqual({text: closed, lost: []})
+})
+
+test('three-way: both sides closing the same tab is no conflict', () => {
+  const closed = base.replace('  https://b.example/ B\n', '')
+  expect(merge3(base, closed, closed)).toStrictEqual({text: closed, lost: []})
+})
+
+test("three-way: tabs added at the same place keep both, the file's first", () => {
+  const file = base.replace('/ B\n', '/ B\n  https://f.example/\n')
+  const browser = base.replace('/ B\n', '/ B\n  https://x.example/\n')
+  expect(merge3(base, file, browser).text).toBe(
+    base.replace('/ B\n', '/ B\n  https://f.example/\n  https://x.example/\n')
+  )
+})
+
+test('three-way: a group the browser closed stays for a tab the file added to it', () => {
+  const file = base + '  https://d.example/\n'
+  const browser = 'Work\n  https://a.example/ A\n  https://b.example/ B\n'
+  expect(merge3(base, file, browser)).toStrictEqual({
+    text: file,
+    lost: ['', '']
+  })
+})
+
+test('three-way: a group the browser renamed takes a tab the file added', () => {
+  const file = base + '  https://d.example/\n'
+  const browser = base.replace('Read', 'Queue')
+  expect(merge3(base, file, browser)).toStrictEqual({
+    text: file.replace('Read', 'Queue'),
+    lost: []
+  })
+})
+
+test('three-way: a group the file closed drops a tab the browser added to it', () => {
+  const file = 'Work\n  https://a.example/ A\n  https://b.example/ B\n'
+  const browser = base + '  https://d.example/\n'
+  expect(merge3(base, file, browser)).toStrictEqual({
+    text: file,
+    lost: ['  https://d.example/']
+  })
+})
+
+test('three-way: a tab the browser grouped keeps its new indent', () => {
+  const flat = 'https://a.example/ A\nhttps://b.example/ B\n'
+  const grouped = 'https://a.example/ A\nNew\n  https://b.example/ B\n'
+  expect(merge3(flat, flat, grouped).text).toBe(grouped)
+})
+
+test(
+  'three-way: a tab the browser moved, but the file edited, stays where ' +
+    'the file has it, once',
+  () => {
+    const file = base.replace('/ A', '/ A\n    note')
+    const browser =
+      'Work\n' +
+      '  https://b.example/ B\n' +
+      'Read\n' +
+      '  https://c.example/ C\n' +
+      '  https://a.example/ A\n'
+    expect(merge3(base, file, browser)).toStrictEqual({
+      text: file,
+      lost: ['', '  https://a.example/ A']
+    })
+  }
+)
+
+test('three-way: a tab the browser moved, untouched by the file, moves', () => {
+  const browser =
+    'Work\n' +
+    '  https://b.example/ B\n' +
+    'Read\n' +
+    '  https://c.example/ C\n' +
+    '  https://a.example/ A\n'
+  expect(merge3(base, base, browser).text).toBe(browser)
+})
+
+test('three-way: units: a tab with its comments, a heading, or a blank', () => {
+  expect(
+    readUnits([
+      'pin',
+      '  https://a/ A',
+      '    note',
+      'https://b/',
+      '  more',
+      '',
+      '  https://c/'
+    ])
+  ).toStrictEqual([
+    ['pin'],
+    ['  https://a/ A', '    note'],
+    ['https://b/', '  more'],
+    [''],
+    ['  https://c/']
+  ])
+})
+
+test(
+  'three-way: a tab the file moved into a group the browser ungrouped keeps ' +
+    'the group, rather than reading as a comment',
+  () => {
+    const grouped = 'G\n  https://a/ A\nhttps://b/ B\n'
+    const file = 'G\n  https://a/ A\n  https://b/ B\n'
+    const browser = 'https://a/ A\nhttps://b/ B\n'
+    expect(merge3(grouped, file, browser)).toStrictEqual({
+      text: file,
+      lost: ['', 'https://a/ A']
+    })
+  }
+)
