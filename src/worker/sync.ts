@@ -91,11 +91,14 @@ type ReadBy =
  */
 type Sides = 'Merge' | 'FileWins'
 
-/** the local values that are settings, kept by Unlink File. */
-type SettingKey = keyof Pick<
-  LocalValues,
-  'dontAskBigApplies' | 'disableBackups' | 'manualSyncOnly'
->
+/**
+ * what Unlink File does with a stored value: keeps a setting, and deletes a
+ * value about the linked file, local or session. a session value is never a
+ * setting.
+ */
+type StoredKind<Key> = Key extends keyof SessionValues
+  ? 'Session'
+  : 'Setting' | 'Link'
 
 /** how long after restore's last new tab to sync; ten times that at most. */
 export const settleMillis: number = 1_000
@@ -117,37 +120,40 @@ const fileSideOrigins: ReadonlySet<ConfirmOrigin['type']> = new Set([
 
 export const noWinID: typeof chrome.windows.WINDOW_ID_NONE = -1
 
-/**
- * every other local value, all about the linked file, which Unlink File
- * deletes. a new local key must join one list, or this won't compile.
- */
-const linkLocalKeys = [
-  'handle',
-  'stamp',
-  'rawBase',
-  'firstApplyPending',
-  'status',
-  'approval'
-] as const satisfies readonly Exclude<keyof LocalValues, SettingKey>[]
-exhaustive<
-  Exclude<keyof LocalValues, SettingKey>,
-  (typeof linkLocalKeys)[number]
->()
+/** every stored value's kind. a new key won't compile until it's here. */
+const storedKinds: {
+  readonly [key in keyof LocalValues | keyof SessionValues]-?: StoredKind<key>
+} = {
+  handle: 'Link',
+  stamp: 'Link',
+  rawBase: 'Link',
+  dontAskBigApplies: 'Setting',
+  firstApplyPending: 'Link',
+  disableBackups: 'Setting',
+  manualSyncOnly: 'Setting',
+  status: 'Link',
+  approval: 'Link',
+  syncing: 'Session',
+  applying: 'Session',
+  dirty: 'Session',
+  lastEventAt: 'Session',
+  lastWriteAt: 'Session',
+  paused: 'Session',
+  pendingConfirm: 'Session',
+  commentsByTabID: 'Session',
+  gapsByWinID: 'Session',
+  urlsByTabID: 'Session'
+}
 
-/** every session value, which Unlink File deletes too. */
-const sessionKeys = [
-  'syncing',
-  'applying',
-  'dirty',
-  'lastEventAt',
-  'lastWriteAt',
-  'paused',
-  'pendingConfirm',
-  'commentsByTabID',
-  'gapsByWinID',
-  'urlsByTabID'
-] as const satisfies readonly (keyof SessionValues)[]
-exhaustive<keyof SessionValues, (typeof sessionKeys)[number]>()
+/** the local values Unlink File deletes: all but the settings. */
+const linkLocalKeys = Object.keys(storedKinds).filter(
+  key => storedKinds[key as keyof typeof storedKinds] === 'Link'
+) as (keyof LocalValues)[]
+
+/** the session values, which Unlink File deletes too. */
+const sessionKeys = Object.keys(storedKinds).filter(
+  key => storedKinds[key as keyof typeof storedKinds] === 'Session'
+) as (keyof SessionValues)[]
 
 /** the sync loop: file to browser and browser to file, one at a time. */
 export class Sync {
@@ -1253,11 +1259,6 @@ export function lostAccessStatus(
     ]
   }
 }
-
-/** fails to compile unless the listed keys cover every key. */
-function exhaustive<All extends string, Listed extends All>(
-  ..._: [All] extends [Listed] ? [] : [missing: Exclude<All, Listed>]
-): void {}
 
 /** a doc's lines in another's indent, so both sides' lines compare. */
 function readLines(doc: Readonly<Doc>, like: Readonly<Doc>): string[] {
