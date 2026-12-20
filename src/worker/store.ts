@@ -94,6 +94,8 @@ export type SessionValues = {
   pendingConfirm: Confirmation
   commentsByTabID: ReadonlyMap<number, Comment[]>
   gapsByWinID: ReadonlyMap<number, Line[]>
+  /** each saved tab's URL when last seen (core/merge.ts Session). */
+  urlsByTabID: ReadonlyMap<number, string>
 }
 
 /** tabs and windows a file edit would close or open, as counts and a list. */
