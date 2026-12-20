@@ -83,8 +83,6 @@ Incognito windows, tabs, and tab groups are never synced.
 - **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state such as a pending confirmation, all in its own IndexedDB on your computer.
 - **Incognito is ignored**, even when allowed, as described under [Incognito](#incognito).
 
-The [privacy policy](store/privacy.md) says the same for the Chrome Web Store.
-
 Linear Tabs requires two permissions, plus access to the one file you pick:
 
 | Permission                      | Why                                                                                                                                                | How it's granted                                                             |
@@ -140,21 +138,8 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 
 Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads to the store automatically.
 
-First submission, once:
-
-- [ ] Register as a Chrome Web Store developer: a one-time $5 fee, in the [developer dashboard](https://chrome.google.com/webstore/devconsole).
-- [ ] Commit and push [`store/privacy.md`](store/privacy.md), so its page, <https://github.com/oidoid/linear-tabs/blob/main/store/privacy.md>, serves the privacy policy field.
-- [ ] Run `bun run release 0.1.0` (or another first version) and upload the zip it prints, under **Add new item**.
-- [ ] Fill in the store listing from [`store/listing.md`](store/listing.md): summary, description, category, and the 128 px icon, [`public/icon-128.png`](public/icon-128.png).
-- [ ] Add the screenshots: `bun run screenshots`, then upload [`store/screenshots/`](store/screenshots/) in order. Capture every screen in both light and dark mode: each `docs/` shot gets a `-dark` twin, and the store set mixes both within its limit of five. `bin/screenshots.ts` captures only one dark shot today, so it needs a dark pass over every screen first.
-- [ ] Demo video: build `bun run demo-video`, which doesn't exist yet, record with it in light mode only, upload to YouTube (the store only takes a YouTube URL), paste the URL in the listing's video field. See [Demo Video](store/listing.md#demo-video).
-- [ ] Fill in the privacy tab from [`store/listing.md`](store/listing.md): the single purpose, a justification for each permission, remote code, data usage, and the privacy policy URL.
-- [ ] Submit for review. Extensions with `tabs` and file access can take days.
-
-Each release:
-
 1. `bun run release <version>`, with a version newer than the highest `v<version>` git tag, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test` and `bun run test:e2e`, writes the version to `package.json` and commits it only once they pass, then builds and zips `public/` and the license. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
-2. Upload the zip in the dashboard, under **Package**, and update the listing and screenshots if they changed.
+2. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under Package, and update the listing and screenshots if they changed.
 3. Submit for review.
 4. Publish the draft GitHub release once the store accepts it.
 
