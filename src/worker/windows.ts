@@ -2,7 +2,7 @@
  * what the worker reads of a window, as windows.getAll() and onCreated give it.
  */
 export type WinInfo = {
-  /** Chrome's own optional, though a live window always has one. */
+  /** Chromium's own optional, though a live window always has one. */
   id?: number | undefined
   /** normal, popup, app, DevTools, or panel; only normal syncs. */
   type?: string | undefined

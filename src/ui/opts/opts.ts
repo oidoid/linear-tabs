@@ -117,7 +117,7 @@ byID('clear-backups').addEventListener(
   'click',
   fire(async () => await sendMsg({type: 'ClearBackups'}))
 )
-// a plain listener: an async one returns a promise, which Chrome takes as a
+// a plain listener: an async one returns a promise, which Chromium takes as a
 // reply, so another page could answer a sendMsg() before the worker.
 browser.runtime.onMessage.addListener((msg: unknown) => {
   if (isMsg(msg) && msg.type === 'Status') void render()

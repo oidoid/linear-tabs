@@ -1,5 +1,5 @@
 // the worker's entrypoint: every listener is registered here, synchronously,
-// so Chrome can wake the worker for them.
+// so Chromium can wake the worker for them.
 import {ChromeStrip} from './browser-state.ts'
 import {
   hasAccess,
@@ -55,7 +55,7 @@ const winWatch: WinWatch = new WinWatch({
 browser.runtime.onStartup.addListener(
   fire(async () => await sync.start('Startup', store.clearSession()))
 )
-// a reload, by Update in chrome://extensions or Chrome updating the
+// a reload, by Update in chrome://extensions or Chromium updating the
 // extension, is an onInstalled 'update'; a browser update reports at startup.
 browser.runtime.onInstalled.addListener(
   fire(
@@ -108,7 +108,7 @@ browser.windows.onRemoved.addListener(
 browser.tabs.onCreated.addListener(tab =>
   fire(async () => await winWatch.onWinEvent(tab.windowId, 'TabCreated'))()
 )
-// fire() runs each handler at once; the inner function keeps Chrome's argument
+// fire() runs each handler at once; the inner function keeps Chromium's argument
 // types.
 browser.tabs.onUpdated.addListener((_tabID, change, tab) =>
   fire(async () => {

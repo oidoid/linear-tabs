@@ -24,7 +24,7 @@ export async function showLine(
 }
 
 /**
- * a Focuser over Chrome; a closed tab or window rejects, which reads as gone.
+ * a Focuser over Chromium; a closed tab or window rejects, which reads as gone.
  */
 export const chromeFocuser: Readonly<Focuser> = {
   async focusTab(tabID, winID) {

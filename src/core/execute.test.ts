@@ -4,12 +4,12 @@ import {apply} from './execute.ts'
 import type {Doc} from './model.ts'
 import {parse} from './parse.ts'
 
-/** what Chrome says while the user drags a tab. */
+/** what Chromium says while the user drags a tab. */
 const dragging: string =
   'Tabs cannot be edited right now (user may be dragging a tab).'
 
 test(
-  'execute: a move Chrome refuses once ' + 'succeeds on the next pass',
+  'execute: a move Chromium refuses once ' + 'succeeds on the next pass',
   async () => {
     const browser = FakeBrowser.of('https://a/\nhttps://b/\n')
     const tries = refuseMoves(browser, 1)
@@ -22,7 +22,7 @@ test(
 )
 
 test(
-  'execute: a move Chrome always refuses ' + 'is reported after 3 passes',
+  'execute: a move Chromium always refuses ' + 'is reported after 3 passes',
   async () => {
     const browser = FakeBrowser.of('https://a/\nhttps://b/\n')
     const tries = refuseMoves(browser, Infinity)

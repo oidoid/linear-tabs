@@ -334,7 +334,7 @@ test(
 )
 
 test(
-  'known-misreads: cleaned names: the Chrome name is unchanged after ' +
+  'known-misreads: cleaned names: the Chromium name is unchanged after ' +
     'cleaning',
   () => {
     const snap = snapOf(
