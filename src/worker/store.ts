@@ -194,12 +194,6 @@ export function upgradeDB(db: UpgradingDB, oldVersion: number): void {
 
 /** IndexedDB, shared by the worker and the extension's pages. */
 export class Store {
-  readonly #db: Promise<IDBDatabase>
-
-  constructor(db: Promise<IDBDatabase>) {
-    this.#db = db
-  }
-
   /** opens without waiting, so the worker can register listeners first. */
   static open(): Store {
     const req = indexedDB.open(dbName, dbVersion)
@@ -207,6 +201,12 @@ export class Store {
       upgradeDB(req.result, ev.oldVersion)
     )
     return new Store(done(req))
+  }
+
+  readonly #db: Promise<IDBDatabase>
+
+  constructor(db: Promise<IDBDatabase>) {
+    this.#db = db
   }
 
   async getLocal<K extends keyof LocalValues>(
@@ -249,12 +249,7 @@ export class Store {
     store.add({savedAt: Date.now(), filename, text})
     const keys = await done<IDBValidKey[]>(store.getAllKeys())
     for (const key of keysToPrune(keys)) store.delete(key)
-    await new Promise<void>((resolve, reject) => {
-      store.transaction.addEventListener('complete', () => resolve())
-      store.transaction.addEventListener('error', () =>
-        reject(store.transaction.error ?? Error('IndexedDB write failed'))
-      )
-    })
+    await committed(store.transaction)
   }
 
   /** deletes every backup, eg when backups are disabled. */
@@ -296,6 +291,29 @@ export class Store {
  */
 export function keysToPrune<T>(keys: readonly T[]): T[] {
   return keys.slice(0, Math.max(0, keys.length - maxBackups))
+}
+
+/** the part of `IDBTransaction` a write waits on, so tests can fake it. */
+export type Committing = {
+  addEventListener(
+    type: 'complete' | 'error' | 'abort',
+    listener: () => void
+  ): void
+  error: DOMException | null
+}
+
+/**
+ * a transaction's commit. a write of several requests is saved only once the
+ * transaction completes, not when any one request succeeds; an error or an
+ * abort, eg over quota, rejects.
+ */
+export function committed(tx: Readonly<Committing>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const fail = (): void => reject(tx.error ?? Error('IndexedDB write failed'))
+    tx.addEventListener('complete', () => resolve())
+    tx.addEventListener('error', fail)
+    tx.addEventListener('abort', fail)
+  })
 }
 
 /** IndexedDB requests are untyped, so the caller names the result. */
