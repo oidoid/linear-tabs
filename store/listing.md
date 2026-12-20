@@ -48,7 +48,7 @@ Not recorded yet. This is the plan; `bun run demo-video` doesn't exist yet and w
 
 ### Storyboard
 
-About 45 seconds; each caption is one short line at the bottom.
+About 45 seconds; each caption is one short line at the bottom. The recording starts with `linear.tabs` already linked.
 
 | Beat | Time   | Shows                                                                                                                                                                                                           | Caption                                        |
 | ---- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
@@ -58,23 +58,6 @@ About 45 seconds; each caption is one short line at the bottom.
 | 4    | 21-31s | Many lines deleted and saved; the prompt window lists the closes in red, then Cancel.                                                                                                                           | Big changes ask first, showing every line.     |
 | 5    | 31-39s | The options page: a backup's Diff, then Restore… and its confirm.                                                                                                                                               | Every write is backed up, and can be restored. |
 | 6    | 39-45s | A still card: icon, name, the line, and the URL.                                                                                                                                                                | Linear Tabs · github.com/oidoid/linear-tabs    |
-
-### Recording
-
-Reproducible from a script, like the screenshots:
-
-- **Throwaway everything:** a new `--user-data-dir` under `/tmp/claude-1000/` and a scratch `.tabs` file in a temporary folder, filled from a fixture; no real profile, history, or tabs.
-- **A real window, not a page capture:** CDP's screencast captures only page content, not Chromium's tab strip, and the tab strip is the point. So the script starts a virtual X server, `Xvfb :99 -screen 0 1920x1080x24` (installed, invisible, so nothing shows on the owner's screen while it records), runs a headed Chromium with the unpacked extension in it on the right half, with an empty environment except `DISPLAY=:99` (`env -i`): no `WAYLAND_DISPLAY`, or Chromium draws on the owner's Wayland desktop, and no session bus, or Chromium's file picker and other dialogs open through the desktop's portal on the owner's screen (both happened in a 2026-12-18 test), and records the display with `ffmpeg -f x11grab` (installed, 7.1, with `libx264`).
-- **The editor half, honestly:** a real editor showing the real file: `xterm` (installed) on the left half, running `vim` (installed) on the scratch file, with `autoread` so it shows the browser's writes. Its keystrokes are real typing: `vim` runs in a PTY the script owns (`Bun.Terminal`), so the script types into it as a person would, at a human pace. No faked frames and no post-edited text; the only edits are cuts between beats and the captions.
-- **Browser actions:** driven over CDP, as the e2e tests do: closing a tab, clicking Cancel, Diff, and Restore….
-- **Keystrokes on screen:** every key and chord the script sends (`yy`-style vim commands, `Ctrl+S`, clicks) is shown briefly as a key label above the caption, so viewers see what was pressed. The script logs each key with its time as it types, and ffmpeg's `drawtext` burns the log in; no key-overlay tool is needed.
-- **Captions:** burned in with ffmpeg's `drawtext` or `subtitles` filter from one plaintext caption file, so a wording change is a rerun.
-- **Output:** H.264 MP4 at 1080p, 30 fps, about 45 seconds; checked by eye, then uploaded.
-
-### Blockers
-
-- **The YouTube upload needs the owner's account**, and so does pasting the URL into the dashboard. Unlisted works.
-- The file picker can't be driven in a headed browser the way the e2e tests stub it, so the recording starts with the file already linked, set up before the recording begins.
 
 ## Privacy
 
@@ -87,7 +70,7 @@ Reproducible from a script, like the screenshots:
 - **`tabs`:** Reading every tab's URL and title, which is the whole job: Linear Tabs writes them to the user's .tabs file, and opens, closes, moves, and pins tabs to apply the user's edits to it. Without this permission, the tabs API hides both.
 - **`tabGroups`:** Reading, creating, renaming, and moving tab groups, since the .tabs file lists each group with its tabs and the user can edit them there.
 
-**Remote code:** No, I am not using remote code. Every script is in the package.
+**Remote code:** No remote code used. All code is self-contained.
 
 **Data usage:** check **Web history**: Linear Tabs reads tab URLs and titles, though only on the user's computer, to write their file; nothing is collected or sent anywhere. It's a disclosure in the form, not a manifest permission. Then certify all three statements: the data isn't sold or transferred to third parties beyond the approved use cases, isn't used for anything unrelated to the single purpose, and isn't used for creditworthiness or lending.
 
