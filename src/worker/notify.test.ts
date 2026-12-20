@@ -13,7 +13,7 @@ const parse: Readonly<Problem> = {
 test('notify: new errors show the first line', () => {
   expect(
     notification(
-      {fileName: 'linear.tabs', lastSyncAt: undefined, problems: [parse]},
+      {filename: 'linear.tabs', lastSyncAt: undefined, problems: [parse]},
       true
     )
   ).toStrictEqual({
@@ -25,14 +25,14 @@ test('notify: new errors show the first line', () => {
 
 test('notify: errors that clear clear the notification', () => {
   expect(
-    notification({fileName: 'linear.tabs', lastSyncAt: 1, problems: []}, true)
+    notification({filename: 'linear.tabs', lastSyncAt: 1, problems: []}, true)
   ).toStrictEqual({type: 'Clear'})
 })
 
 test('notify: an unchanged status leaves the notification alone', () => {
   expect(
     notification(
-      {fileName: 'linear.tabs', lastSyncAt: 1, problems: [parse]},
+      {filename: 'linear.tabs', lastSyncAt: 1, problems: [parse]},
       false
     )
   ).toStrictEqual({type: 'Keep'})

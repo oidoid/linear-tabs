@@ -17,7 +17,8 @@ export type Msg =
   | {type: 'Read'}
   | {type: 'Write'}
   /**
-   * the sync-by-hand setting unchecked: asks before sync runs on its own again.
+   * the Manual syncs only setting unchecked: asks before sync runs on its own
+   * again.
    */
   | {type: 'EndByHand'}
   | {

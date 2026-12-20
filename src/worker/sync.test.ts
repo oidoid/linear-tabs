@@ -312,7 +312,7 @@ test(
     await env.sync.readFromFile('Force')
     // the handle stays, so Open File… can ask to allow it again.
     expect(env.local.has('handle')).toBe(true)
-    expect(env.status()?.fileName).toBeUndefined()
+    expect(env.status()?.filename).toBeUndefined()
     expect(env.status()?.problems).toStrictEqual([])
     expect(env.urls()).toStrictEqual(['https://a/'])
     expect(env.file.text).toBe('https://b/ B\n')
@@ -320,7 +320,7 @@ test(
     env.file.access = true
     await env.sync.readFromFile('Force')
     expect(env.urls()).toStrictEqual(['https://b/'])
-    expect(env.status()?.fileName).toBe('linear.tabs')
+    expect(env.status()?.filename).toBe('linear.tabs')
   }
 )
 
@@ -642,8 +642,8 @@ for (const [label, before, after] of [
         Array.from({length: count}, (_, i) => `https://t${i}/ T\n`).join('')
       const asks = async (val: boolean | undefined): Promise<boolean> => {
         const env = newEnv(text(before), text(after), 'Confirm')
-        if (val === undefined) env.local.delete('dontAskBigDiffs')
-        else env.local.set('dontAskBigDiffs', val)
+        if (val === undefined) env.local.delete('dontAskBigApplies')
+        else env.local.set('dontAskBigApplies', val)
         await env.sync.readFromFile('Force')
         if (env.asked.length === 0) expect(env.urls().length).toBe(after)
         return env.asked.length > 0
@@ -753,7 +753,7 @@ test(
     await env.sync.switchFile()
     expect(
       env.asked.map(confirmation => ({
-        question: confirmation.firstApply?.fileName,
+        question: confirmation.firstApply?.filename,
         lines: listText(confirmation.lines),
         closing: confirmation.closing,
         moves: confirmation.firstApply?.moves
@@ -792,7 +792,7 @@ test(
     env.local.set('handle', 'picked')
     await env.sync.switchFile()
     expect(
-      env.asked.map(confirmation => confirmation.firstApply?.fileName)
+      env.asked.map(confirmation => confirmation.firstApply?.filename)
     ).toStrictEqual(['linear.tabs', 'linear.tabs'])
   }
 )
@@ -996,7 +996,7 @@ test(
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
     await env.sync.write()
     expect(env.asked.map(confirmation => confirmation.origin)).toStrictEqual([
-      {type: 'Write', fileName: 'linear.tabs', backsUp: true}
+      {type: 'Write', filename: 'linear.tabs', backsUp: true}
     ])
     expect(listText(env.asked[0]!.lines)).toBe(
       '  https://a/ A\n- https://b/ B\n+ https://c/'
@@ -1048,14 +1048,14 @@ test(
     'Read or Write',
   async () => {
     const env = newEnv('https://a/ A\n', 'https://b/ B\n')
-    env.local.set('syncByHand', true)
+    env.local.set('manualSyncOnly', true)
     await env.sync.switchFile()
     expect(env.asked).toStrictEqual([])
     expect(env.urls()).toStrictEqual(['https://a/'])
     expect(env.file.text).toBe('https://b/ B\n')
     expect(env.file.writes).toBe(0)
     expect(env.status()).toStrictEqual({
-      fileName: 'linear.tabs',
+      filename: 'linear.tabs',
       lastSyncAt: undefined,
       problems: []
     })
@@ -1067,7 +1067,7 @@ test(
     'away, without asking',
   async () => {
     const env = newEnv('https://a/ A\n\nhttps://b/ B\n', '')
-    env.local.set('syncByHand', true)
+    env.local.set('manualSyncOnly', true)
     await env.sync.switchFile()
     expect(env.asked).toStrictEqual([])
     expect(env.file.text).toBe('https://a/ A\n\nhttps://b/ B\n')
@@ -1091,11 +1091,11 @@ test(
       env.asked.map(confirmation => confirmation.origin.type)
     ).toStrictEqual(['EndByHand'])
     await env.sync.answerConfirm(env.asked[0]!.hash, false)
-    expect(env.local.get('syncByHand')).toBe(true)
+    expect(env.local.get('manualSyncOnly')).toBe(true)
     expect(env.urls()).toStrictEqual(['https://a/'])
     await env.sync.endByHand()
     await env.sync.answerConfirm(env.asked[1]!.hash, true)
-    expect(env.local.get('syncByHand')).toBe(false)
+    expect(env.local.get('manualSyncOnly')).toBe(false)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     // sync runs on its own again.
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
@@ -1111,12 +1111,12 @@ test(
   async () => {
     const env = await newByHandEnv('https://a/ A\n')
     await env.sync.endByHand()
-    expect(env.local.get('syncByHand')).toBe(false)
+    expect(env.local.get('manualSyncOnly')).toBe(false)
     const unlinked = newEnv('https://a/ A\n', 'https://b/ B\n')
-    unlinked.local.set('syncByHand', true)
+    unlinked.local.set('manualSyncOnly', true)
     unlinked.local.delete('handle')
     await unlinked.sync.endByHand()
-    expect(unlinked.local.get('syncByHand')).toBe(false)
+    expect(unlinked.local.get('manualSyncOnly')).toBe(false)
     expect([...env.asked, ...unlinked.asked]).toStrictEqual([])
   }
 )
@@ -1139,7 +1139,7 @@ async function newByHandEnv(
 ): Promise<Env> {
   const env = newEnv(browserText, fileText)
   await env.sync.readFromFile('Force')
-  env.local.set('syncByHand', true)
+  env.local.set('manualSyncOnly', true)
   return env
 }
 
@@ -1418,7 +1418,7 @@ async function expectUnlinked(
   expect(env.file.text).toBe(fileText)
   expect(env.urls().length).toBe(tabCount)
   expect(env.status()).toStrictEqual({
-    fileName: undefined,
+    filename: undefined,
     lastSyncAt: undefined,
     problems: []
   })
@@ -1451,7 +1451,7 @@ function newEnv(
   const local = new Map<string, unknown>([
     // stands in for the picked file's handle; Cancel deletes it.
     ['handle', 'picked'],
-    ['dontAskBigDiffs', confirm === 'NoConfirm']
+    ['dontAskBigApplies', confirm === 'NoConfirm']
   ])
   const session = new Map<string, unknown>()
   const backups: string[] = []
@@ -1485,7 +1485,7 @@ function newEnv(
       const text = backups[backupID]
       return text == null
         ? undefined
-        : {id: backupID, savedAt: 0, fileName: 'linear.tabs', text}
+        : {id: backupID, savedAt: 0, filename: 'linear.tabs', text}
     },
     // fakes an async API.
     // eslint-disable-next-line @typescript-eslint/require-await
@@ -1496,7 +1496,7 @@ function newEnv(
         : {
             id: backups.length - 1,
             savedAt: 0,
-            fileName: 'linear.tabs',
+            filename: 'linear.tabs',
             text
           }
     },
@@ -1507,7 +1507,7 @@ function newEnv(
         .map((text, id) => ({
           id,
           savedAt: 0,
-          fileName: 'linear.tabs',
+          filename: 'linear.tabs',
           text
         }))
         .reverse(),

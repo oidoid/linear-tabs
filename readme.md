@@ -40,9 +40,9 @@ Incognito windows, tabs, and tab groups are never synced.
 
 Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
-- Browser to file: a change to tabs, groups, or windows marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is read and applied instead of overwritten. Unchanged lines keep their exact text, comments, and spacing.
+- Browser to file: a change to tabs, groups, or windows marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is read and applied instead of overwritten. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: there's no file watcher; browsers don't offer one to extensions. Instead, Linear Tabs checks the file's modified time and size whenever a Chromium window gains focus, whether you return from another app, such as your editor, or move between Chromium windows, and at browser startup and extension reload. A check costs one file stat; the file is read and applied only when it changed. So an edit takes effect when you return to the browser, not when you save.
-- Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless you allowed it on every visit. Granting it again needs a click, so syncing waits for **Open File…**, which asks for the stored file with no picker.
+- Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it. Granting it again needs a click, so syncing waits for **Open File…**, which asks for the stored file with no picker.
 
 See [Which Side Wins](#which-side-wins) for what happens when both sides changed.
 
@@ -124,16 +124,6 @@ flowchart LR
 From the file to the browser, the [diff](src/core/diff.ts) turns the pairing into ops: create, pin, move, group, rename, and close. Matched tabs are moved rather than reopened, so their pages never reload. The [executor](src/core/execute.ts) runs the ops, placing each tab relative to its neighbors in the live browser, so no tab lands inside another group. A failed op is retried on the next pass, after rereading the browser, up to three passes, then reported. For a confirm, the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `Work\:` and `\pin`.
-
-## Storage
-
-Everything lives in IndexedDB, in three stores:
-
-- Local: the file handle (which extension storage can't hold), the settings, the last file stamp, the last status, whether a picked file's first change is still to ask, and the file version last approved in the prompt window.
-- Session: sync state, comments by tab ID, and window gaps, cleared at browser start, since tab IDs last only a session. After a restart, comments re-attach by URL.
-- Backups: the last 50 file versions.
-
-All listeners register at the top of the service worker, so Chromium can wake it for them; state that must survive the worker stopping is in the session store.
 
 ## Copyright and License
 
