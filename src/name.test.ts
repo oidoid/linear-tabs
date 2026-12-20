@@ -63,7 +63,7 @@ test(
 
 test(
   'name: the browser is Chromium in code, tests, and docs, except in the ' +
-    "store's own name",
+    "store's name and the Google product's",
   async () => {
     const rootDir = `${import.meta.dirname}/../`
     const found: string[] = []
@@ -77,7 +77,9 @@ test(
         const lines = (await Bun.file(rootDir + path).text()).split('\n')
         for (const [i, ln] of lines.entries())
           // by pieces, so this file doesn't trip itself.
-          if (new RegExp(`\\b${'Chr'}ome\\b(?! Web Store)`).test(ln))
+          if (
+            new RegExp(`(?<!Google )\\b${'Chr'}ome\\b(?! Web Store)`).test(ln)
+          )
             found.push(`${path}:${i + 1}`)
       }
     expect(found).toStrictEqual([])
