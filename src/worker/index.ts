@@ -162,13 +162,13 @@ async function openFile(): Promise<SyncFile | undefined> {
 const statusNotificationID: string = 'status'
 
 async function showStatus(
-  status: Readonly<Status>,
+  stat: Readonly<Status>,
   changed: boolean
 ): Promise<void> {
-  await browser.action.setBadgeText({text: badgeText(status)})
+  await browser.action.setBadgeText({text: badgeText(stat)})
   await browser.action.setBadgeBackgroundColor({color: '#c5221f'})
-  await sendMsg({type: 'Status', status})
-  const next = notification(status, changed)
+  await sendMsg({type: 'Status', status: stat})
+  const next = notification(stat, changed)
   if (next.type === 'Clear')
     await browser.notifications.clear(statusNotificationID)
   else if (next.type === 'Show')
@@ -184,8 +184,8 @@ async function showStatus(
  * has open options pages render again, eg when a confirmation opens or closes.
  */
 async function refreshPages(): Promise<void> {
-  const status = await store.getLocal('status')
-  if (status) await sendMsg({type: 'Status', status})
+  const stat = await store.getLocal('status')
+  if (stat) await sendMsg({type: 'Status', status: stat})
 }
 
 let openingPrompt: Promise<void> | undefined
