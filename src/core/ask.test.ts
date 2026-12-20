@@ -44,7 +44,7 @@ test(
       ClearBackups: 'ask ask ask | ask ask ask',
       Read: 'ask ask ask | ask ask ask',
       Write: 'ask ask ask | ask ask ask',
-      EndByHand: 'ask ask - | ask ask -'
+      EndManualSync: 'ask ask - | ask ask -'
     })
   }
 )

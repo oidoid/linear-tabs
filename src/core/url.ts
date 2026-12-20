@@ -25,10 +25,46 @@ export function isNewTab(url: string): boolean {
   return newTabURLs.has(url) || newTabURLs.has(`${url}/`)
 }
 
-/** whether text is a URL the format accepts: no whitespace, and parseable. */
+/**
+ * schemes a URL may use without a `//`. any other word and a colon, eg a
+ * hand-typed heading like `Work: Q3`, isn't a URL, though `URL` parses it.
+ */
+const opaqueSchemes: ReadonlySet<string> = new Set([
+  'about',
+  'blob',
+  'data',
+  'javascript',
+  'mailto',
+  'tel',
+  'view-source'
+])
+
+/**
+ * whether text is a URL the format accepts: no whitespace, parseable, and
+ * either a `//` after its scheme or an opaque scheme.
+ */
 export function isURL(text: string): boolean {
-  return !/\s/.test(text) && URL.canParse(text)
+  if (/\s/.test(text) || !URL.canParse(text)) return false
+  const scheme = /^([a-z][a-z\d+.-]*):(\/\/)?/i.exec(text)
+  return (
+    scheme != null &&
+    (scheme[2] != null || opaqueSchemes.has(scheme[1]!.toLowerCase()))
+  )
 }
+
+/**
+ * Chromium's own schemes, which it treats as standard, so it adds a slash
+ * after the host; `URL` treats them as opaque and doesn't.
+ */
+const chromiumSchemes: ReadonlySet<string> = new Set([
+  'brave:',
+  'chrome:',
+  'chrome-extension:',
+  'chrome-untrusted:',
+  'devtools:',
+  'edge:',
+  'isolated-app:'
+])
 
 /**
  * normalized form, with whitespace percent-encoded so the URL fits on a tab
@@ -40,7 +76,13 @@ export function parseURL(text: string): string | undefined {
     /\s/g,
     char => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
   )
-  return URL.canParse(encoded) ? new URL(encoded).href : undefined
+  if (!URL.canParse(encoded)) return
+  const url = new URL(encoded)
+  // so a typed chrome://settings matches the chrome://settings/ Chromium
+  // reports.
+  if (chromiumSchemes.has(url.protocol) && url.host && !url.pathname)
+    url.pathname = '/'
+  return url.href
 }
 
 /** host heuristic for E1 and E2: a first word with a dot between characters. */

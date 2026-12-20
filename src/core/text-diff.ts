@@ -95,37 +95,88 @@ function diffMiddle(
   olds: readonly string[],
   news: readonly string[]
 ): DiffLine[] {
-  const cols = news.length + 1
-  // common[i * cols + j]: the longest common run of olds[i..] and news[j..].
-  const common = new Uint32Array((olds.length + 1) * cols)
-  for (let i = olds.length - 1; i >= 0; i--)
-    for (let j = news.length - 1; j >= 0; j--)
-      common[i * cols + j] =
-        olds[i] === news[j]
-          ? common[(i + 1) * cols + j + 1]! + 1
-          : Math.max(common[(i + 1) * cols + j]!, common[i * cols + j + 1]!)
+  const matches: [number, number][] = []
+  matchLines(olds, news, 0, olds.length, 0, news.length, matches)
   const lines: DiffLine[] = []
-  const removed: DiffLine[] = []
-  const added: DiffLine[] = []
-  const flush = (): void => {
-    lines.push(...removed.splice(0), ...added.splice(0))
-  }
   let i = 0
   let j = 0
-  while (i < olds.length || j < news.length) {
-    if (i < olds.length && j < news.length && olds[i] === news[j]) {
-      flush()
+  for (const [oldAt, newAt] of [
+    ...matches,
+    [olds.length, news.length] as const
+  ]) {
+    // between matches, every removal comes before every addition.
+    while (i < oldAt) lines.push({mark: '-', kind: 'Line', text: olds[i++]!})
+    while (j < newAt) lines.push({mark: '+', kind: 'Line', text: news[j++]!})
+    if (i < olds.length && j < news.length) {
       lines.push({mark: ' ', kind: 'Line', text: olds[i]!})
       i++
       j++
-    } else if (
-      j === news.length ||
-      (i < olds.length &&
-        common[(i + 1) * cols + j]! >= common[i * cols + j + 1]!)
-    )
-      removed.push({mark: '-', kind: 'Line', text: olds[i++]!})
-    else added.push({mark: '+', kind: 'Line', text: news[j++]!})
+    }
   }
-  flush()
   return lines
+}
+
+/**
+ * a longest common subsequence of olds[oldLo, oldHi) and news[newLo, newHi),
+ * as index pairs in order, by Hirschberg's divide and conquer: memory grows
+ * with the line count, not its square, eg a reordered 10,000-line file.
+ */
+function matchLines(
+  olds: readonly string[],
+  news: readonly string[],
+  oldLo: number,
+  oldHi: number,
+  newLo: number,
+  newHi: number,
+  out: [number, number][]
+): void {
+  if (oldLo === oldHi || newLo === newHi) return
+  if (oldHi - oldLo === 1) {
+    for (let j = newLo; j < newHi; j++)
+      if (olds[oldLo] === news[j]) return void out.push([oldLo, j])
+    return
+  }
+  const mid = (oldLo + oldHi) >> 1
+  const fore = lcsLengths(olds, news, oldLo, mid, newLo, newHi, 1)
+  const back = lcsLengths(olds, news, mid, oldHi, newLo, newHi, -1)
+  // the split of news where the halves' common lengths sum highest.
+  let split = newLo
+  let best = -1
+  for (let k = 0; k <= newHi - newLo; k++) {
+    const sum = fore[k]! + back[newHi - newLo - k]!
+    if (sum > best) {
+      best = sum
+      split = newLo + k
+    }
+  }
+  matchLines(olds, news, oldLo, mid, newLo, split, out)
+  matchLines(olds, news, mid, oldHi, split, newHi, out)
+}
+
+/**
+ * lengths[k]: the longest common run of the olds range and the first k news,
+ * or with step -1, of both ranges read from their ends.
+ */
+function lcsLengths(
+  olds: readonly string[],
+  news: readonly string[],
+  oldLo: number,
+  oldHi: number,
+  newLo: number,
+  newHi: number,
+  step: 1 | -1
+): Uint32Array {
+  const width = newHi - newLo
+  let prev = new Uint32Array(width + 1)
+  let next = new Uint32Array(width + 1)
+  for (let n = 0; n < oldHi - oldLo; n++) {
+    const old = olds[step === 1 ? oldLo + n : oldHi - 1 - n]
+    for (let k = 1; k <= width; k++)
+      next[k] =
+        old === news[step === 1 ? newLo + k - 1 : newHi - k]
+          ? prev[k - 1]! + 1
+          : Math.max(prev[k]!, next[k - 1]!)
+    ;[prev, next] = [next, prev]
+  }
+  return prev
 }

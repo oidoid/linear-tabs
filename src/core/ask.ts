@@ -13,19 +13,19 @@ export type ChangeOrigin =
   /** Clear Backups…, a button: always asks, since it can't be undone. */
   | 'ClearBackups'
   /**
-   * Read File…, syncing by hand: always asks, even when nothing would change.
+   * Read File…, in manual sync: always asks, even when nothing would change.
    */
   | 'Read'
   /**
-   * Write File…, syncing by hand: always asks, showing the file's lines it adds
+   * Write File…, in manual sync: always asks, showing the file's lines it adds
    * and drops.
    */
   | 'Write'
   /**
-   * turning off syncing by hand: the file wins, so it asks when the browser
+   * turning off manual sync: the file wins, so it asks when the browser
    * would change.
    */
-  | 'EndByHand'
+  | 'EndManualSync'
 
 /** every origin, so a test can pin each one's policy. */
 export const changeOrigins: readonly ChangeOrigin[] = [
@@ -35,7 +35,7 @@ export const changeOrigins: readonly ChangeOrigin[] = [
   'ClearBackups',
   'Read',
   'Write',
-  'EndByHand'
+  'EndManualSync'
 ]
 
 /**
@@ -57,9 +57,9 @@ export type AskSettings = {dontAskBigApplies: boolean}
  * the one policy for asking first: the don't-ask setting covers only the
  * user's own file edits; a change a button started always asks, whatever its
  * size or the setting, since the user can't see it coming in their editor.
- * FirstApply and EndByHand ask only when there's something to do: a file
+ * FirstApply and EndManualSync ask only when there's something to do: a file
  * matching the browser just links. Restore, Read, and Write ask even then:
- * a rollback, or a sync by hand, is deliberate, and its answer is the sync.
+ * a rollback, or a manual sync, is deliberate, and its answer is the sync.
  */
 export function asksFirst(
   origin: ChangeOrigin,
@@ -73,7 +73,7 @@ export function asksFirst(
     case 'Write':
       return true
     case 'FirstApply':
-    case 'EndByHand':
+    case 'EndManualSync':
       return size.ops > 0
     case 'Edit':
       return (

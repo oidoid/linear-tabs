@@ -8,7 +8,9 @@ mailto:a@example.com mail
 view-source:https://a.example/ source
 tel:123 tel
 localhost:3000 not a host
+  https://l.example/ l
 Todo:later any word and a colon
+  https://t.example/ t
 example.com
   file:///tmp/a file
   chrome://settings chrome

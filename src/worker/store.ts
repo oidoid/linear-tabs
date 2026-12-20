@@ -56,16 +56,20 @@ export type LocalValues = {
   disableBackups: boolean
   /**
    * the options page's Manual syncs only: sync only by Read File… and Write
-   * File… (readme: Syncing by Hand); off unless true.
+   * File… (readme: Manual Sync); off unless true.
    */
   manualSyncOnly: boolean
   status: Status
-  /**
-   * the file version whose confirmation the user approved, kept across a
-   * reload.
-   */
-  approvedHash: string
+  /** an answered ask, kept across a reload, until it's applied. */
+  approval: Approval
 }
+
+/**
+ * the file version whose confirmation the user approved, and the browser tabs
+ * it listed closing: a tab opened since was never asked about, so it asks
+ * again.
+ */
+export type Approval = {hash: string; closingTabIDs: number[]}
 
 /** valid for one browser session, since tab IDs are; cleared at startup. */
 export type SessionValues = {
@@ -132,11 +136,11 @@ export type ConfirmOrigin =
   /** deletes every saved backup; the file and browser don't change. */
   | {type: 'ClearBackups'; count: number}
   /**
-   * syncing by hand: Read File… makes the browser match the file, and turning
+   * in manual sync: Read File… makes the browser match the file, and turning
    * the setting off does too before sync runs on its own again. Cancel changes
    * nothing and keeps the file linked.
    */
-  | {type: 'Read' | 'EndByHand'; filename: string}
+  | {type: 'Read' | 'EndManualSync'; filename: string}
   /**
    * Write File… writes the browser to the file; its lines are the file's text
    * diff. Cancel changes nothing.
@@ -163,6 +167,8 @@ export type Confirmation = {
   /** when the file was just loaded, which lists every change. */
   firstApply: FirstApply | undefined
   origin: ConfirmOrigin
+  /** the browser tabs listed as closing, which an approval may close. */
+  closingTabIDs: number[]
 }
 
 /** most backups kept; the oldest is dropped first. */

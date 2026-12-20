@@ -1,21 +1,16 @@
 import {expect, test} from 'bun:test'
 import {listText} from '../core/listing.ts'
-import type {TabStrip} from '../core/model.ts'
-import {FakeBrowser} from '../test/fake-browser.ts'
-import {FakeChrome} from '../test/fake-chrome.ts'
-import {ChromeStrip} from './browser-state.ts'
-import {hash} from './file.ts'
+import {
+  expectUnlinked,
+  newEditor,
+  newEnv,
+  newManualSyncEnv,
+  restoreApproved,
+  side,
+  sides
+} from '../test/sync-env.ts'
 import {badgeText, notification} from './notify.ts'
-import type {
-  Change,
-  Confirmation,
-  LocalValues,
-  SessionValues,
-  Stamp,
-  Status
-} from './store.ts'
-import type {ConfirmKind, SyncFile, SyncStore} from './sync.ts'
-import {noWinID, Sync} from './sync.ts'
+import {noWinID} from './sync.ts'
 
 test(
   'sync: reading the file opens ' + 'its tabs and writes back titles',
@@ -44,6 +39,113 @@ test(
     await env.sync.readFromFile('IfChanged')
     expect(env.problems()).toStrictEqual([])
     expect(env.urls()).toStrictEqual(['https://c/'])
+  }
+)
+
+test("sync: a newer browser change never overwrites a save that doesn't parse", async () => {
+  const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  // a heading saved before its tabs, not read yet, then a newer tab.
+  env.file.edit('https://a/ A\nwork\n', Date.now() - 10_000)
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://x/')
+  await env.sync.onBrowserEvent('Structure')
+  await env.sync.flush()
+  expect(env.file.text).toBe('https://a/ A\nwork\n')
+  expect(env.problems()).toStrictEqual(['Parse 2 E1 work'])
+})
+
+test(
+  "regrant: Open File…'s regained access writes browser changes since " +
+    'startup to an unchanged file, and asks before applying a changed one',
+  async () => {
+    const env = newEnv('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    // a restart without persistent access: browser changes write nothing.
+    env.file.access = false
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+    await env.sync.onBrowserEvent('Structure')
+    await env.sync.flush()
+    env.file.access = true
+    await env.sync.regranted()
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+    expect(env.asked).toStrictEqual([])
+
+    env.file.access = false
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+    await env.sync.onBrowserEvent('Structure')
+    env.file.edit('https://a/ A\n', Date.now() + 1_000)
+    env.file.access = true
+    await env.sync.regranted()
+    expect(env.asked.map(ask => ask.origin.type)).toStrictEqual(['FirstApply'])
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/', 'https://c/'])
+    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    expect(env.urls()).toStrictEqual(['https://a/'])
+  }
+)
+
+test(
+  'confirm: Apply never closes a tab opened while the prompt was open; it ' +
+    'asks again, listing it',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = newEnv(tabs, tabs, 'Confirm')
+    await env.sync.readFromFile('Force')
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    expect(env.asked.length).toBe(1)
+    // eg visiting a closing line's tab, then opening another.
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    expect(env.asked.length).toBe(2)
+    expect(env.urls()).toContain('https://new/')
+    expect(side(env.asked[1]!.closing)).toStrictEqual({tabs: 12, wins: 0})
+    await env.sync.answerConfirm(env.asked[1]!.hash, true)
+    expect(env.urls()).toStrictEqual(['https://t0/'])
+  }
+)
+
+test(
+  'confirm: an answer is used up once applied, so the same text later, eg ' +
+    'by undo, asks again',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = newEnv(tabs, tabs, 'Confirm')
+    await env.sync.readFromFile('Force')
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    expect(env.urls()).toStrictEqual(['https://t0/'])
+    env.file.edit(tabs, Date.now() + 2_000)
+    await env.sync.readFromFile('IfChanged')
+    await env.sync.answerConfirm(env.asked[1]!.hash, true)
+    expect(env.urls().length).toBe(12)
+    env.file.edit('https://t0/ T\n', Date.now() + 3_000)
+    await env.sync.readFromFile('IfChanged')
+    expect(env.asked.length).toBe(3)
+    expect(env.urls().length).toBe(12)
+  }
+)
+
+test(
+  'sync: a read caught mid-save, eg a truncated file, closes nothing; the ' +
+    'finished save is read instead',
+  async () => {
+    const env = newEnv('https://a/ A\nhttps://b/ B\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    const closed = env.browser.closed.length
+    // the editor truncates, then writes the save.
+    env.file.edit('', Date.now() + 2_000)
+    env.file.editAfterRead('https://a/ A\nhttps://b/ B\nhttps://c/\n')
+    await env.sync.readFromFile('IfChanged')
+    expect(env.browser.closed.length).toBe(closed)
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/', 'https://c/'])
   }
 )
 
@@ -329,17 +431,6 @@ test('sync: Clear Backups… with none saved asks nothing', async () => {
   await env.sync.clearBackups()
   expect(env.asked).toStrictEqual([])
 })
-
-/** a backup's Restore, approved on the prompt window it always opens. */
-async function restoreApproved(
-  env: Readonly<Env>,
-  backupID: number
-): Promise<void> {
-  await env.sync.restore(backupID)
-  const asked = env.asked.at(-1)
-  expect(asked?.origin).toMatchObject({type: 'Restore', backupID})
-  await env.sync.answerConfirm(asked!.hash, true)
-}
 
 test(
   'sync: a Restore always asks, even a small one with asking off, and ' +
@@ -907,10 +998,10 @@ test('sync: comments survive a browser write', async () => {
 })
 
 test(
-  'by hand: focus, browser changes, and the write timer neither read nor ' +
+  'manual sync: focus, browser changes, and the write timer neither read nor ' +
     'write',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n')
+    const env = await newManualSyncEnv('https://a/ A\n')
     const writes = env.file.writes
     env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
     await env.sync.onFocusChanged(noWinID)
@@ -927,10 +1018,10 @@ test(
 )
 
 test(
-  'by hand: a browser start, a reload, a regrant, and a restarted worker ' +
+  'manual sync: a browser start, a reload, a regrant, and a restarted worker ' +
     'sync nothing',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n')
+    const env = await newManualSyncEnv('https://a/ A\n')
     const writes = env.file.writes
     env.file.edit('https://b/ B\n', Date.now() + 1_000)
     await env.startBrowser()
@@ -946,10 +1037,10 @@ test(
 )
 
 test(
-  'by hand: Read always asks, even with no changes; Cancel changes ' +
+  'manual sync: Read always asks, even with no changes; Cancel changes ' +
     'nothing; Apply makes the browser match',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n')
+    const env = await newManualSyncEnv('https://a/ A\n')
     await env.sync.read()
     expect(
       env.asked.map(confirmation => confirmation.origin.type)
@@ -974,9 +1065,10 @@ test(
 )
 
 test(
-  'by hand: a Read answered after another ' + 'save asks again about the save',
+  'manual sync: a Read answered after another ' +
+    'save asks again about the save',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n')
+    const env = await newManualSyncEnv('https://a/ A\n')
     env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
     await env.sync.read()
     env.file.edit('https://a/ A\nhttps://c/ C\n', Date.now() + 2_000)
@@ -988,10 +1080,10 @@ test(
 )
 
 test(
-  'by hand: Write asks with the file lines it drops and adds, then backs ' +
+  'manual sync: Write asks with the file lines it drops and adds, then backs ' +
     'up the file and writes',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n')
+    const env = await newManualSyncEnv('https://a/ A\n')
     env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
     await env.sync.write()
@@ -1010,10 +1102,10 @@ test(
 )
 
 test(
-  'by hand: Write asks even with no changes, Cancel writes nothing, and an ' +
+  'manual sync: Write asks even with no changes, Cancel writes nothing, and an ' +
     'answer to an older browser asks again',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n')
+    const env = await newManualSyncEnv('https://a/ A\n')
     const writes = env.file.writes
     await env.sync.write()
     expect(env.asked[0]!.lines).toStrictEqual([])
@@ -1030,10 +1122,13 @@ test(
 )
 
 test(
-  'by hand: after a browser start, Write keeps the comment of a tab whose ' +
+  'manual sync: after a browser start, Write keeps the comment of a tab whose ' +
     'URL changed',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n', 'https://a/ A\n  note\n')
+    const env = await newManualSyncEnv(
+      'https://a/ A\n',
+      'https://a/ A\n  note\n'
+    )
     await env.startBrowser()
     const win = env.browser.wins[0]!
     win.tabs = win.tabs.map(tab => ({...tab, url: 'https://z/'}))
@@ -1044,7 +1139,7 @@ test(
 )
 
 test(
-  'by hand: Open File… only links a file with text; nothing syncs until ' +
+  'manual sync: Open File… only links a file with text; nothing syncs until ' +
     'Read or Write',
   async () => {
     const env = newEnv('https://a/ A\n', 'https://b/ B\n')
@@ -1063,7 +1158,7 @@ test(
 )
 
 test(
-  'by hand: Create File… fills the new, blank file with the browser right ' +
+  'manual sync: Create File… fills the new, blank file with the browser right ' +
     'away, without asking',
   async () => {
     const env = newEnv('https://a/ A\n\nhttps://b/ B\n', '')
@@ -1072,7 +1167,7 @@ test(
     expect(env.asked).toStrictEqual([])
     expect(env.file.text).toBe('https://a/ A\n\nhttps://b/ B\n')
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
-    // still by hand afterward: a browser change isn't written on its own.
+    // still in manual sync afterward: a browser change isn't written on its own.
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
     await env.sync.onBrowserEvent('Structure')
     await env.sync.flush()
@@ -1081,19 +1176,19 @@ test(
 )
 
 test(
-  'by hand: turning it off asks when the browser would change; Cancel ' +
-    'keeps syncing by hand, Apply turns it off',
+  'manual sync: turning it off asks when the browser would change; Cancel ' +
+    'keeps manual sync on, Apply turns it off',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n')
+    const env = await newManualSyncEnv('https://a/ A\n')
     env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
-    await env.sync.endByHand()
+    await env.sync.endManualSync()
     expect(
       env.asked.map(confirmation => confirmation.origin.type)
-    ).toStrictEqual(['EndByHand'])
+    ).toStrictEqual(['EndManualSync'])
     await env.sync.answerConfirm(env.asked[0]!.hash, false)
     expect(env.local.get('manualSyncOnly')).toBe(true)
     expect(env.urls()).toStrictEqual(['https://a/'])
-    await env.sync.endByHand()
+    await env.sync.endManualSync()
     await env.sync.answerConfirm(env.asked[1]!.hash, true)
     expect(env.local.get('manualSyncOnly')).toBe(false)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
@@ -1106,23 +1201,23 @@ test(
 )
 
 test(
-  'by hand: turning it off with nothing to change, or with no file, asks ' +
+  'manual sync: turning it off with nothing to change, or with no file, asks ' +
     'nothing',
   async () => {
-    const env = await newByHandEnv('https://a/ A\n')
-    await env.sync.endByHand()
+    const env = await newManualSyncEnv('https://a/ A\n')
+    await env.sync.endManualSync()
     expect(env.local.get('manualSyncOnly')).toBe(false)
     const unlinked = newEnv('https://a/ A\n', 'https://b/ B\n')
     unlinked.local.set('manualSyncOnly', true)
     unlinked.local.delete('handle')
-    await unlinked.sync.endByHand()
+    await unlinked.sync.endManualSync()
     expect(unlinked.local.get('manualSyncOnly')).toBe(false)
     expect([...env.asked, ...unlinked.asked]).toStrictEqual([])
   }
 )
 
 test(
-  'by hand: Read and Write do nothing ' + 'while sync runs on its own',
+  'manual sync: Read and Write do nothing ' + 'while sync runs on its own',
   async () => {
     const env = newEnv('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
@@ -1131,17 +1226,6 @@ test(
     expect(env.asked).toStrictEqual([])
   }
 )
-
-/** synced once on its own, then switched to syncing by hand. */
-async function newByHandEnv(
-  browserText: string,
-  fileText = browserText
-): Promise<Env> {
-  const env = newEnv(browserText, fileText)
-  await env.sync.readFromFile('Force')
-  env.local.set('manualSyncOnly', true)
-  return env
-}
 
 // the owner's repro (readme: File Access): add a group, add a tab to it, and
 
@@ -1235,361 +1319,6 @@ test(
     expect(env.urls().length).toBe(13)
   }
 )
-
-/**
- * the owner's editor: focusing it reports Chromium losing focus only when
- * the window manager does; returning reports Chromium's window.
- */
-function newEditor(
-  env: Readonly<Env>,
-  report: 'Reported' | 'NeverReported'
-): {
-  focus(): Promise<void>
-  save(text: string): void
-  returnToChromium(): Promise<void>
-} {
-  return {
-    async focus() {
-      if (report === 'Reported') await env.sync.onFocusChanged(-1)
-    },
-    save(text) {
-      // later than any write, as a hand edit is.
-      env.file.edit(text, Math.max(Date.now(), env.file.lastModified) + 1_000)
-    },
-    async returnToChromium() {
-      await env.sync.onFocusChanged(env.browser.wins[0]!.id)
-    }
-  }
-}
-
-type Env = {
-  sync: Sync
-  browser: FakeBrowser
-  file: FakeFile
-  asked: Confirmation[]
-  /**
-   * each ask's kind: Ask, Reask focusing the confirm, or Check leaving focus.
-   */
-  askKinds: ConfirmKind[]
-  backups: string[]
-  /** the local store, for settings. */
-  local: Map<string, unknown>
-  /** the session store, eg for a pending confirm. */
-  session: Map<string, unknown>
-  /** each `browser.*` call that reached a private window, tab, or group. */
-  touched: string[]
-  /** the private windows' URLs, in order. */
-  privateURLs(): string[]
-  /**
-   * the browser starting again with this profile; its session store is cleared.
-   */
-  startBrowser(): Promise<void>
-  /**
-   * a new worker over the same stores and browser, as after Chrome stops an
-   * idle one. its restore settle is instant unless given.
-   */
-  restartWorker(settleMillis?: number): Sync
-  /**
-   * closes the prompt window without its listener running yet, as a racing X
-   * does.
-   */
-  closePrompt(): void
-  /** reloads the extension, as Update in chrome://extensions does. */
-  reload(): Promise<void>
-  urls(): string[]
-  /** each tab as `[group] url`, or the URL alone outside a group. */
-  tabs(): string[]
-  /**
-   * every untitled tab finishes loading with the title, as onUpdated reports.
-   */
-  loadTitles(title: string): Promise<void>
-  problems(): string[]
-  status(): Status | undefined
-  /** every status reported, oldest first. */
-  reported: Status[]
-}
-
-class FakeFile implements SyncFile {
-  readonly name: string = 'linear.tabs'
-  text: string
-  /** false once Chromium drops the grant, eg on a browser restart. */
-  access: boolean = true
-  lastModified: number = 0
-  /** how many times Linear Tabs wrote the file. */
-  writes: number = 0
-  /** how many times Linear Tabs read the file's text, past the stat. */
-  reads: number = 0
-
-  constructor(text: string) {
-    this.text = text
-  }
-
-  /**
-   * texts the file becomes after each read, eg an editor's save in two writes.
-   */
-  readonly #afterReads: string[] = []
-
-  /** the next read sees the current text, and the file then becomes text. */
-  editAfterRead(text: string): void {
-    this.#afterReads.push(text)
-  }
-
-  edit(text: string, at = Date.now()): void {
-    this.text = text
-    this.lastModified = at
-  }
-
-  // fakes an async API.
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async hasAccess(): Promise<boolean> {
-    return this.access
-  }
-
-  // fakes an async API.
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async readChanged(stamp: Readonly<Stamp> | undefined): Promise<boolean> {
-    return (
-      stamp?.lastModified !== this.lastModified ||
-      stamp.size !== this.text.length
-    )
-  }
-
-  async readText(): Promise<{text: string; stamp: Stamp}> {
-    this.reads++
-    const read = {text: this.text, stamp: await this.#stamp()}
-    const next = this.#afterReads.shift()
-    if (next != null) this.edit(next, this.lastModified + 1)
-    return read
-  }
-
-  async writeText(text: string): Promise<Stamp> {
-    this.writes++
-    this.edit(text)
-    return await this.#stamp()
-  }
-
-  async #stamp(): Promise<Stamp> {
-    return {
-      lastModified: this.lastModified,
-      size: this.text.length,
-      hash: await hash(this.text)
-    }
-  }
-}
-
-/** each side's tab and window counts, or undefined when it doesn't ask. */
-function sides(confirmation: Readonly<Confirmation>): {
-  closing: [number, number] | undefined
-  opening: [number, number] | undefined
-} {
-  return {
-    closing: confirmation.closing && [
-      confirmation.closing.tabs,
-      confirmation.closing.wins
-    ],
-    opening: confirmation.opening && [
-      confirmation.opening.tabs,
-      confirmation.opening.wins
-    ]
-  }
-}
-
-/** a confirmation side's counts and its list as text. */
-function side(
-  change: Readonly<Change> | undefined
-): {tabs: number; wins: number} | undefined {
-  return change && {tabs: change.tabs, wins: change.wins}
-}
-
-/**
- * after a cancel: the file is forgotten, a later read does nothing, and the
- * browser and file stay as they were.
- */
-async function expectUnlinked(
-  env: Readonly<Env>,
-  fileText: string,
-  tabCount: number
-): Promise<void> {
-  await env.sync.readFromFile('Force')
-  await env.sync.onBrowserEvent('Structure')
-  await env.sync.flush()
-  expect(env.local.has('handle')).toBe(false)
-  expect(env.asked.length).toBe(1)
-  expect(env.file.text).toBe(fileText)
-  expect(env.urls().length).toBe(tabCount)
-  expect(env.status()).toStrictEqual({
-    filename: undefined,
-    lastSyncAt: undefined,
-    problems: []
-  })
-}
-
-function newEnv(
-  browserText: string,
-  fileText: string,
-  confirm: 'Confirm' | 'NoConfirm' = 'NoConfirm',
-  /**
-   * a private window's text: syncs then go through ChromeStrip and the
-   * `browser.*` calls Chrome sees.
-   */
-  incognitoText?: string
-): Env {
-  const browser = FakeBrowser.of(browserText)
-  let strip: TabStrip = browser
-  let touched: string[] = []
-  if (incognitoText != null) {
-    browser.add(incognitoText, true)
-    const chrome = new FakeChrome(browser)
-    ;(globalThis as {browser?: typeof globalThis.browser}).browser = chrome.api
-    touched = chrome.touched
-    strip = new ChromeStrip()
-  }
-  const file = new FakeFile(fileText)
-  // the prompt window, open once asked until closePrompt().
-  let promptOpen = true
-  const promptClosed = (): boolean => !promptOpen
-  const local = new Map<string, unknown>([
-    // stands in for the picked file's handle; Cancel deletes it.
-    ['handle', 'picked'],
-    ['dontAskBigApplies', confirm === 'NoConfirm']
-  ])
-  const session = new Map<string, unknown>()
-  const backups: string[] = []
-  const asked: Confirmation[] = []
-  const askKinds: ConfirmKind[] = []
-  let stat: Status | undefined
-  const reported: Status[] = []
-  const store: SyncStore = {
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    getLocal: async <K extends keyof LocalValues>(key: K) =>
-      local.get(key) as LocalValues[K] | undefined,
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    setLocal: async (key, val) =>
-      void (val === undefined ? local.delete(key) : local.set(key, val)),
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    getSession: async <K extends keyof SessionValues>(key: K) =>
-      session.get(key) as SessionValues[K] | undefined,
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    setSession: async (key, val) =>
-      void (val === undefined ? session.delete(key) : session.set(key, val)),
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    addBackup: async (_name, text) => void backups.push(text),
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    getBackup: async backupID => {
-      const text = backups[backupID]
-      return text == null
-        ? undefined
-        : {id: backupID, savedAt: 0, filename: 'linear.tabs', text}
-    },
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    newestBackup: async () => {
-      const text = backups.at(-1)
-      return text == null
-        ? undefined
-        : {
-            id: backups.length - 1,
-            savedAt: 0,
-            filename: 'linear.tabs',
-            text
-          }
-    },
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    queryBackups: async () =>
-      backups
-        .map((text, id) => ({
-          id,
-          savedAt: 0,
-          filename: 'linear.tabs',
-          text
-        }))
-        .reverse(),
-    // fakes an async API.
-    // eslint-disable-next-line @typescript-eslint/require-await
-    clearBackups: async () => void backups.splice(0)
-  }
-  const newSync = (settleMillis = 0): Sync =>
-    new Sync(
-      store,
-      strip,
-      {
-        // fakes an async API.
-        // eslint-disable-next-line @typescript-eslint/require-await
-        showStatus: async next => {
-          stat = next
-          reported.push(next)
-        },
-        askConfirm: async (confirmation, kind) => {
-          asked.push(confirmation)
-          askKinds.push(kind)
-          await Promise.resolve()
-          return kind !== 'Ask' && promptClosed() ? 'Closed' : 'Shown'
-        }
-      },
-      // fakes an async API.
-      // eslint-disable-next-line @typescript-eslint/require-await
-      async () => (local.has('handle') ? file : undefined),
-      0,
-      settleMillis
-    )
-  const sync = newSync()
-  return {
-    sync,
-    restartWorker: newSync,
-    browser,
-    file,
-    asked,
-    askKinds,
-    backups,
-    local,
-    session,
-    touched,
-    privateURLs: () =>
-      browser.wins.flatMap(win =>
-        win.incognito ? win.tabs.map(tab => tab.url) : []
-      ),
-    closePrompt: () => {
-      promptOpen = false
-    },
-    reload: async () => {
-      session.clear()
-      await sync.start('Reload', Promise.resolve())
-    },
-    startBrowser: async () => {
-      session.clear()
-      await newSync().start('Startup', Promise.resolve())
-    },
-    reported,
-    status: () => stat,
-    urls: () => browser.wins.flatMap(win => win.tabs.map(tab => tab.url)),
-    tabs: () =>
-      browser.wins.flatMap(win =>
-        win.tabs.map(tab => {
-          const group = browser.groups.get(tab.groupID)
-          return group ? `[${group.title}] ${tab.url}` : tab.url
-        })
-      ),
-    loadTitles: async title => {
-      for (const win of browser.wins)
-        for (const tab of win.tabs) if (!tab.title) tab.title = title
-      await sync.onBrowserEvent('Title')
-      await sync.flush()
-    },
-    problems: () =>
-      (stat?.problems ?? []).map(problem =>
-        problem.type === 'Parse'
-          ? `Parse ${problem.line} ${problem.code} ${problem.text}`
-          : `Failure ${problem.msg}`
-      )
-  }
-}
 
 // readme: Use. Chrome reports private windows to an extension allowed in
 // incognito; Linear Tabs leaves them out of everything.
@@ -1801,6 +1530,31 @@ test(
     expect(env.file.text).toBe(text)
     await started
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  }
+)
+
+test(
+  "startup: while the start's question waits, a browser change doesn't " +
+    'overwrite the unchanged file with the nearly empty browser',
+  async () => {
+    const text = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = newEnv(text, text, 'Confirm')
+    await env.sync.readFromFile('Force')
+    // Chrome's "Open the New Tab page" startup: only one tab comes back.
+    const [, ...rest] = env.browser.wins[0]!.tabs
+    await env.browser.closeTabs(rest.map(tab => tab.id))
+    env.session.clear()
+    const worker = env.restartWorker()
+    await worker.start('Startup', Promise.resolve())
+    expect(env.asked.length).toBe(1)
+    await worker.onBrowserEvent('Structure')
+    await worker.flush()
+    await worker.onFocusChanged(noWinID)
+    expect(env.file.text).toBe(text)
+    await worker.answerConfirm(env.asked[0]!.hash, true)
+    expect(env.urls().length).toBe(12)
   }
 )
 

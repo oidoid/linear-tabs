@@ -63,3 +63,21 @@ test(
     )
   }
 )
+
+test('text diff: a reordered 5,000-line file diffs in linear memory, and each side rebuilds', () => {
+  const olds = Array.from({length: 5_000}, (_, i) => `line ${i}`)
+  // every odd line moved to the end: the even ones stay, and the last line
+  // ends both.
+  const news = [
+    ...olds.filter((_, i) => i % 2 === 0),
+    ...olds.filter((_, i) => i % 2 === 1)
+  ]
+  const lines = diffLines(olds.join('\n'), news.join('\n'))
+  expect(lines.filter(ln => ln.mark === ' ').length).toBe(2_501)
+  expect(lines.filter(ln => ln.mark !== '+').map(ln => ln.text)).toStrictEqual(
+    olds
+  )
+  expect(lines.filter(ln => ln.mark !== '-').map(ln => ln.text)).toStrictEqual(
+    news
+  )
+})
