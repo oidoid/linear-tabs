@@ -59,13 +59,13 @@ test('version: a release must be newer than the last zip', () => {
       'release 0.1.1.'
   )
   expect(checkReleaseVersion('v1', zips)).toBe(
-    "v1 isn't a Chrome version: one to four dot-separated integers from " +
+    "v1 isn't a Chromium version: one to four dot-separated integers from " +
       '0 to 65535, eg 0.1.0.'
   )
 })
 
 test(
-  'version: package.json holds the one version, a Chrome one, and the ' +
+  'version: package.json holds the one version, a Chromium one, and the ' +
     'source manifest none',
   async () => {
     const {version} = (await Bun.file('package.json').json()) as {

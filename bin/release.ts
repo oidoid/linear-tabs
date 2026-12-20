@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 // everything before a Chrome Web Store upload: checks the version is newer
-// than every earlier release, runs every test, builds, and zips public/ and
-// the license into dist/linear-tabs-<version>.zip. `bun run release 0.2.0` sets
-// the version in package.json and commits it first. it uploads nothing (readme:
-// Publish).
+// than every earlier release, runs every test, builds, zips public/ and the
+// license into dist/linear-tabs-<version>.zip, then tags and pushes the version
+// commit and makes a draft GitHub release with the zip. `bun run release 0.2.0`
+// sets the version in package.json and commits it first. it uploads nothing to
+// the store (readme: Publish).
 import {mkdir, readdir} from 'node:fs/promises'
+import {releaseCmds, tagName} from './release-git.ts'
 import {checkReleaseVersion, parseVersion} from './release-version.ts'
 import {readReleaseFiles, zip} from './release-zip.ts'
 
@@ -37,11 +39,15 @@ await Bun.$`./bin/build.ts`
 
 const out: string = `dist/linear-tabs-${version}.zip`
 await Bun.write(out, zip(await readReleaseFiles()))
+for (const cmd of releaseCmds(version, out)) await Bun.$`${cmd}`
+
 console.info(`
 ${out}
 
+Tagged and pushed ${tagName(version)}, with a draft GitHub release.
+
 Left to do, by hand (readme: Publish):
-1. Tag the version commit: git tag v${version}.
-2. Upload ${out} in the Chrome Web Store developer dashboard, under Package.
-3. Update the listing and screenshots if anything changed.
-4. Submit for review.`)
+1. Upload ${out} in the Chrome Web Store developer dashboard, under Package.
+2. Update the listing and screenshots if anything changed.
+3. Submit for review.
+4. Publish the draft GitHub release once the store accepts it.`)

@@ -1,6 +1,6 @@
 # <img src="public/icon.svg" alt="" width="32" height="32"> Linear Tabs
 
-A Chrome extension to mirror every browser window, tab, and tab group to one plaintext `.tabs` file, both ways.
+A Chromium extension to mirror every browser window, tab, and tab group to one plaintext `.tabs` file, both ways.
 
 - Edit the file, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
 - Change tabs in the browser, and Linear Tabs rewrites the file.
@@ -59,7 +59,7 @@ Don't use it if you want to:
 
 ### Browser Support
 
-Linear Tabs needs Chromium 156 or later: Chrome, Chromium, Edge, Brave, Vivaldi, and other Chromium-based browsers should work, though only Chromium is tested. It doesn't work in Firefox or Safari, which don't implement the [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API) that lets an extension keep reading and writing a file you picked.
+Linear Tabs needs Chromium 156 or later: Google Chrome, Chromium, Edge, Brave, Vivaldi, and other Chromium-based browsers should work, though only Chromium is tested. It doesn't work in Firefox or Safari, which don't implement the [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API) that lets an extension keep reading and writing a file you picked.
 
 ## Install
 
@@ -88,11 +88,11 @@ Incognito windows, tabs, and tab groups are never synced.
 
 Linear Tabs requires two permissions, plus access to the one file you pick:
 
-| Permission                      | Why                                                                                                                                              | How it's granted                                                             |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `tabs`                          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. Chrome warns it can read your browsing history. | At install, from the manifest. Chromium shows the warning and you accept it. |
-| `tabGroups`                     | Reading, creating, renaming, and moving tab groups.                                                                                              | At install, from the manifest, with no warning.                              |
-| File access, granted on picking | Reading and writing the one file you pick. Linear Tabs asks for no other file or folder.                                                         | When you pick or create the file.                                            |
+| Permission                      | Why                                                                                                                                                | How it's granted                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `tabs`                          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. Chromium warns it can read your browsing history. | At install, from the manifest. Chromium shows the warning and you accept it. |
+| `tabGroups`                     | Reading, creating, renaming, and moving tab groups.                                                                                                | At install, from the manifest, with no warning.                              |
+| File access, granted on picking | Reading and writing the one file you pick. Linear Tabs asks for no other file or folder.                                                           | When you pick or create the file.                                            |
 
 ## File Access
 
@@ -134,7 +134,7 @@ The file is the truth, but no edit can lose tabs silently:
 
 ### Known Limits
 
-- **A group whose tabs all leave for other groups**, keeping none and closing none, can't be kept, since Chrome deletes a group once it's empty. The same goes for a window whose tabs all leave before any tab arrives.
+- **A group whose tabs all leave for other groups**, keeping none and closing none, can't be kept, since Chromium deletes a group once it's empty. The same goes for a window whose tabs all leave before any tab arrives.
 - **File access after a reload or restart** needs one **Open File…** click until you choose **Allow on every visit**, which Chromium offers only on that re-ask, not when you first pick the file, so expect one click after your first restart. From then on, access persists, even across uninstalling and reinstalling an unpacked copy: Chromium keeps the choice in its own site settings for the extension's ID, not in the extension's storage. A reinstall does forget the file itself, so choose it again. To revoke the choice, remove the extension's entry under File editing in Chromium's site settings.
 - **A group name typed by hand** that starts with a URL, eg `Work: Q3` or `https://a.example/ notes`, reads as a tab, and its tabs as comments, since any scheme is a URL. Escape it, eg `Work\: Q3`. The close confirmation and backups cover a missed one.
 - **`file://` URLs** open only with "Allow access to file URLs" on in the extension's settings; otherwise each is reported.
@@ -144,15 +144,15 @@ The file is the truth, but no edit can lose tabs silently:
 
 ## Develop
 
-| Command           | Does                                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bun run test`    | Checks formatting, lints, type-checks with `bun check`, runs the unit tests, and builds.                                                               |
-| `bun test`        | Runs the unit tests only, against the fake browser in [`src/test/fake-browser.ts`](src/test/fake-browser.ts).                                          |
-| `bun lint`        | Lints, with the Bun version [`.bun-version`](.bun-version) pins.                                                                                       |
-| `bun run build`   | Bundles [`src/`](src/) into `public/dist/`, and writes `public/manifest.json` with the version stamped.                                                |
-| `bun run release` | Checks the version, runs the tests, builds, and zips `public/` and the license, [`license.text`](license.text), into `dist/linear-tabs-<version>.zip`. |
-| `bun run start`   | Builds, then rebuilds on every change to `src/`.                                                                                                       |
-| `bun fmt`         | Formats everything.                                                                                                                                    |
+| Command           | Does                                                                                                                                                                                               |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run test`    | Checks formatting, lints, type-checks with `bun check`, runs the unit tests, and builds.                                                                                                           |
+| `bun test`        | Runs the unit tests only, against the fake browser in [`src/test/fake-browser.ts`](src/test/fake-browser.ts).                                                                                      |
+| `bun lint`        | Lints, with the Bun version [`.bun-version`](.bun-version) pins.                                                                                                                                   |
+| `bun run build`   | Bundles [`src/`](src/) into `public/dist/`, and writes `public/manifest.json` with the version stamped.                                                                                            |
+| `bun run release` | Checks the version, runs the tests, builds, zips `public/` and the license, [`license.text`](license.text), into `dist/linear-tabs-<version>.zip`, then tags, pushes, and drafts a GitHub release. |
+| `bun run start`   | Builds, then rebuilds on every change to `src/`.                                                                                                                                                   |
+| `bun fmt`         | Formats everything.                                                                                                                                                                                |
 
 The manifest's source is [`src/manifest.json`](src/manifest.json); the build copies it to `public/`, adding `version` from [`package.json`](package.json), the one place it's kept, and `version_name` as `v<version>+<commit time>.<commit>`, eg `v0.1.0+20261217T1453Z.1a2b3c4-dirty`, with the UTC time in ISO 8601 basic format, so `chrome://extensions` tells builds of one version apart; outside git, it leaves `version_name` out. [CI](.github/workflows/ci.yaml) runs `bun run test` on every push and pull request to `main`.
 
@@ -162,12 +162,12 @@ Not covered by automated tests, so check by hand: file access surviving a browse
 
 ### Publish
 
-Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads automatically.
+Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads to the store automatically.
 
-1. `bun run release <version>`, with a version newer than the last zip in `dist/`, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test`, writes the version to `package.json` and commits it only once the tests pass, then builds and zips `public/` and the license, and prints the zip's path and the steps left.
-2. Tag the version commit, eg `git tag v0.1.1`.
-3. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under **Package**, and update the listing and screenshots if they changed.
-4. Submit for review.
+1. `bun run release <version>`, with a version newer than the last zip in `dist/`, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test`, writes the version to `package.json` and commits it only once the tests pass, then builds and zips `public/` and the license. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
+2. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under **Package**, and update the listing and screenshots if they changed.
+3. Submit for review.
+4. Publish the draft GitHub release once the store accepts it.
 
 Keep the zips in `dist/`: the version check reads them to find the last release.
 
