@@ -58,7 +58,7 @@ test(
     env.file.edit('https://a/ A\nwork\n', Date.now() + 1_000)
     env.file.editAfterRead('https://a/ A\nwork\n  https://b/ B\n')
     await env.sync.readFromFile('Force')
-    expect(env.reported.flatMap(status => status.problems)).toStrictEqual([])
+    expect(env.reported.flatMap(stat => stat.problems)).toStrictEqual([])
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
   }
 )
@@ -1457,7 +1457,7 @@ function newEnv(
   const backups: string[] = []
   const asked: Confirmation[] = []
   const askKinds: ConfirmKind[] = []
-  let status: Status | undefined
+  let stat: Status | undefined
   const reported: Status[] = []
   const store: SyncStore = {
     // fakes an async API.
@@ -1523,7 +1523,7 @@ function newEnv(
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
         showStatus: async next => {
-          status = next
+          stat = next
           reported.push(next)
         },
         askConfirm: async (confirmation, kind) => {
@@ -1567,7 +1567,7 @@ function newEnv(
       await newSync().start('Startup', Promise.resolve())
     },
     reported,
-    status: () => status,
+    status: () => stat,
     urls: () => browser.wins.flatMap(win => win.tabs.map(tab => tab.url)),
     tabs: () =>
       browser.wins.flatMap(win =>
@@ -1583,7 +1583,7 @@ function newEnv(
       await sync.flush()
     },
     problems: () =>
-      (status?.problems ?? []).map(problem =>
+      (stat?.problems ?? []).map(problem =>
         problem.type === 'Parse'
           ? `Parse ${problem.line} ${problem.code} ${problem.text}`
           : `Failure ${problem.msg}`

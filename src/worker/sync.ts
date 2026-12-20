@@ -47,7 +47,7 @@ export type SyncStore = Pick<
 
 /** badge, notification, open pages, and the prompt window. */
 export type SyncUI = {
-  showStatus(status: Status, changed: boolean): Promise<void>
+  showStatus(stat: Status, changed: boolean): Promise<void>
   /**
    * shows the prompt window, or focuses it. a Reask is the same file version
    * read again while its question is pending, and a Check is one that leaves
@@ -628,13 +628,13 @@ export class Sync {
     // Chromium dropped the grant, eg on a restart: show no file, but keep the
     // handle, so Open File… can ask to allow it again in one click.
     const prev = await this.#store.getLocal('status')
-    const status: Status = {
+    const stat: Status = {
       filename: undefined,
       lastSyncAt: prev?.lastSyncAt,
       problems: []
     }
-    await this.#store.setLocal('status', status)
-    await this.#ui.showStatus(status, true)
+    await this.#store.setLocal('status', stat)
+    await this.#ui.showStatus(stat, true)
     return undefined
   }
 
@@ -904,13 +904,13 @@ export class Sync {
       'gapsByWinID'
     ] as const)
       await this.#store.setSession(key, undefined)
-    const status: Status = {
+    const stat: Status = {
       filename: undefined,
       lastSyncAt: undefined,
       problems: []
     }
-    await this.#store.setLocal('status', status)
-    await this.#ui.showStatus(status, true)
+    await this.#store.setLocal('status', stat)
+    await this.#ui.showStatus(stat, true)
   }
 
   /**
@@ -934,7 +934,7 @@ export class Sync {
   ): Promise<void> {
     const prev = await this.#store.getLocal('status')
     const file = await this.#openFile()
-    const status: Status = {
+    const stat: Status = {
       filename: file?.name,
       lastSyncAt:
         outcome === 'Synced'
@@ -944,9 +944,9 @@ export class Sync {
             : prev?.lastSyncAt,
       problems: [...problems]
     }
-    await this.#store.setLocal('status', status)
+    await this.#store.setLocal('status', stat)
     await this.#ui.showStatus(
-      status,
+      stat,
       JSON.stringify(prev?.problems ?? []) !== JSON.stringify(problems)
     )
   }
