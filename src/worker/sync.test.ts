@@ -1,4 +1,5 @@
 import {expect, test} from 'bun:test'
+import {readBackupChange} from '../core/backup-change.ts'
 import type {Closing} from '../core/diff.ts'
 import {listText} from '../core/listing.ts'
 import {parse} from '../core/parse.ts'
@@ -13,6 +14,7 @@ import {
   side,
   sides
 } from '../test/sync-env.ts'
+import {formatConfirm} from '../ui/format.ts'
 import {badgeText} from './notify.ts'
 import type {Confirmation} from './store.ts'
 import {
@@ -544,6 +546,40 @@ test('sync: Clear Backups… with none saved asks nothing', async () => {
 })
 
 test(
+  'sync: a window opened then closed reads as a window change in each ' +
+    "backup's Diff",
+  async () => {
+    const env = new Env(
+      'https://a/ A\nhttps://b/ B\n\nhttps://c/ C\n',
+      'https://a/ A\nhttps://b/ B\n\nhttps://c/ C\n'
+    )
+    await env.sync.readFromFile('Force')
+    // a new window, as Ctrl+N opens it: one new tab.
+    const {winID} = await env.browser.createWin({url: undefined})
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    await env.browser.closeTabs(
+      env.browser.wins.find(win => win.id === winID)!.tabs.map(tab => tab.id)
+    )
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    // the file before each write, then the file now.
+    const texts = [...env.backups, env.file.text]
+    expect(texts).toHaveLength(3)
+    expect(readBackupChange(texts[0], texts[1]!)).toStrictEqual({
+      type: 'Counts',
+      opened: {wins: 1, tabs: 1},
+      closed: {wins: 0, tabs: 0}
+    })
+    expect(readBackupChange(texts[1], texts[2]!)).toStrictEqual({
+      type: 'Counts',
+      opened: {wins: 0, tabs: 0},
+      closed: {wins: 1, tabs: 1}
+    })
+  }
+)
+
+test(
   'sync: a Restore always asks, even a small one with asking off, and ' +
     'writes nothing until approved',
   async () => {
@@ -783,7 +819,9 @@ test(
     )
     await env.sync.readFromFile('Force')
     const asked = env.asked[0]!
-    expect(asked.closing).toStrictEqual({tabs: 12, wins: 1})
+    expect(formatConfirm(asked).question).toStrictEqual([
+      'Close 1 window and 12 tabs?'
+    ])
     expect(listText(asked.lines)).toInclude('- Window - New Tab')
   }
 )

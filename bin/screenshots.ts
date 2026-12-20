@@ -51,16 +51,16 @@ await using chromium = await Chromium.launch()
 chromium.filename = 'weekend.tabs'
 await chromium.servePages(url => pageTitles[url])
 
-await shoot(chromium.page, 'opts-no-file', pageWidth)
-
 // a picked file asks before its first change to the browser.
 await chromium.pick(`${tabs.join('\n')}\n`)
 let confirm: string = await attachPrompt()
 await shoot(confirm, 'prompt-first-apply', promptWidth, false)
+await chromium.colorScheme(confirm, 'dark')
+await shoot(confirm, 'prompt-first-apply-dark', promptWidth, false)
+await chromium.colorScheme(confirm, 'light')
 await storeShot(confirm, 1, 'prompt-first-apply')
 await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
 await waitForSync()
-await shoot(chromium.page, 'opts-syncing', pageWidth)
 
 // a hand edit with errors: an uneven indent and a group with no tab.
 await chromium.writeFile(`${tabs.slice(0, 5).join('\n')}\n   ${shop}\nlater\n`)
@@ -69,7 +69,6 @@ await waitFor(
   async () => (await chromium.status())?.problems.length || undefined,
   'the parse errors'
 )
-await shoot(chromium.page, 'opts-parse-error', pageWidth)
 await storeShot(chromium.page, 4, 'opts-parse-error')
 
 // fixed, as it was.
@@ -125,23 +124,7 @@ await settle()
 await chromium.writeFile(`${tabs.slice(0, 6).join('\n')}\n`)
 await chromium.resume()
 confirm = await attachPrompt()
-await shoot(confirm, 'prompt-big-close', promptWidth, false)
 await storeShot(confirm, 2, 'prompt-big-close')
-await chromium.evalIn(confirm, `document.getElementById('cancel').click()`)
-await waitFor(
-  async () => !(await chromium.hasPage('prompt.html')) || undefined,
-  'the prompt window to close'
-)
-
-// Cancel unsynced the file, so it's picked again as it was.
-await chromium.pick(`${tabs.join('\n')}\n${maps}\n`)
-await approveIfAsked()
-
-// an edit adding a window of saved posts asks too.
-await chromium.writeFile(`${tabs.join('\n')}\n${maps}\n\n${posts.join('\n')}\n`)
-await chromium.resume()
-confirm = await attachPrompt()
-await shoot(confirm, 'prompt-big-open', promptWidth, false)
 
 /** the prompt window, once it lists the changes and its buttons work. */
 async function attachPrompt(): Promise<string> {
@@ -247,28 +230,6 @@ async function storeShot(
 }
 
 /**
- * after a pick: approves the first-apply question, if the file differs enough
- * to ask.
- */
-async function approveIfAsked(): Promise<void> {
-  const outcome = await waitFor(
-    async () =>
-      (await chromium.hasPage('prompt.html'))
-        ? 'Asked'
-        : (await chromium.status())?.lastSyncAt
-          ? 'Synced'
-          : undefined,
-    'the pick to sync or ask'
-  )
-  if (outcome === 'Asked') {
-    const session = await attachPrompt()
-    await chromium.evalIn(session, `document.getElementById('yes').click()`)
-  }
-  await waitForSync()
-}
-
-/** waits out the browser's last changes and their write. */
-/**
  * runs a change in the worker, with open(url) and close(url) acting on the
  * last window, and waits for its write.
  */
@@ -289,6 +250,7 @@ async function browserChange(
   )
 }
 
+/** waits out the browser's last changes and their write. */
 async function settle(): Promise<void> {
   await Bun.sleep(1500)
   await waitFor(

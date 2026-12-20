@@ -2,6 +2,8 @@
 // loaded from public/, a throwaway profile, and an origin-private (OPFS) file
 // in place of a picked one, since a test can't click a file picker.
 import {mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 
 type CDPResponse = {
   id?: number
@@ -28,7 +30,6 @@ type TargetInfo = {
 }
 
 /** where throwaway profiles go; never the owner's profile. */
-const profileRoot: string = '/tmp/claude-1000/'
 const extensionDir: string = new URL('../../../public/', import.meta.url)
   .pathname
 const pollMillis: number = 100
@@ -41,8 +42,7 @@ export class Chromium {
    * messages from.
    */
   static async launch(): Promise<Chromium> {
-    await Bun.$`mkdir --parents ${profileRoot}`
-    const profile = await mkdtemp(`${profileRoot}linear-tabs-e2e-`)
+    const profile = await mkdtemp(join(tmpdir(), 'linear-tabs-e2e-'))
     const proc = Bun.spawn(
       [
         'chromium',

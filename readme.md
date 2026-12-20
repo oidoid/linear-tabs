@@ -29,13 +29,15 @@ If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 
 ## Screenshots
 
-The options page, in light and dark, and the prompt window asking before a newly opened file changes the browser.
+The options page and the prompt window asking before a newly opened file changes the browser, each in light and dark.
 
 <img src="docs/opts-backups.webp" width="760" alt="The options page syncing weekend.tabs: the file buttons, each with a short tip; the settings checkboxes; no errors; and three backups, the newest with its Diff open, Shop marked - and Maps marked +.">
 
 <img src="docs/opts-backups-dark.webp" width="760" alt="The same options page in dark mode.">
 
 <img src="docs/prompt-first-apply.webp" width="520" alt="The prompt window asking to apply weekend.tabs to the browser: a diff that closes the blank tab, marked -, and opens a window of pinned, grouped, and loose tabs, marked +, then Cancel and Apply buttons.">
+
+<img src="docs/prompt-first-apply-dark.webp" width="520" alt="The same prompt window in dark mode.">
 
 ## Terminology
 
@@ -133,10 +135,6 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 | `bun run release`     | Release a new version, as in [Publish](#publish). |
 | `bun run start`       | Rebuild on every change.                          |
 | `bun fmt`             | Format everything.                                |
-
-The [end-to-end tests](src/test/e2e/) drive Chromium over the DevTools protocol, with an origin-private file standing in for a picked one, since a test can't click a file picker. They check both sync directions, picking up edits on focus whether or not losing focus is reported, the parse-error pause, the first-apply, close, and open confirmations, clicking a listed tab to show it, Cancel and the X unsyncing the file, **View File**, the backups' **View**, **Diff**, and **Restore…**, **Disable backups.** and **Clear Backups…**, a tab opened just before a reload, the write lag, new tabs, long URLs, and how Chromium treats moves at group edges, pins, and group moves, each against the fake browser too. They're kept out of `bun run test` because they need Chromium and take longer.
-
-The screenshots in this readme are real captures from [`bin/screenshots.ts`](bin/screenshots.ts), which drives the same harness through each screen with example.com URLs. The toolbar badge is browser UI, outside any page, so it isn't captured.
 
 ### Publish
 

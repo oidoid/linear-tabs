@@ -1,7 +1,8 @@
 import {expect, test} from 'bun:test'
 
 // bin/build.ts's entry points. bundling them checks every file they import,
-// dependencies included, so new code can't add a network call unnoticed.
+// dependencies included, so new code can't add a network call unnoticed; the
+// readme's Permissions and Privacy section promises there are none.
 const entrypoints: readonly string[] = [
   'src/worker/index.ts',
   'src/ui/opts/opts.ts',
