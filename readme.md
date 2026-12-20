@@ -29,13 +29,15 @@ If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 
 ## Screenshots
 
-The options page, in light and dark, and the prompt window asking before a newly opened file changes the browser.
+The options page and the prompt window asking before a newly opened file changes the browser, each in light and dark.
 
 <img src="docs/opts-backups.webp" width="760" alt="The options page syncing weekend.tabs: the file buttons, each with a short tip; the settings checkboxes; no errors; and three backups, the newest with its Diff open, Shop marked - and Maps marked +.">
 
 <img src="docs/opts-backups-dark.webp" width="760" alt="The same options page in dark mode.">
 
 <img src="docs/prompt-first-apply.webp" width="520" alt="The prompt window asking to apply weekend.tabs to the browser: a diff that closes the blank tab, marked -, and opens a window of pinned, grouped, and loose tabs, marked +, then Cancel and Apply buttons.">
+
+<img src="docs/prompt-first-apply-dark.webp" width="520" alt="The same prompt window in dark mode.">
 
 ## Terminology
 
