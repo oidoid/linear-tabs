@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import type {WinInfo} from './windows.ts'
-import {hasPage, WinWatch} from './windows.ts'
+import {hasPage, winTypes, WinWatch} from './windows.ts'
 
 /**
  * a worker's window listeners over a recorded browser: open windows, a prompt
@@ -123,5 +123,22 @@ test(
     expect(
       hasPage([{url: 'https://a/'}, {pendingUrl: 'https://b/'}], url)
     ).toBe(false)
+  }
+)
+
+test(
+  'windows: app and devtools windows are asked for, so their tab changes ' +
+    'are ignored, not counted',
+  async () => {
+    expect(winTypes).toContain('app')
+    expect(winTypes).toContain('devtools')
+    const app = {id: 4, type: 'app', incognito: false} satisfies WinInfo
+    const {watch, calls} = newWatch({
+      open: [normal, app],
+      promptPage: false,
+      pending: false
+    })
+    await watch.onWinEvent(app.id, 'Structure')
+    expect(calls).toStrictEqual([])
   }
 )

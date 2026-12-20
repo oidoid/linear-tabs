@@ -2,10 +2,25 @@
  * what the worker reads of a window, as windows.getAll() and onCreated give it.
  */
 export type WinInfo = {
+  /** Chrome's own optional, though a live window always has one. */
   id?: number | undefined
+  /** `normal`, `popup`, `app`, `devtools`, or `panel`; only normal syncs. */
   type?: string | undefined
   incognito: boolean
 }
+
+/**
+ * every window type, for windows.getAll() and its events, which otherwise
+ * report only normal and popup windows: an app or devtools window never
+ * reported is never ignored, so its tab changes would count.
+ */
+export const winTypes: `${chrome.windows.WindowType}`[] = [
+  'normal',
+  'popup',
+  'panel',
+  'app',
+  'devtools'
+]
 
 export type WinWatchDeps = {
   getAll(): Promise<WinInfo[]>

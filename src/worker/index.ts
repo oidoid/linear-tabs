@@ -15,7 +15,7 @@ import {Store} from './store.ts'
 import type {Status} from './store.ts'
 import type {SyncFile} from './sync.ts'
 import {Sync} from './sync.ts'
-import {hasPage, WinWatch} from './windows.ts'
+import {hasPage, winTypes, WinWatch} from './windows.ts'
 
 /**
  * a worker woken for anything but browser start finishes earlier work after
@@ -88,7 +88,7 @@ browser.runtime.onMessage.addListener(async (msg: unknown) => {
 })
 
 const winWatch: WinWatch = new WinWatch({
-  getAll: async () => await browser.windows.getAll(),
+  getAll: async () => await browser.windows.getAll({windowTypes: winTypes}),
   promptPageOpen,
   confirmPending: async () =>
     (await store.getSession('pendingConfirm')) != null,
@@ -97,10 +97,12 @@ const winWatch: WinWatch = new WinWatch({
 })
 
 browser.windows.onCreated.addListener(
-  fire(async (win: browser.windows.Window) => await winWatch.onCreated(win))
+  fire(async (win: browser.windows.Window) => await winWatch.onCreated(win)),
+  {windowTypes: winTypes}
 )
 browser.windows.onRemoved.addListener(
-  fire(async (winID: number) => await winWatch.onRemoved(winID))
+  fire(async (winID: number) => await winWatch.onRemoved(winID)),
+  {windowTypes: winTypes}
 )
 browser.tabs.onCreated.addListener(tab =>
   fire(async () => {
