@@ -573,8 +573,18 @@ export class Sync {
    * finishes work a stopped worker left: a sync or a write. in manual sync, an
    * interrupted Read File… or Write File… is left for the user to press again.
    */
-  async resume(): Promise<void> {
+  async resume(
+    /**
+     * clears a session store left from an earlier browser session, given when
+     * the worker wakes with no start event in a new one, as after the
+     * extension is enabled again: tab IDs restart each session, so its
+     * comments would attach to whatever tabs now have those IDs.
+     */
+    clearStaleSession: (() => Promise<void>) | undefined
+  ): Promise<void> {
     if (this.#started) return
+    if (clearStaleSession)
+      return await this.start('Reload', clearStaleSession())
     if (await this.#manualSync()) {
       await this.#store.setSession('applying', false)
       return
