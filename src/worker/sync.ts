@@ -5,13 +5,14 @@ import {diff, readClosing, readOpening, readOtherChanges} from '../core/diff.ts'
 import type {OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
-import {merge, readSession} from '../core/merge.ts'
+import {forgetStaleTabs, merge, readSession} from '../core/merge.ts'
 import type {Doc, ParseResult, Snap, TabStrip} from '../core/model.ts'
 import {parse} from '../core/parse.ts'
 import type {Focus} from '../core/schedule.ts'
 import {nextFlushAt} from '../core/schedule.ts'
 import {serialize} from '../core/serialize.ts'
 import {mergeThreeWay} from '../core/three-way.ts'
+import {parseURL} from '../core/url.ts'
 import type {FileText} from './file.ts'
 import {hash as hashText} from './file.ts'
 import type {
@@ -237,6 +238,7 @@ export class Sync {
       for (const key of [
         'commentsByTabID',
         'gapsByWinID',
+        'urlsByTabID',
         'paused',
         'pendingConfirm'
       ] as const)
@@ -469,6 +471,23 @@ export class Sync {
     await this.#schedule('Kept')
   }
 
+  /**
+   * a tab's new URL, saved at once, since a worker stopped before writing it
+   * would otherwise see the tab as another at resume().
+   */
+  async onTabURL(tabID: number, url: string): Promise<void> {
+    const parsed = parseURL(url)
+    if (parsed == null) return
+    await this.#lock.run(async () => {
+      const urls = await this.#store.getSession('urlsByTabID')
+      if (urls)
+        await this.#store.setSession(
+          'urlsByTabID',
+          new Map(urls).set(tabID, parsed)
+        )
+    })
+  }
+
   onTabCreated(): void {
     this.#lastCreatedAt = Date.now()
   }
@@ -556,6 +575,21 @@ export class Sync {
    */
   async resume(): Promise<void> {
     if (this.#started) return
+    // no start event clears the session when the extension is re-enabled,
+    // even past a browser restart, so tab IDs may now be other tabs'.
+    await this.#lock.run(async () => {
+      const kept = forgetStaleTabs(
+        {
+          commentsByTabID:
+            (await this.#store.getSession('commentsByTabID')) ?? new Map(),
+          urlsByTabID:
+            (await this.#store.getSession('urlsByTabID')) ?? new Map()
+        },
+        await this.#strip.querySnap()
+      )
+      await this.#store.setSession('commentsByTabID', kept.commentsByTabID)
+      await this.#store.setSession('urlsByTabID', kept.urlsByTabID)
+    })
     if (await this.#manualSync()) {
       await this.#store.setSession('applying', false)
       return
@@ -699,6 +733,7 @@ export class Sync {
     const session = readSession(parsed, await this.#strip.querySnap())
     await this.#store.setSession('commentsByTabID', session.commentsByTabID)
     await this.#store.setSession('gapsByWinID', session.gapsByWinID)
+    await this.#store.setSession('urlsByTabID', session.urlsByTabID)
   }
 
   /**
@@ -947,6 +982,7 @@ export class Sync {
     const session = readSession(doc, snap)
     await this.#store.setSession('commentsByTabID', session.commentsByTabID)
     await this.#store.setSession('gapsByWinID', session.gapsByWinID)
+    await this.#store.setSession('urlsByTabID', session.urlsByTabID)
     await this.#store.setSession('dirty', false)
     await this.#store.setSession('lastEventAt', undefined)
   }
@@ -1213,7 +1249,8 @@ const sessionKeys = [
   'paused',
   'pendingConfirm',
   'commentsByTabID',
-  'gapsByWinID'
+  'gapsByWinID',
+  'urlsByTabID'
 ] as const satisfies readonly (keyof SessionValues)[]
 exhaustive<keyof SessionValues, (typeof sessionKeys)[number]>()
 

@@ -2,7 +2,7 @@ import {expect, test} from 'bun:test'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {diff} from './diff.ts'
 import type {Session} from './merge.ts'
-import {merge, readSession} from './merge.ts'
+import {forgetStaleTabs, merge, readSession} from './merge.ts'
 import type {Doc, Snap} from './model.ts'
 import {parse} from './parse.ts'
 import {serialize} from './serialize.ts'
@@ -370,6 +370,48 @@ test(
       'pin\n  https://c/ C\n    on c\n\n  https://b/ B\n    on b\n' +
         'https://a2/ A\n  on a\n'
     )
+  }
+)
+
+test('comments: remember the URL of each tab matched to the file', async () => {
+  const browser = FakeBrowser.of('https://a/ A\nhttps://b/ B\n')
+  const doc = read('https://a/ A\n  on a\n')
+  const session = readSession(doc, await browser.querySnap())
+  const a = browser.wins[0]!.tabs[0]!.id
+  expect(session.urlsByTabID).toStrictEqual(new Map([[a, 'https://a/']]))
+})
+
+test(
+  'comments: forget a saved tab ID now showing another URL, or gone, but ' +
+    'not one moved between new-tab URLs',
+  () => {
+    // tab IDs 100 to 102.
+    const snap = snapOf(
+      [
+        [
+          {url: 'https://a/', title: 'A'},
+          {url: 'https://other/', title: 'Other'},
+          {url: 'chrome://new-tab-page/', title: 'New Tab'}
+        ]
+      ],
+      []
+    )
+    const urlsByTabID = new Map([
+      [100, 'https://a/'],
+      [101, 'https://b/'],
+      [102, 'chrome://newtab/'],
+      [103, 'https://c/']
+    ])
+    const note = [{line: {indent: '  ', text: 'note'}, text: 'note'}]
+    const kept = forgetStaleTabs(
+      {
+        commentsByTabID: new Map([...urlsByTabID.keys()].map(id => [id, note])),
+        urlsByTabID
+      },
+      snap
+    )
+    expect([...kept.commentsByTabID.keys()]).toStrictEqual([100, 102])
+    expect([...kept.urlsByTabID.keys()]).toStrictEqual([100, 102])
   }
 )
 

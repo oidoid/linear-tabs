@@ -1713,6 +1713,41 @@ test(
 )
 
 test(
+  'resume: a comment stays with its tab when the tab navigated while no ' +
+    'worker ran',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n  note\n')
+    await env.sync.readFromFile('Force')
+    const tab = env.browser.wins[0]!.tabs[0]!
+    tab.url = 'https://a2/'
+    // the navigation's event wakes a new worker.
+    const worker = env.restartWorker()
+    // normalized, as the snapshot's URLs are.
+    await worker.onTabURL(tab.id, 'https://a2')
+    await worker.resume()
+    await worker.onBrowserEvent()
+    await worker.flush()
+    expect(env.file.text).toBe('https://a2/ A\n  note\n')
+  }
+)
+
+test(
+  'resume: a tab ID now on another URL with no event for it, as after ' +
+    're-enabling the extension past a browser restart, loses its comment',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n  note\n')
+    await env.sync.readFromFile('Force')
+    // the restarted browser gave the old tab's ID to an unrelated tab.
+    env.browser.wins[0]!.tabs[0]!.url = 'https://z/'
+    const worker = env.restartWorker()
+    await worker.resume()
+    await worker.onBrowserEvent()
+    await worker.flush()
+    expect(env.file.text).toBe('https://z/ A\n')
+  }
+)
+
+test(
   'storage: cleared extension data never writes the browser over the file, ' +
     'and picking the file again reads it as a first apply',
   async () => {
