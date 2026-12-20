@@ -3,7 +3,7 @@ import type {Doc, Group, Snap, Tab, TabSnap, Win} from './model.ts'
 import {noGroupID} from './model.ts'
 import {isNewTab} from './url.ts'
 
-/** a window, tab, or group that an earlier op creates. */
+/** a window, tab, or tab group that an earlier op creates. */
 export type NewRef = `new-${number}`
 export type TabRef = number | NewRef
 export type WinRef = number | NewRef

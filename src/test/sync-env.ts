@@ -206,7 +206,7 @@ export class Env {
   readonly local: Map<string, unknown>
   /** the session store, eg for a pending confirm. */
   readonly session: Map<string, unknown>
-  /** each `browser.*` call that reached a private window, tab, or group. */
+  /** each `browser.*` call that reached a private window, tab, or tab group. */
   readonly touched: string[] = []
   /** every status reported, oldest first. */
   readonly reported: Status[] = []

@@ -97,7 +97,7 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 
 | When                                                | Linear Tabs                                                                                |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| A tab, group, or window changes                     | Writes the file 500 ms after the last change, at most once a second.                       |
+| A window, tab, or tab group changes                 | Writes the file 500 ms after the last change, at most once a second.                       |
 | Chromium reports losing focus                       | Writes a pending change right away.                                                        |
 | Any Chromium window gains focus                     | Checks the file's modified time and size, and reads and applies it only if either changed. |
 | Browser startup, extension reload, or a file picked | Reads the file.                                                                            |
@@ -176,7 +176,7 @@ flowchart LR
 
 ### .tabs ↔ Browser Sync
 
-Sync starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
+Sync starts by snapshotting browser state and matching the parsed file against it. Each window, tab, and tab group in the file is paired with one in the browser where it can be:
 
 - Tabs pair by URL, never by title: copies of a URL pair in order within a window, then leftovers pair across windows. All new tab pages count as one URL.
 - Groups pair by the tabs they share, then by name, then by position in the window.

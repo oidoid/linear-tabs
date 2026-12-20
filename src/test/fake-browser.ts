@@ -30,7 +30,7 @@ export type FakeWin = {
  */
 export class FakeBrowser implements TabStrip {
   /**
-   * a browser holding the windows, tabs, and groups a `.tabs` file reads as.
+   * a browser holding the windows, tabs, and tab groups a `.tabs` file reads as.
    */
   static of(text: string): FakeBrowser {
     const browser = new FakeBrowser()

@@ -11,7 +11,7 @@ import type {
 import {noGroupID} from './model.ts'
 import {isNewTab, newTabURL} from './url.ts'
 
-/** how the file's windows, tabs, and groups correlate with the browser's. */
+/** how the file's windows, tabs, and tab groups correlate with the browser's. */
 export type Matching = {
   wins: ReadonlyMap<Win, WinSnap>
   tabs: ReadonlyMap<Tab, TabSnap>

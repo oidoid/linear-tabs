@@ -38,6 +38,6 @@ https://h.example.com Example H in a New Window
 - Lines may end with a line feed (LF), a carriage return and line feed (CR LF), or the end of the file. On write, every line ends with the file's more common ending, or LF on a tie or none. A file that ends without a line ending is written without one, and a new file ends with one.
 - On write, every indent level becomes the file's more common one, judged by each indented line's first level, or two spaces on a tie or none. A blank line keeps its whitespace.
 - A lone space in an indent is half a level, and a ⇥ is always a whole one. A line with a half level is an error (E3), except a comment, which keeps the whitespace past its level as part of its text.
-- Comments and formatting are preserved on write for unchanged windows, groups, and tabs, except for normalization.
+- Comments and formatting are preserved on write for unchanged windows, tabs, and tab groups, except for normalization.
 - A window that starts with an unnamed group needs at least two blank lines before it. The first window starts with one by indenting the file's first line.
 - In group names, `\` escapes the next character, so `Work\:` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.

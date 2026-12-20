@@ -48,7 +48,7 @@ export function readBackupChange(
   return older === newer ? {type: 'None'} : {type: 'TextOnly'}
 }
 
-/** a browser holding a doc's windows, tabs, and groups, with made-up IDs. */
+/** a browser holding a doc's windows, tabs, and tab groups, with made-up IDs. */
 export function snapOf(doc: Readonly<Doc>): Snap {
   let nextID = 1
   const wins: WinSnap[] = []

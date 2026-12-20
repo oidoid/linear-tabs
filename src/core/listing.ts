@@ -5,7 +5,7 @@ import {noGroupID} from './model.ts'
 import {collapseDiff, diffLines, lineEndingsNote} from './text-diff.ts'
 
 /**
- * one line of a confirm's unified diff: a window, group, or tab in .tabs
+ * one line of a confirm's unified diff: a window, tab, or tab group in .tabs
  * form, marked as closing (-), opening (+), or unchanged context; a gap
  * where an unchanged run is collapsed; or, for a Write File…'s diff of its
  * text, a line of the file as is. a closing window or tab carries the IDs a
