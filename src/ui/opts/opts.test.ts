@@ -61,7 +61,9 @@ test(
       'button read',
       'span read-tip',
       'button write',
-      'span write-tip'
+      'span write-tip',
+      'button unlink',
+      'span unlink-tip'
     ])
     // nothing in the list is hidden: Read File… and Write File… show disabled.
     expect(list).not.toMatch(/\bhidden\b/)
@@ -74,10 +76,10 @@ test(
 )
 
 test(
-  'options: the static tips match the no-file state the page renders, in ' +
-    'plain text',
+  'options: the static tips and disabled buttons match the no-file state ' +
+    'the page renders, in plain text',
   () => {
-    const buttons = formatFileButtons(undefined, false)
+    const buttons = formatFileButtons(undefined, false, false)
     const text = options
       .replaceAll(/\s+/g, ' ')
       .replaceAll(/\s*>\s*/g, '>')
@@ -86,6 +88,14 @@ test(
       expect(text).toInclude(
         `<span id="${id}-tip" class="tip">${buttons[id].tip}</span>`
       )
+    // disabled in the HTML too, so nothing clicks before the first render.
+    for (const id of fileButtonIDs) {
+      const tag = new RegExp(`<button\\b[^>]*\\bid="${id}"[^>]*>`).exec(
+        text
+      )?.[0]
+      expect(tag, id).toBeDefined()
+      expect(/\sdisabled[\s>]/.test(tag!), id).toBe(buttons[id].disabled)
+    }
     // no part of a tip is bold.
     const list = /<div class="file-buttons">([\s\S]*?)<pre id="file-text"/.exec(
       options
@@ -102,7 +112,7 @@ test('options: no file button has both a visible tip and a hover title', () => {
   expect(list).not.toMatch(/\btitle=/)
   // nor does the page set one when it renders them.
   expect(
-    Object.keys(formatFileButtons('linear.tabs', true).open)
+    Object.keys(formatFileButtons('linear.tabs', true, true).open)
   ).not.toContain('title')
 })
 
@@ -163,6 +173,7 @@ test(
       'View File',
       'Read File…',
       'Write File…',
+      'Unlink File',
       'Clear Backups…'
     ])
     expect(await labels('prompt.html')).toStrictEqual(['Cancel', 'Apply'])

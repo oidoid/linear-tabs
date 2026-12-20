@@ -20,7 +20,9 @@ import type {
   Change,
   Confirmation,
   ConfirmOrigin,
+  LocalValues,
   Problem,
+  SessionValues,
   Stamp,
   Status,
   Store
@@ -89,6 +91,15 @@ type ReadBy =
  */
 type Sides = 'Merge' | 'FileWins'
 
+/**
+ * what Unlink File does with a stored value: keeps a setting, and deletes a
+ * value about the linked file, local or session. a session value is never a
+ * setting.
+ */
+type StoredKind<Key> = Key extends keyof SessionValues
+  ? 'Session'
+  : 'Setting' | 'Link'
+
 /** how long after restore's last new tab to sync; ten times that at most. */
 export const settleMillis: number = 1_000
 /**
@@ -98,6 +109,51 @@ export const settleMillis: number = 1_000
 export const parseRecheckMillis: number = 300
 /** re-reads of a file still changing, before believing its parse error. */
 const maxParseRechecks: number = 3
+
+/** asks about applying the file to the browser, rather than a button's. */
+const fileSideOrigins: ReadonlySet<ConfirmOrigin['type']> = new Set([
+  'Edit',
+  'FirstApply',
+  'Read',
+  'EndManualSync'
+])
+
+export const noWinID: typeof chrome.windows.WINDOW_ID_NONE = -1
+
+/** every stored value's kind. a new key won't compile until it's here. */
+const storedKinds: {
+  readonly [key in keyof LocalValues | keyof SessionValues]-?: StoredKind<key>
+} = {
+  handle: 'Link',
+  stamp: 'Link',
+  rawBase: 'Link',
+  dontAskBigApplies: 'Setting',
+  firstApplyPending: 'Link',
+  disableBackups: 'Setting',
+  manualSyncOnly: 'Setting',
+  status: 'Link',
+  approval: 'Link',
+  syncing: 'Session',
+  applying: 'Session',
+  dirty: 'Session',
+  lastEventAt: 'Session',
+  lastWriteAt: 'Session',
+  paused: 'Session',
+  pendingConfirm: 'Session',
+  commentsByTabID: 'Session',
+  gapsByWinID: 'Session',
+  urlsByTabID: 'Session'
+}
+
+/** the local values Unlink File deletes: all but the settings. */
+const linkLocalKeys = Object.keys(storedKinds).filter(
+  key => storedKinds[key as keyof typeof storedKinds] === 'Link'
+) as (keyof LocalValues)[]
+
+/** the session values, which Unlink File deletes too. */
+const sessionKeys = Object.keys(storedKinds).filter(
+  key => storedKinds[key as keyof typeof storedKinds] === 'Session'
+) as (keyof SessionValues)[]
 
 /** the sync loop: file to browser and browser to file, one at a time. */
 export class Sync {
@@ -202,6 +258,14 @@ export class Sync {
       origin: 'EndManualSync',
       approved: undefined
     })
+  }
+
+  /**
+   * Unlink File: forgets the file, back to the state before any was picked.
+   * the file, the backups, and the settings stay.
+   */
+  async unlinkFile(): Promise<void> {
+    await this.#locked(async () => await this.#unlink())
   }
 
   /**
@@ -683,8 +747,9 @@ export class Sync {
           }
         ])
       } finally {
-        await this.#store.setSession('applying', false)
-        await this.#store.setSession('syncing', false)
+        // deleted rather than false, so idle storage matches a fresh install.
+        await this.#store.setSession('applying', undefined)
+        await this.#store.setSession('syncing', undefined)
       }
     })
   }
@@ -693,14 +758,12 @@ export class Sync {
     const file = await this.#openFile()
     if (!file) return
     if (await file.hasAccess()) return file
-    // Chromium dropped the grant, eg on a restart: show no file, but keep the
-    // handle, so Open File… can ask to allow it again in one click.
-    const prev = await this.#store.getLocal('status')
-    const stat: Status = {
-      filename: undefined,
-      lastSyncAt: prev?.lastSyncAt,
-      problems: []
-    }
+    // Chromium dropped the grant, eg on a restart: keep the handle, so Open
+    // File… can ask to allow it again in one click.
+    const stat = lostAccessStatus(
+      file.name,
+      await this.#store.getLocal('status')
+    )
     await this.#store.setLocal('status', stat)
     await this.#ui.showStatus(stat)
     return undefined
@@ -1022,30 +1085,15 @@ export class Sync {
 
   /** forgets the file and its state; the options page shows no file. */
   async #unlink(): Promise<void> {
-    for (const key of [
-      'handle',
-      'stamp',
-      'rawBase',
-      'firstApplyPending',
-      'approval'
-    ] as const)
-      await this.#store.setLocal(key, undefined)
-    for (const key of [
-      'pendingConfirm',
-      'dirty',
-      'paused',
-      'commentsByTabID',
-      'gapsByWinID',
-      'urlsByTabID'
-    ] as const)
-      await this.#store.setSession(key, undefined)
-    const stat: Status = {
+    for (const key of linkLocalKeys) await this.#store.setLocal(key, undefined)
+    for (const key of sessionKeys) await this.#store.setSession(key, undefined)
+    // clears the badge; the status isn't stored, as at
+    // install.
+    await this.#ui.showStatus({
       filename: undefined,
       lastSyncAt: undefined,
       problems: []
-    }
-    await this.#store.setLocal('status', stat)
-    await this.#ui.showStatus(stat)
+    })
   }
 
   /**
@@ -1083,16 +1131,6 @@ export class Sync {
     await this.#ui.showStatus(stat)
   }
 }
-
-/** asks about applying the file to the browser, rather than a button's. */
-const fileSideOrigins: ReadonlySet<ConfirmOrigin['type']> = new Set([
-  'Edit',
-  'FirstApply',
-  'Read',
-  'EndManualSync'
-])
-
-export const noWinID: typeof chrome.windows.WINDOW_ID_NONE = -1
 
 function readTabIDs(closing: Readonly<Closing> | undefined): number[] {
   return closing?.tabs.map(tab => tab.id) ?? []
@@ -1200,6 +1238,26 @@ export function needsRecheck(
  */
 export function readsOnResume(applying: boolean, dirty: boolean): boolean {
   return applying || !dirty
+}
+
+/**
+ * the status once Chromium drops file access: no file shown, and a problem,
+ * so the badge says syncing stopped until Open File… allows it again.
+ */
+export function lostAccessStatus(
+  filename: string,
+  prev: Readonly<Status> | undefined
+): Status {
+  return {
+    filename: undefined,
+    lastSyncAt: prev?.lastSyncAt,
+    problems: [
+      {
+        type: 'Failure',
+        msg: `Chromium dropped access to ${filename}. Open File… to allow it again.`
+      }
+    ]
+  }
 }
 
 /** a doc's lines in another's indent, so both sides' lines compare. */

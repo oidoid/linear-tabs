@@ -1,6 +1,7 @@
 import {readBackupChange} from '../../core/backup-change.ts'
 import type {DiffLine} from '../../core/text-diff.ts'
 import {formatTime} from '../../core/time.ts'
+import {readUsableName} from '../../worker/file.ts'
 import {fire} from '../../worker/fire.ts'
 import type {Msg} from '../../worker/msgs.ts'
 import {isMsg, sendMsg} from '../../worker/msgs.ts'
@@ -23,6 +24,8 @@ import {unlessCancelled} from './cancel.ts'
 import {linkPicked, pickerOpts, regrant} from './picker.ts'
 
 const store: Store = Store.open()
+
+const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
 
 byID('open').addEventListener(
   'click',
@@ -64,7 +67,6 @@ byID<HTMLInputElement>('dont-ask-big-applies').addEventListener(
 )
 /** the backups table as last built, so a sync that changes none skips it. */
 let backupsKey: string | undefined
-const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
 fileView.addEventListener(
   'click',
   fire(async () => {
@@ -82,6 +84,13 @@ byID<HTMLInputElement>('disable-backups').addEventListener(
       'disableBackups',
       (ev.currentTarget as HTMLInputElement).checked
     )
+    await render()
+  })
+)
+byID('unlink').addEventListener(
+  'click',
+  fire(async () => {
+    await sendMsg({type: 'Unlink'})
     await render()
   })
 )
@@ -193,10 +202,7 @@ async function render(): Promise<void> {
   const manualSync = manualSyncSetting === true
   // without the grant, nothing syncs until Open File… asks again; show no
   // file rather than a file that can't sync.
-  const filename =
-    handle && (await handle.queryPermission({mode: 'readwrite'})) === 'granted'
-      ? handle.name
-      : undefined
+  const filename = await readUsableName(handle)
   const fileStatus = formatFileStatus({
     filename,
     problems: stat?.problems ?? [],
@@ -205,7 +211,7 @@ async function render(): Promise<void> {
     lastSyncAt: stat?.lastSyncAt
   })
   byID('file').replaceChildren(...statusNodes(fileStatus, document))
-  const fileButtons = formatFileButtons(filename, manualSync)
+  const fileButtons = formatFileButtons(filename, manualSync, handle != null)
   for (const id of fileButtonIDs) {
     const button = byID<HTMLButtonElement>(id)
     const state = fileButtons[id]

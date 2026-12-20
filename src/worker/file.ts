@@ -9,6 +9,27 @@ export async function hasAccess(
   return (await handle.queryPermission({mode: 'readwrite'})) === 'granted'
 }
 
+/**
+ * the file's name when its handle can sync now: granted, and the file still
+ * there, not moved or deleted. otherwise the buttons that need it disable.
+ */
+export async function readUsableName(
+  handle:
+    | Readonly<
+        Pick<FileSystemFileHandle, 'name' | 'queryPermission' | 'getFile'>
+      >
+    | undefined
+): Promise<string | undefined> {
+  if (!handle) return
+  if ((await handle.queryPermission({mode: 'readwrite'})) !== 'granted') return
+  try {
+    await handle.getFile()
+  } catch {
+    return
+  }
+  return handle.name
+}
+
 /** a cheap check that the file may have changed: no read, no hash. */
 export async function readFileChanged(
   handle: FileSystemFileHandle,

@@ -41,6 +41,16 @@ const sync: Sync = new Sync(
   openFile
 )
 
+const winWatch: WinWatch = new WinWatch({
+  getAll: async () => await browser.windows.getAll({windowTypes: winTypes}),
+  promptPageOpen,
+  confirmPending: async () =>
+    (await store.getSession('pendingConfirm')) != null,
+  onBrowserEvent: async () => await sync.onBrowserEvent(),
+  onTabCreated: () => sync.onTabCreated(),
+  onPromptClosed: async () => await sync.onPromptClosed()
+})
+
 // tab IDs are valid for one browser session, so the session store is too.
 browser.runtime.onStartup.addListener(
   fire(async () => await sync.start('Startup', store.clearSession()))
@@ -65,6 +75,9 @@ browser.runtime.onMessage.addListener(async (msg: unknown) => {
       return await sync.switchFile()
     case 'Regranted':
       return await sync.regranted()
+    case 'Unlink':
+      await sync.unlinkFile()
+      return await refreshPages()
     case 'Read':
       return await sync.read()
     case 'Write':
@@ -82,16 +95,6 @@ browser.runtime.onMessage.addListener(async (msg: unknown) => {
     case 'Status':
       return
   }
-})
-
-const winWatch: WinWatch = new WinWatch({
-  getAll: async () => await browser.windows.getAll({windowTypes: winTypes}),
-  promptPageOpen,
-  confirmPending: async () =>
-    (await store.getSession('pendingConfirm')) != null,
-  onBrowserEvent: async () => await sync.onBrowserEvent(),
-  onTabCreated: () => sync.onTabCreated(),
-  onPromptClosed: async () => await sync.onPromptClosed()
 })
 
 browser.windows.onCreated.addListener(

@@ -632,7 +632,9 @@ test(
       filename: string | undefined,
       manualSync: boolean
     ): string[] =>
-      Object.entries(formatFileButtons(filename, manualSync)).map(
+      Object.entries(
+        formatFileButtons(filename, manualSync, filename != null)
+      ).map(
         ([id, button]) =>
           `${id}${button.disabled ? ' (disabled)' : ''}: ${button.tip}`
       )
@@ -651,14 +653,16 @@ test(
       create,
       'view (disabled): Open or create a file first.',
       'read (disabled): Turn on manual sync to use.',
-      'write (disabled): Turn on manual sync to use.'
+      'write (disabled): Turn on manual sync to use.',
+      'unlink (disabled): Open or create a file first.'
     ])
     expect(rows('linear.tabs', false)).toStrictEqual([
       open,
       create,
       "view: Show or hide the file's current text.",
       'read (disabled): Turn on manual sync to use.',
-      'write (disabled): Turn on manual sync to use.'
+      'write (disabled): Turn on manual sync to use.',
+      'unlink: Stop syncing and forget the file. The file and backups stay.'
     ])
     // Create File… fills the new file in manual sync too, so its tip doesn't change.
     expect(rows(undefined, true)).toStrictEqual([
@@ -666,7 +670,8 @@ test(
       create,
       'view (disabled): Open or create a file first.',
       'read (disabled): Open or create a file first.',
-      'write (disabled): Open or create a file first.'
+      'write (disabled): Open or create a file first.',
+      'unlink (disabled): Open or create a file first.'
     ])
     expect(rows('linear.tabs', true)).toStrictEqual([
       openManualSync,
@@ -674,12 +679,20 @@ test(
       "view: Show or hide the file's current text.",
       'read: Make the browser match the file, after you confirm.',
       'write: Write the browser to the file, after you confirm. Backs up ' +
-        "the file's current text first, unless backups are disabled."
+        "the file's current text first, unless backups are disabled.",
+      'unlink: Stop syncing and forget the file. The file and backups stay.'
     ])
+    // a stored handle that can't sync, eg to a moved file: only Unlink File
+    // still works.
+    const lost = formatFileButtons(undefined, true, true)
+    expect(lost.unlink.disabled).toBe(false)
+    expect(
+      lost.view.disabled && lost.read.disabled && lost.write.disabled
+    ).toBe(true)
     for (const filename of [undefined, 'linear.tabs'])
       for (const manualSync of [false, true])
         for (const button of Object.values(
-          formatFileButtons(filename, manualSync)
+          formatFileButtons(filename, manualSync, filename != null)
         )) {
           // a visible tip, so never a hover title too.
           expect(Object.keys(button).sort()).toStrictEqual(['disabled', 'tip'])

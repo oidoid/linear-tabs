@@ -6,6 +6,8 @@ export type Msg =
   | {type: 'Picked'}
   /** Open File… regained access to the stored file. */
   | {type: 'Regranted'}
+  /** Unlink File, which forgets the file without asking. */
+  | {type: 'Unlink'}
   /** a backup's Restore…, which asks first. */
   | {type: 'Restore'; backupID: number}
   /** Clear Backups…, which asks in the prompt window first. */
