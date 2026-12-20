@@ -6,7 +6,7 @@ import type {OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
 import {merge, readSession} from '../core/merge.ts'
-import type {Doc, Snap, TabStrip} from '../core/model.ts'
+import type {Doc, ParseResult, Snap, TabStrip} from '../core/model.ts'
 import {parse} from '../core/parse.ts'
 import type {Focus} from '../core/schedule.ts'
 import {nextFlushAt, readWinner} from '../core/schedule.ts'
@@ -99,7 +99,7 @@ export class Sync {
   readonly #openFile: () => Promise<SyncFile | undefined>
   readonly #parseRecheckMillis: number
   readonly #settleMillis: number
-  #lock: Promise<void> = Promise.resolve()
+  readonly #lock: Lock = new Lock()
   /** the hashes of answers being claimed, see `answerConfirm()`. */
   readonly #answering: Set<string> = new Set()
   #timer: ReturnType<typeof setTimeout> | undefined
@@ -582,18 +582,8 @@ export class Sync {
    * finishes work a stopped worker left: a sync or a write. in manual sync, an
    * interrupted Read File… or Write File… is left for the user to press again.
    */
-  async resume(
-    /**
-     * clears a session store left from an earlier browser session, given when
-     * the worker wakes with no start event in a new one, as after the
-     * extension is enabled again: tab IDs restart each session, so its
-     * comments would attach to whatever tabs now have those IDs.
-     */
-    clearStaleSession: (() => Promise<void>) | undefined
-  ): Promise<void> {
+  async resume(): Promise<void> {
     if (this.#started) return
-    if (clearStaleSession)
-      return await this.start('Reload', clearStaleSession())
     if (await this.#manualSync()) {
       await this.#store.setSession('applying', false)
       return
@@ -602,9 +592,8 @@ export class Sync {
     if (!this.#worked && (await this.#store.getSession('syncing'))) {
       const applying = (await this.#store.getSession('applying')) === true
       await this.#store.setSession('applying', false)
-      // a half-applied file is read again; a stop with a browser change
-      // pending was likely a write, which is redone, not reverted.
-      if (applying || !dirty) return await this.readFromFile('Force')
+      if (readsOnResume(applying, dirty))
+        return await this.readFromFile('Force')
     }
     if (dirty) await this.#schedule('Kept')
   }
@@ -638,9 +627,11 @@ export class Sync {
       // to the browser, not on any browser event, eg a title change, while
       // you're still editing.
       if (
-        changed &&
-        (parsed.type === 'Failed' ||
-          readWinner(current.stamp.lastModified, changedAt) === 'File')
+        leavesForFocus(
+          changed,
+          parsed,
+          readWinner(current.stamp.lastModified, changedAt)
+        )
       )
         return
       // paused by a parse error: the fix will be newer, so it wins.
@@ -658,23 +649,14 @@ export class Sync {
 
   /** forgets a file-side question about a version other than this one. */
   async #dropOlderAsk(hash: string): Promise<void> {
-    const pending = await this.#store.getSession('pendingConfirm')
-    if (
-      pending &&
-      fileSideOrigins.has(pending.origin.type) &&
-      pending.hash !== hash
-    )
+    const asked = fileAskHash(await this.#store.getSession('pendingConfirm'))
+    if (asked != null && asked !== hash)
       await this.#store.setSession('pendingConfirm', undefined)
   }
 
   /** whether a file-side question about this file version waits. */
   async #holds(hash: string): Promise<boolean> {
-    const pending = await this.#store.getSession('pendingConfirm')
-    return (
-      pending != null &&
-      fileSideOrigins.has(pending.origin.type) &&
-      pending.hash === hash
-    )
+    return fileAskHash(await this.#store.getSession('pendingConfirm')) === hash
   }
 
   /**
@@ -701,7 +683,7 @@ export class Sync {
   /** runs work one at a time, recording it so a restarted worker can finish. */
   async #locked(work: () => Promise<void>): Promise<void> {
     this.#worked = true
-    const run = this.#lock.then(async () => {
+    await this.#lock.run(async () => {
       await this.#store.setSession('syncing', true)
       try {
         await work()
@@ -717,10 +699,6 @@ export class Sync {
         await this.#store.setSession('syncing', false)
       }
     })
-    // the chain always settles, so one failure, eg a report that can't be
-    // saved, never skips the work queued after it; this caller still sees it.
-    this.#lock = run.catch(() => {})
-    await run
   }
 
   async #accessFile(): Promise<SyncFile | undefined> {
@@ -835,10 +813,7 @@ export class Sync {
     // file holds still: an editor that truncates, then writes, may be caught
     // between, and an empty or half-written file often parses.
     for (let i = 0; i < maxParseRechecks; i++) {
-      if (result.type === 'Doc') {
-        const closes = readClosing(await this.#strip.querySnap(), result)
-        if (!closes.tabs.length) break
-      }
+      if (!needsRecheck(result, await this.#strip.querySnap())) break
       await new Promise(resolve =>
         setTimeout(resolve, this.#parseRecheckMillis)
       )
@@ -879,9 +854,7 @@ export class Sync {
     const approval =
       by === 'Auto' ? await this.#store.getLocal('approval') : by.approved
     // an answer covers only the tabs it listed closing, not one opened since.
-    const approved =
-      approval?.hash === current.stamp.hash &&
-      closing.tabs.every(tab => approval.closingTabIDs.includes(tab.id))
+    const approved = isApproved(approval, current.stamp.hash, closing)
     if (
       asksFirst(
         origin,
@@ -1121,4 +1094,78 @@ function countChange(
     tabs: change?.tabs.length ?? 0,
     wins: change?.wins.filter(win => !win.blank).length ?? 0
   }
+}
+
+/** runs work one at a time, in call order. */
+export class Lock {
+  #tail: Promise<void> = Promise.resolve()
+
+  /**
+   * the tail always settles, so one failure, eg a report that can't be
+   * saved, never skips the work queued after it; this caller still sees it.
+   */
+  async run(work: () => Promise<void>): Promise<void> {
+    const run = this.#tail.then(work)
+    this.#tail = run.catch(() => {})
+    await run
+  }
+}
+
+/** the file version a pending file-side question asks about, if any. */
+export function fileAskHash(
+  pending: Readonly<Confirmation> | undefined
+): string | undefined {
+  return pending && fileSideOrigins.has(pending.origin.type)
+    ? pending.hash
+    : undefined
+}
+
+/**
+ * whether an answer covers this read: the same file text, and only the tabs
+ * it listed closing, not one opened since.
+ */
+export function isApproved(
+  approval: Readonly<Approval> | undefined,
+  hash: string,
+  closing: Readonly<Closing>
+): boolean {
+  return (
+    approval?.hash === hash &&
+    closing.tabs.every(tab => approval.closingTabIDs.includes(tab.id))
+  )
+}
+
+/**
+ * whether a read waits for the file to hold still before counting: a parse
+ * error, or one that would close tabs, since an editor that truncates, then
+ * writes, may be caught between, and a half-written file often parses.
+ */
+export function needsRecheck(
+  result: Readonly<ParseResult>,
+  snap: Readonly<Snap>
+): boolean {
+  return result.type === 'Failed' || readClosing(snap, result).tabs.length > 0
+}
+
+/**
+ * whether a flush leaves the file for the next focus read, neither writing
+ * nor reading it: a newer save, or one that doesn't parse, is never
+ * overwritten (readme: Safety), and an edit takes effect when you return to
+ * the browser, not on any browser event, eg a title change mid-edit.
+ */
+export function leavesForFocus(
+  changed: boolean,
+  parsed: Readonly<ParseResult>,
+  winner: ReturnType<typeof readWinner>
+): boolean {
+  return changed && (parsed.type === 'Failed' || winner === 'File')
+}
+
+/**
+ * whether a worker stopped mid-sync reads the file again on resume: a
+ * half-applied file is, but a stop with a browser change pending was likely
+ * a write, which is redone, not reverted.
+ */
+export function readsOnResume(applying: boolean, dirty: boolean): boolean {
+  return applying || !dirty
 }
