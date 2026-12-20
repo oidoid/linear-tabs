@@ -86,6 +86,17 @@ From the file to the browser, the [diff](src/core/diff.ts) turns the pairing int
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `https\://a.example/` and `\pin`.
 
+## Publish
+
+Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads automatically.
+
+1. `bun run release <version>`, with a version newer than the last zip in `dist/`, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test`, writes the version to `package.json` and commits it only once the tests pass, then builds and zips `public/` and the license, and prints the zip's path and the steps left.
+2. Tag the version commit, eg `git tag v0.1.1`.
+3. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under **Package**, and update the listing and screenshots if they changed.
+4. Submit for review.
+
+Keep the zips in `dist/`: the version check reads them to find the last release.
+
 ## Copyright and License
 
 © oidoid.

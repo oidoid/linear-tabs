@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "./bin/build.ts",
+    "release": "./bin/release.ts",
     "start": "./bin/build.ts --watch",
     "test": "bun fmt --check && bun lint && bun check --build && bun test && ./bin/build.ts"
   },

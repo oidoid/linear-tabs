@@ -1,0 +1,47 @@
+#!/usr/bin/env bun
+// everything before a Chrome Web Store upload: checks the version is newer
+// than every earlier release, runs every test, builds, and zips public/ and
+// the license into dist/linear-tabs-<version>.zip. `bun run release 0.2.0` sets
+// the version in package.json and commits it first. it uploads nothing (readme:
+// Publish).
+import {mkdir, readdir} from 'node:fs/promises'
+import {checkReleaseVersion, parseVersion} from './release-version.ts'
+import {readReleaseFiles, zip} from './release-zip.ts'
+
+const pkgPath: string = 'package.json'
+const pkg = (await Bun.file(pkgPath).json()) as {version: string}
+const version: string = process.argv[2] ?? pkg.version
+await mkdir('dist/', {recursive: true})
+const problem: string | undefined = checkReleaseVersion(
+  version,
+  await readdir('dist/')
+)
+if (problem) {
+  console.error(problem)
+  process.exit(1)
+}
+// the full chain, then the build the zip takes.
+await Bun.$`bun run test`
+// set only once the tests pass, so a failed run leaves the version alone, and
+// committed before the build, so the zip's version name names that commit
+// instead of ending in -dirty.
+if (version !== pkg.version && parseVersion(version)) {
+  await Bun.write(
+    pkgPath,
+    `${JSON.stringify({...pkg, version}, undefined, 2)}\n`
+  )
+  await Bun.$`git commit --only ${pkgPath} --message=${`Bump version to ${version}`}`
+  console.info(`package.json version: ${version}, committed.`)
+}
+await Bun.$`./bin/build.ts`
+
+const out: string = `dist/linear-tabs-${version}.zip`
+await Bun.write(out, zip(await readReleaseFiles()))
+console.info(`
+${out}
+
+Left to do, by hand (readme: Publish):
+1. Tag the version commit: git tag v${version}.
+2. Upload ${out} in the Chrome Web Store developer dashboard, under Package.
+3. Update the listing and screenshots if anything changed.
+4. Submit for review.`)
