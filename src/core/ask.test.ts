@@ -8,7 +8,7 @@ const small: Readonly<ChangeSize> = {
   opening: none,
   ops: 3
 }
-const large: Readonly<ChangeSize> = {
+const big: Readonly<ChangeSize> = {
   closing: {tabs: 11, wins: 0},
   opening: none,
   ops: 11
@@ -18,13 +18,13 @@ const on: Readonly<AskSettings> = {dontAskBigApplies: false}
 const off: Readonly<AskSettings> = {dontAskBigApplies: true}
 
 /**
- * whether an origin asks, as small/large/empty with asking on (the default),
+ * whether an origin asks, as small/big/empty with asking on (the default),
  * then off.
  */
 function policy(origin: ChangeOrigin): string {
   return [on, off]
     .map(settings =>
-      [small, large, empty]
+      [small, big, empty]
         .map(size => (asksFirst(origin, size, settings) ? 'ask' : '-'))
         .join(' ')
     )
@@ -62,6 +62,6 @@ test(
     expect(asksFirst('Edit', opens(11, 0), on)).toBe(true)
     expect(asksFirst('Edit', opens(1, 1), on)).toBe(true)
     expect(asksFirst('Edit', opens(11, 0), off)).toBe(false)
-    expect(asksFirst('Edit', large, off)).toBe(false)
+    expect(asksFirst('Edit', big, off)).toBe(false)
   }
 )
