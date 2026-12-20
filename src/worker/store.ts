@@ -14,22 +14,26 @@ export type Problem =
   | {type: 'Failure'; msg: string}
 
 export type Status = {
-  fileName: string | undefined
+  filename: string | undefined
+  /** epoch millis, as `Date.now()`. */
   lastSyncAt: number | undefined
   problems: Problem[]
 }
 
 /** what identifies a version of the file without reading it. */
 export type Stamp = {
+  /** epoch millis, as `File.lastModified`. */
   lastModified: number
   size: number
+  /** SHA-256 of the text, in hex. */
   hash: string
 }
 
 export type Backup = {
   id: number
+  /** epoch millis, as `Date.now()`. */
   savedAt: number
-  fileName: string
+  filename: string
   text: string
 }
 
@@ -41,7 +45,7 @@ export type LocalValues = {
    * the options page's don't ask before a file edit closes or opens more than
    * 10 tabs or a window (readme: Safety); off unless true.
    */
-  dontAskBigDiffs: boolean
+  dontAskBigApplies: boolean
   /**
    * a file was just loaded, so its first change to the browser asks (readme:
    * Safety).
@@ -50,10 +54,10 @@ export type LocalValues = {
   /** the options page's Disable backups (readme: Safety); off unless true. */
   disableBackups: boolean
   /**
-   * the options page's sync only by Read File… and Write File… (readme: Syncing
-   * by Hand); off unless true.
+   * the options page's Manual syncs only: sync only by Read File… and Write
+   * File… (readme: Syncing by Hand); off unless true.
    */
-  syncByHand: boolean
+  manualSyncOnly: boolean
   status: Status
   /**
    * the file version whose confirmation the user approved, kept across a
@@ -66,11 +70,18 @@ export type LocalValues = {
 export type SessionValues = {
   /** a sync was running; set across a worker restart. */
   syncing: boolean
+  /** a sync is changing the browser, so its own tab events aren't changes. */
   applying: boolean
+  /** a browser change is waiting to be written to the file. */
   dirty: boolean
-  /** first non-title browser change since the last write. */
+  /**
+   * first non-title browser change since the last write, in epoch millis, for
+   * which side wins.
+   */
   changedAt: number
+  /** last browser change, in epoch millis, for the 500 ms write delay. */
   lastEventAt: number
+  /** last file write, in epoch millis, for the once-a-second write cap. */
   lastWriteAt: number
   /** a parse error pauses syncing until the file changes. */
   paused: boolean
@@ -88,7 +99,7 @@ export type Change = {tabs: number; wins: number}
  * apply's or a Read's.
  */
 export type FirstApply = {
-  fileName: string
+  filename: string
   moves: number
   pins: number
   groups: number
@@ -100,12 +111,12 @@ export type FirstApply = {
  * Restore, whose Cancel changes nothing (readme: Safety).
  */
 export type ConfirmOrigin =
-  | {type: 'Edit' | 'FirstApply'; fileName: string}
+  | {type: 'Edit' | 'FirstApply'; filename: string}
   | {
       type: 'Restore'
       backupID: number
       savedAt: number
-      fileName: string
+      filename: string
       /**
        * the backup doesn't parse, so it has no diff, and syncing pauses after.
        */
@@ -123,14 +134,14 @@ export type ConfirmOrigin =
    * the setting off does too before sync runs on its own again. Cancel changes
    * nothing and keeps the file linked.
    */
-  | {type: 'Read' | 'EndByHand'; fileName: string}
+  | {type: 'Read' | 'EndByHand'; filename: string}
   /**
    * Write File… writes the browser to the file; its lines are the file's text
    * diff. Cancel changes nothing.
    */
   | {
       type: 'Write'
-      fileName: string
+      filename: string
       /**
        * whether the file's current text is backed up first: not when backups
        * are off.
@@ -233,9 +244,9 @@ export class Store {
     await done((await this.#tx('session', 'readwrite')).clear())
   }
 
-  async addBackup(fileName: string, text: string): Promise<void> {
+  async addBackup(filename: string, text: string): Promise<void> {
     const store = await this.#tx('backups', 'readwrite')
-    store.add({savedAt: Date.now(), fileName, text})
+    store.add({savedAt: Date.now(), filename, text})
     const keys = await done<IDBValidKey[]>(store.getAllKeys())
     for (const key of keysToPrune(keys)) store.delete(key)
     await new Promise<void>((resolve, reject) => {

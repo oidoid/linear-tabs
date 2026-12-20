@@ -14,8 +14,8 @@ const large: Readonly<ChangeSize> = {
   ops: 11
 }
 const empty: Readonly<ChangeSize> = {closing: none, opening: none, ops: 0}
-const on: Readonly<AskSettings> = {dontAskBigDiffs: false}
-const off: Readonly<AskSettings> = {dontAskBigDiffs: true}
+const on: Readonly<AskSettings> = {dontAskBigApplies: false}
+const off: Readonly<AskSettings> = {dontAskBigApplies: true}
 
 /**
  * whether an origin asks, as small/large/empty with asking on (the default),

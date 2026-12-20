@@ -89,10 +89,7 @@ export const parseRecheckMillis: number = 300
 /** re-reads of a file still changing, before believing its parse error. */
 const maxParseRechecks: number = 3
 
-/**
- * the sync loop: file to browser and browser to file, one at a time
- * (readme: Storage).
- */
+/** the sync loop: file to browser and browser to file, one at a time. */
 export class Sync {
   readonly #store: SyncStore
   readonly #strip: TabStrip
@@ -187,7 +184,7 @@ export class Sync {
     if (!(await this.#byHand())) return
     const file = await this.#openFile()
     if (!file || !(await file.hasAccess()))
-      return await this.#store.setLocal('syncByHand', false)
+      return await this.#store.setLocal('manualSyncOnly', false)
     await this.readFromFile('Force', 'Focus', {
       origin: 'EndByHand',
       approved: undefined
@@ -280,7 +277,7 @@ export class Sync {
           type: 'Restore',
           backupID,
           savedAt: backup.savedAt,
-          fileName: file.name,
+          filename: file.name,
           parses: doc != null,
           backsUp: (await this.#store.getLocal('disableBackups')) !== true
         }
@@ -427,7 +424,8 @@ export class Sync {
 
   async #askSettings(): Promise<AskSettings> {
     return {
-      dontAskBigDiffs: (await this.#store.getLocal('dontAskBigDiffs')) === true
+      dontAskBigApplies:
+        (await this.#store.getLocal('dontAskBigApplies')) === true
     }
   }
 
@@ -631,7 +629,7 @@ export class Sync {
     // handle, so Open File… can ask to allow it again in one click.
     const prev = await this.#store.getLocal('status')
     const status: Status = {
-      fileName: undefined,
+      filename: undefined,
       lastSyncAt: prev?.lastSyncAt,
       problems: []
     }
@@ -641,7 +639,7 @@ export class Sync {
   }
 
   async #byHand(): Promise<boolean> {
-    return (await this.#store.getLocal('syncByHand')) === true
+    return (await this.#store.getLocal('manualSyncOnly')) === true
   }
 
   /**
@@ -695,7 +693,7 @@ export class Sync {
         firstApply: undefined,
         origin: {
           type: 'Write',
-          fileName: file.name,
+          filename: file.name,
           backsUp: (await this.#store.getLocal('disableBackups')) !== true
         }
       }
@@ -790,8 +788,8 @@ export class Sync {
         firstApply:
           origin === 'Edit'
             ? undefined
-            : {fileName: file.name, ...readOtherChanges(snap, doc, ops)},
-        origin: {type: origin, fileName: file.name}
+            : {filename: file.name, ...readOtherChanges(snap, doc, ops)},
+        origin: {type: origin, filename: file.name}
       }
       // a read racing the prompt window's X, eg on refocus, finds it still
       // pending; with no window left, that's the cancel the X meant.
@@ -809,7 +807,8 @@ export class Sync {
       else await this.#store.setSession('pendingConfirm', undefined)
       return
     }
-    if (origin === 'EndByHand') await this.#store.setLocal('syncByHand', false)
+    if (origin === 'EndByHand')
+      await this.#store.setLocal('manualSyncOnly', false)
     await this.#store.setLocal('firstApplyPending', false)
     await this.#store.setSession('applying', true)
     let failures: OpFailure[]
@@ -906,7 +905,7 @@ export class Sync {
     ] as const)
       await this.#store.setSession(key, undefined)
     const status: Status = {
-      fileName: undefined,
+      filename: undefined,
       lastSyncAt: undefined,
       problems: []
     }
@@ -918,10 +917,10 @@ export class Sync {
    * keeps the file's text before a write, unless backups are disabled or the
    * newest backup already holds the same text.
    */
-  async #backup(fileName: string, text: string): Promise<void> {
+  async #backup(filename: string, text: string): Promise<void> {
     if ((await this.#store.getLocal('disableBackups')) === true) return
     if ((await this.#store.newestBackup())?.text === text) return
-    await this.#store.addBackup(fileName, text)
+    await this.#store.addBackup(filename, text)
   }
 
   /**
@@ -936,7 +935,7 @@ export class Sync {
     const prev = await this.#store.getLocal('status')
     const file = await this.#openFile()
     const status: Status = {
-      fileName: file?.name,
+      filename: file?.name,
       lastSyncAt:
         outcome === 'Synced'
           ? Date.now()

@@ -29,5 +29,5 @@ export function notification(
     first?.type === 'Parse'
       ? `${count}, first at line ${first.line}.`
       : `${count} syncing.`
-  return {type: 'Show', title: status.fileName ?? 'Linear Tabs', msg}
+  return {type: 'Show', title: status.filename ?? 'Linear Tabs', msg}
 }

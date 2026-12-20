@@ -51,7 +51,7 @@ export type ChangeSize = {
   ops: number
 }
 
-export type AskSettings = {dontAskBigDiffs: boolean}
+export type AskSettings = {dontAskBigApplies: boolean}
 
 /**
  * the one policy for asking first: the don't-ask setting covers only the
@@ -77,7 +77,7 @@ export function asksFirst(
       return size.ops > 0
     case 'Edit':
       return (
-        !settings.dontAskBigDiffs &&
+        !settings.dontAskBigApplies &&
         (isLarge(size.closing) || isLarge(size.opening))
       )
   }
