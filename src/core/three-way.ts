@@ -247,12 +247,12 @@ function tabKeyOf(unit: readonly string[]): string {
 
 /** a group's name line, or the blank line opening an unnamed group. */
 function isHeading(units: readonly string[][], k: number): boolean {
-  const line = units[k]![0]!
-  if (isBlank(line)) {
+  const ln = units[k]![0]!
+  if (isBlank(ln)) {
     const next = units[k + 1]?.[0]
     return next != null && !isBlank(next) && readIndentLvl(next) >= 1
   }
-  return readIndentLvl(line) === 0 && !isTab(line)
+  return readIndentLvl(ln) === 0 && !isTab(ln)
 }
 
 /** the end of the group headed at k: past its indented units. */
@@ -268,15 +268,15 @@ function groupEnd(units: readonly string[][], k: number): number {
 }
 
 function kindOf(unit: readonly string[]): string {
-  const line = unit[0]!
-  return isBlank(line) ? 'Blank' : isTab(line) ? 'Tab' : 'Heading'
+  const ln = unit[0]!
+  return isBlank(ln) ? 'Blank' : isTab(ln) ? 'Tab' : 'Heading'
 }
 
-function isTab(line: string): boolean {
-  const word = /^\s*(\S+)/.exec(line)?.[1]
+function isTab(ln: string): boolean {
+  const word = /^\s*(\S+)/.exec(ln)?.[1]
   return word != null && isURL(word)
 }
 
-function isBlank(line: string): boolean {
-  return !line.trim()
+function isBlank(ln: string): boolean {
+  return !ln.trim()
 }
