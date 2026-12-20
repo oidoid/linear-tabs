@@ -38,32 +38,27 @@ If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 - Line: one line of the `.tabs` file.
 - Raw line: a line's exact text as read. It's written back unchanged unless what it holds changed.
 - Doc: the parsed file, as windows of groups and tabs, each keeping its raw line.
-- Snap: a snapshot of browser state, with its windows, tabs, and groups read all at once. It's short-lived, taken for one sync and then dropped.
+- Snap: a snapshot of browser state, with its windows, tabs, and tab groups read all at once. It's short-lived, taken for one sync and then dropped.
 - Op: one browser operation, eg open, move, group, or close a tab.
 
 ## Use Cases
 
 Use Linear Tabs if you want to:
 
-- **Edit tabs as text.** Reorder, regroup, or prune dozens of tabs with your editor's search, cut, and paste instead of dragging them one at a time.
-- **Keep a record.** The file is plaintext, so you can search it, diff it, and put it under version control to see how a session changed.
-- **Annotate tabs.** Comments under a tab stay with it, so a reading list can carry notes about why each tab is open.
-- **Plan sessions ahead.** Write a window of tabs before you need them, and the browser opens them when you save.
+- Edit tabs as text. Order, group, add, or prune windows, tabs, and tab groups with your text editor.
+- Annotate tabs. Comments under a tab stay with it, so a reading list can carry notes about why each tab is open.
+- Plan sessions ahead. Write a window of tabs before you need them, and the browser opens them when you save.
 
 Don't use it if you want to:
 
-- **Sync tabs across devices.** Linear Tabs mirrors one browser profile to one file. Pointing two browsers at the same synced file makes them fight over it; use your browser's own sync instead.
-- **Use Firefox or Safari.** Linear Tabs runs only in [Chromium-based browsers](#browser-support).
-- **Avoid granting tab access.** Linear Tabs reads every tab's URL and title. It keeps them on your computer, but if that access is a dealbreaker, this extension isn't for you.
-- **Keep incognito tabs in the file.** Incognito windows are ignored, always.
-
-### Browser Support
-
-Linear Tabs needs Chromium 156 or later: Google Chrome, Chromium, Edge, Brave, Vivaldi, and other Chromium-based browsers should work, though only Chromium is tested. It doesn't work in Firefox or Safari, which don't implement the [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API) that lets an extension keep reading and writing a file you picked.
+- **Sync tabs across devices.** Linear Tabs only mirrors one browser's profile to a file on disk. It never syncs data to the cloud.
+- **Use Firefox or Safari.** Linear Tabs currently only runs in Chromium-based browsers.
+- **Prohibit tab access to extensions.** Linear Tabs reads every tab's URL and title.
+- **Keep incognito tabs in the file.** Incognito mode is currently unsupported. Incognito windows, tabs, and tab groups are unsupported.
 
 ## Install
 
-Building needs [Bun](https://bun.sh); running needs a browser from [Browser Support](#browser-support).
+Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 
 1. Build it: `bun install`, then `bun run build`.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick [`public/`](public/).
@@ -71,11 +66,6 @@ Building needs [Bun](https://bun.sh); running needs a browser from [Browser Supp
 ## Incognito
 
 Incognito windows, tabs, and tab groups are never synced.
-
-- **Off by default:** Chromium runs Linear Tabs in incognito only if you turn on **Allow in Incognito** for it in `chrome://extensions`. Without it, Linear Tabs can't see incognito windows at all.
-- **Ignored when allowed:** an incognito window's tabs, URLs, and titles never reach the `.tabs` file or its backups, and changing them never writes the file.
-- **Untouched by file edits:** a file edit never closes, moves, pins, or regroups an incognito tab, and the tabs and windows it opens always go to normal windows.
-- **Focus still counts:** with access allowed, switching to an incognito window from another app checks the file like any [Chromium window](#the-focus-loop), and an edit applies to normal windows only.
 
 ## Permissions and Privacy
 
@@ -98,7 +88,7 @@ Linear Tabs requires two permissions, plus access to the one file you pick:
 
 Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
-- Browser to file: a change to tabs, groups, or windows marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
+- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: there's no file watcher; browsers don't offer one to extensions. Instead, Linear Tabs checks the file's modified time and size whenever a Chromium window gains focus.
 - Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it. Granting it again needs a click, so syncing waits for **Open File…**, which asks for the stored file with no picker.
 - Losing the handle: clearing the extension's data deletes the handle with everything else, so syncing stops and the options page shows no file.
@@ -195,7 +185,7 @@ Sync starts by snapshotting browser state and matching the parsed file against i
 ```mermaid
 flowchart LR
   doc["<b>Doc</b><br>the parsed file."]
-  snap["<b>Snap</b><br>the browser's windows, tabs, and groups."]
+  snap["<b>Snap</b><br>the browser's windows, tabs, and tab groups."]
   matching["<b>Matching</b><br>file and browser pairs."]
   ops["<b>Ops</b><br>create · move · group · close"]
   browser["<b>Browser</b><br>matching the file."]
