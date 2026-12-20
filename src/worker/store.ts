@@ -5,6 +5,7 @@ import type {Comment, Line} from '../core/model.ts'
 export type Problem =
   | {
       type: 'Parse'
+      /** 1-based. */
       line: number
       code: string
       msg: string
@@ -115,6 +116,7 @@ export type ConfirmOrigin =
   | {
       type: 'Restore'
       backupID: number
+      /** the backup's, in epoch millis. */
       savedAt: number
       filename: string
       /**
