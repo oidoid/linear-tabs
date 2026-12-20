@@ -113,7 +113,12 @@ byID('clear-backups').addEventListener(
 browser.runtime.onMessage.addListener((msg: unknown) => {
   if (isMsg(msg) && msg.type === 'Status') void render()
 })
-await render()
+try {
+  await render()
+} finally {
+  // shown once rendered, so the page first paints at its final layout.
+  document.body.removeAttribute('data-loading')
+}
 
 /** View File's text, under the whole list of file buttons. */
 function isViewOpen(): boolean {

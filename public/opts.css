@@ -1,4 +1,9 @@
 /* the options page's own rules, after the shared pages.css. */
+/* room for a scrollbar always, so backups growing the page past the window
+   don't shift the centered page sideways. */
+html {
+  scrollbar-gutter: stable;
+}
 /* text boxes never wrap or widen the page: a long line scrolls sideways. */
 pre {
   background: var(--fill);
