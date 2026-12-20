@@ -2,7 +2,7 @@ import {expect, test} from 'bun:test'
 import type {Closing} from '../core/diff.ts'
 import {listText} from '../core/listing.ts'
 import {parse} from '../core/parse.ts'
-import {FakeBrowser} from '../test/fake-browser.ts'
+import {FakeBrowser, fakeOwnOrigin} from '../test/fake-browser.ts'
 import {rejection} from '../test/rejection.ts'
 import {
   Env,
@@ -1769,6 +1769,21 @@ test(
     expect(env.asked.at(-1)?.origin.type).toBe('FirstApply')
     await env.sync.answerConfirm(env.asked.at(-1)!.hash, true)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  }
+)
+
+test(
+  'storage: a first apply keeps the options page open, since Chromium drops ' +
+    "the file's access once Linear Tabs' last page closes",
+  async () => {
+    const opts = `${fakeOwnOrigin}opts.html`
+    const env = new Env(`${opts} Linear Tabs\n`, 'https://a/\n')
+    await env.sync.switchFile()
+    expect(env.asked.at(-1)?.origin.type).toBe('FirstApply')
+    await env.sync.answerConfirm(env.asked.at(-1)!.hash, true)
+    expect(env.urls()).toStrictEqual(['https://a/', opts])
+    expect(env.problems()).toStrictEqual([])
+    expect(env.file.text).toBe(`https://a/\n${opts} Linear Tabs\n`)
   }
 )
 

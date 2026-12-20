@@ -2,7 +2,7 @@ import {afterEach, expect, test} from 'bun:test'
 import {apply} from '../core/execute.ts'
 import type {Doc} from '../core/model.ts'
 import {parse} from '../core/parse.ts'
-import {FakeBrowser} from '../test/fake-browser.ts'
+import {FakeBrowser, fakeOwnOrigin} from '../test/fake-browser.ts'
 import {FakeChrome} from '../test/fake-chrome.ts'
 import {ChromeStrip} from './browser-state.ts'
 
@@ -45,6 +45,15 @@ test(
     expect(snap.groups).toStrictEqual([])
   }
 )
+
+test("browser state: only Linear Tabs' own pages read as own", async () => {
+  const snap = await stripOver(
+    FakeBrowser.of(
+      `${fakeOwnOrigin}opts.html\nchrome-extension://other-id/opts.html\n`
+    )
+  ).querySnap()
+  expect(snap.wins[0]!.tabs.map(tab => tab.own)).toStrictEqual([true, false])
+})
 
 test(
   'browser state: a sync through Chromium leaves an incognito window, its ' +

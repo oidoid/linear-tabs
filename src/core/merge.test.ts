@@ -473,7 +473,8 @@ function snapOf(
         url: tab.url,
         title: tab.title,
         pinned: tab.pinned ?? false,
-        groupID: tab.groupID ?? -1
+        groupID: tab.groupID ?? -1,
+        own: false
       }))
     })),
     groups: groups.map(([groupID, title]) => ({

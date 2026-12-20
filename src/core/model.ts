@@ -116,6 +116,11 @@ export type TabSnap = {
   pinned: boolean
   /** -1 when ungrouped, as Chromium reports it. */
   groupID: number
+  /**
+   * Linear Tabs' own page, eg its options page, which a sync never closes:
+   * Chromium drops the file's access once the extension's last page closes.
+   */
+  own: boolean
 }
 
 export type GroupSnap = {

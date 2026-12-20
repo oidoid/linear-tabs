@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {FakeBrowser} from '../test/fake-browser.ts'
+import {FakeBrowser, fakeOwnOrigin} from '../test/fake-browser.ts'
 import {fmtReading} from '../test/reading.ts'
 import {diff, readClosing, readOpening, readOtherChanges} from './diff.ts'
 import {apply} from './execute.ts'
@@ -217,6 +217,25 @@ test('diff: closing counts tabs and windows', async () => {
   })
 })
 
+test(
+  "diff: Linear Tabs' own page never closes, nor counts as closing, since " +
+    "Chromium drops the file's access once the last one closes",
+  async () => {
+    const opts = `${fakeOwnOrigin}opts.html`
+    const browser = FakeBrowser.of(`${opts}\nhttps://x/\n\n${opts}\n`)
+    const doc = read('https://a/\n')
+    const closing = readClosing(await browser.querySnap(), doc)
+    expect({
+      tabs: closing.tabs.map(tab => tab.url),
+      wins: closing.wins.length
+    }).toStrictEqual({tabs: ['https://x/'], wins: 0})
+    expect(await apply(doc, browser)).toStrictEqual([])
+    expect(browser.wins.map(win => win.tabs.map(tab => tab.url))).toStrictEqual(
+      [['https://a/', opts], [opts]]
+    )
+  }
+)
+
 test('diff: a big shuffle converges', async () => {
   await sync(
     'pin\n  https://p/\nhttps://a/\nwork\n  https://b/\n  https://c/\n\n' +
@@ -415,7 +434,8 @@ function randomText(rnd: () => number): string {
         url: urls[pick(urls.length)]!,
         title: '',
         pinned,
-        groupID: group
+        groupID: group,
+        own: false
       })
     }
     for (let p = pick(3) - 1; p > 0; p--) add(true, -1)

@@ -61,7 +61,9 @@ export function listChanges(
   for (const snapWin of snap.wins) {
     const win = docWinBySnap.get(snapWin)
     if (win) at = doc.wins.indexOf(win) + 1
-    else placed.push({after: at, lines: closingWin(snap, snapWin)})
+    // Linear Tabs' own pages stay, so they never list (`TabSnap.own`).
+    else if (snapWin.tabs.some(tab => !tab.own))
+      placed.push({after: at, lines: closingWin(snap, snapWin)})
   }
   const lines: ListLine[] = []
   for (let i = 0; i <= blocks.length; i++) {
@@ -107,7 +109,7 @@ function reusedWin(
   const tabs = snapWin.tabs
   for (let at = 0; at < tabs.length;) {
     const tab = tabs[at]!
-    if (matchedTabs.has(tab)) {
+    if (tab.own || matchedTabs.has(tab)) {
       at++
       continue
     }
@@ -116,6 +118,7 @@ function reusedWin(
     let end = at + 1
     while (
       end < tabs.length &&
+      !tabs[end]!.own &&
       !matchedTabs.has(tabs[end]!) &&
       blockKey(tabs[end]!) === key
     )
@@ -222,7 +225,7 @@ function newWin(win: Readonly<Win>): ListLine[] {
 
 /**
  * a browser window nothing in the file reuses: every line marked -, in browser
- * order.
+ * order, but for Linear Tabs' own pages, which keep the window open.
  */
 function closingWin(
   snap: Readonly<Snap>,
@@ -230,17 +233,15 @@ function closingWin(
 ): ListLine[] {
   const active =
     snapWin.tabs.find(tab => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0]
+  const text = `Window - ${active ? cleanName(active.title) || active.url : ''}`
   const lines: ListLine[] = [
-    {
-      mark: '-',
-      indent: '',
-      kind: 'Window',
-      text: `Window - ${active ? cleanName(active.title) || active.url : ''}`,
-      winID: snapWin.id
-    }
+    snapWin.tabs.some(tab => tab.own)
+      ? {mark: ' ', indent: '', kind: 'Window', text}
+      : {mark: '-', indent: '', kind: 'Window', text, winID: snapWin.id}
   ]
   let block: string | undefined
   for (const tab of snapWin.tabs) {
+    if (tab.own) continue
     const key = blockKey(tab)
     if (key !== block && key != null) lines.push(closingGroup(snap, tab))
     block = key

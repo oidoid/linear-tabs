@@ -10,6 +10,7 @@ export class ChromeStrip implements TabStrip {
     ])
     const normal = wins.filter(win => !win.incognito)
     const winIDs = new Set(normal.map(win => win.id))
+    const ownOrigin = browser.runtime.getURL('')
     return {
       wins: normal.map(win => ({
         id: win.id!,
@@ -24,7 +25,8 @@ export class ChromeStrip implements TabStrip {
               url,
               title: tab.title ?? '',
               pinned: tab.pinned,
-              groupID: tab.groupId
+              groupID: tab.groupId,
+              own: url.startsWith(ownOrigin)
             }
           ]
         })

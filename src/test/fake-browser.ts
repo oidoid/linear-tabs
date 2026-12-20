@@ -13,6 +13,9 @@ export type FakeTab = {
   groupID: number
 }
 
+/** Linear Tabs' own pages' origin, as `browser.runtime.getURL('')` gives it. */
+export const fakeOwnOrigin: string = 'chrome-extension://linear-tabs-id/'
+
 /** what Chromium reports for a tab opened with no URL. */
 const newTabPageURL: string = 'chrome://newtab/'
 
@@ -82,7 +85,10 @@ export class FakeBrowser implements TabStrip {
     return {
       wins: this.wins.map(win => ({
         id: win.id,
-        tabs: win.tabs.map(tab => ({...tab})),
+        tabs: win.tabs.map(tab => ({
+          ...tab,
+          own: tab.url.startsWith(fakeOwnOrigin)
+        })),
         activeTabID: undefined
       })),
       groups: [...this.groups].map(([id, group]) => ({id, ...group}))

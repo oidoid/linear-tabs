@@ -1,4 +1,5 @@
 import type {FakeBrowser, FakeWin} from './fake-browser.ts'
+import {fakeOwnOrigin} from './fake-browser.ts'
 
 /**
  * the `browser.*` calls ChromeStrip makes, over a FakeBrowser that, unlike
@@ -11,6 +12,9 @@ export class FakeChrome {
   readonly windows: FakeWindows
   readonly tabGroups: FakeTabGroups
   readonly tabs: FakeTabs
+  readonly runtime: {readonly getURL: (path: string) => string} = {
+    getURL: path => `${fakeOwnOrigin}${path}`
+  }
 
   constructor(fake: FakeBrowser) {
     const calls = new Calls(fake, this.touched)

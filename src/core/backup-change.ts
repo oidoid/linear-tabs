@@ -69,7 +69,8 @@ export function snapOf(doc: Readonly<Doc>): Snap {
           url: tab.url,
           title: tab.title,
           pinned,
-          groupID
+          groupID,
+          own: false
         })
     }
     wins.push({id: winID, tabs, activeTabID: undefined})

@@ -40,4 +40,5 @@ https://h.example.com Example H in a New Window
 - A lone space in an indent is half a level, and a ⇥ is always a whole one. A line with a half level is an error (E3), except a comment, which keeps the whitespace past its level as part of its text.
 - Comments and formatting are preserved on write for unchanged windows, tabs, and tab groups, except for normalization.
 - A window that starts with an unnamed group needs at least two blank lines before it. The first window starts with one by indenting the file's first line.
+- Linear Tabs' own pages, such as its options page, are written like any tab but never closed when the file leaves them out, since Chromium drops the file's access once the last one closes.
 - In group names, `\` escapes the next character, so `Work\:` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.

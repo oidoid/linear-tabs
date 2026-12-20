@@ -323,7 +323,7 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
   const matched = new Set(matching.tabs.values())
   const closing = [
     ...snap.wins.flatMap(win =>
-      win.tabs.filter(tab => !matched.has(tab)).map(tab => tab.id)
+      win.tabs.filter(tab => !tab.own && !matched.has(tab)).map(tab => tab.id)
     ),
     ...blanks
   ]
@@ -342,9 +342,9 @@ export function readClosing(snap: Readonly<Snap>, doc: Readonly<Doc>): Closing {
   const reused = new Set(matching.wins.values())
   const tabs = snap.wins
     .flatMap(win => win.tabs)
-    .filter(tab => !matchedTabs.has(tab))
+    .filter(tab => !tab.own && !matchedTabs.has(tab))
   const wins = snap.wins.flatMap((win, i) =>
-    !reused.has(win) && win.tabs.every(tab => !matchedTabs.has(tab))
+    !reused.has(win) && win.tabs.every(tab => !tab.own && !matchedTabs.has(tab))
       ? [
           {
             position: i + 1,

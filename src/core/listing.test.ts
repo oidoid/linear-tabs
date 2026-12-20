@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {FakeBrowser} from '../test/fake-browser.ts'
+import {FakeBrowser, fakeOwnOrigin} from '../test/fake-browser.ts'
 import {readClosing, readOpening} from './diff.ts'
 import {
   listChanges,
@@ -181,6 +181,42 @@ test(
     expect(listText(listChanges(active, doc))).toBe(
       ['- Window - X', '-   https://w/ W', '-   https://x/ X'].join('\n')
     )
+  }
+)
+
+test(
+  "listing: Linear Tabs' own page never lists as closing, in a window the " +
+    'file reuses or one of its own',
+  async () => {
+    const opts = `${fakeOwnOrigin}opts.html`
+    expect(
+      await changes(
+        `https://a/ A\n${opts} Linear Tabs\n\n${opts} Linear Tabs\n`,
+        'https://b/ B\n'
+      )
+    ).toStrictEqual({
+      text: ['  Window - A', '-   https://a/ A', '+   https://b/ B'].join('\n'),
+      closes: [0, 1],
+      opens: [0, 1]
+    })
+  }
+)
+
+test(
+  "listing: a window the file leaves out, kept open by Linear Tabs' own " +
+    "page, isn't marked closing on its heading",
+  async () => {
+    const opts = `${fakeOwnOrigin}opts.html`
+    expect(
+      await changes(
+        `https://a/ A\n\nhttps://w/ W\n${opts} Linear Tabs\n`,
+        'https://a/ A\n'
+      )
+    ).toStrictEqual({
+      text: ['  Window - W', '-   https://w/ W'].join('\n'),
+      closes: [0, 1],
+      opens: [0, 0]
+    })
   }
 )
 
