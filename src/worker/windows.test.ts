@@ -30,6 +30,24 @@ function newWatch(opts: {
 
 const normal = {id: 1, type: 'normal', incognito: false} satisfies WinInfo
 const popup = {id: 2, type: 'popup', incognito: false} satisfies WinInfo
+const incognito = {id: 3, type: 'normal', incognito: true} satisfies WinInfo
+
+test(
+  "windows: a tab moved or a group changed in an incognito window isn't a " +
+    'browser change; one in a normal window is',
+  async () => {
+    const {watch, calls} = newWatch({
+      open: [normal, incognito],
+      promptPage: false,
+      pending: false
+    })
+    await watch.onWinEvent(incognito.id, 'Structure')
+    await watch.onWinEvent(incognito.id, 'Title')
+    expect(calls).toStrictEqual([])
+    await watch.onWinEvent(normal.id, 'Title')
+    expect(calls).toStrictEqual(['Title'])
+  }
+)
 
 test(
   'windows: a restarted worker treats the confirm closing by its X as a ' +

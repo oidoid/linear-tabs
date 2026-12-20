@@ -11,8 +11,8 @@ export type Msg =
   /** Clear Backups…, which asks in the prompt window first. */
   | {type: 'ClearBackups'}
   /**
-   * syncing by hand: Read File… and Write File…, which ask first (readme:
-   * Syncing by Hand).
+   * in manual sync: Read File… and Write File…, which ask first (readme:
+   * Manual Sync).
    */
   | {type: 'Read'}
   | {type: 'Write'}
@@ -20,7 +20,7 @@ export type Msg =
    * the Manual syncs only setting unchecked: asks before sync runs on its own
    * again.
    */
-  | {type: 'EndByHand'}
+  | {type: 'EndManualSync'}
   | {
       type: 'ConfirmAnswer'
       hash: string

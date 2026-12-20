@@ -72,8 +72,8 @@ browser.runtime.onMessage.addListener(async (msg: unknown) => {
       return await sync.read()
     case 'Write':
       return await sync.write()
-    case 'EndByHand':
-      await sync.endByHand()
+    case 'EndManualSync':
+      await sync.endManualSync()
       return await refreshPages()
     case 'Restore':
       return await sync.restore(msg.backupID)
@@ -125,20 +125,33 @@ browser.tabs.onRemoved.addListener((_tabID, info) =>
     await sync.onBrowserEvent('Structure')
   })()
 )
+browser.tabs.onMoved.addListener((_tabID, info) =>
+  fire(async () => await winWatch.onWinEvent(info.windowId, 'Structure'))()
+)
+browser.tabs.onAttached.addListener((_tabID, info) =>
+  fire(async () => await winWatch.onWinEvent(info.newWindowId, 'Structure'))()
+)
+browser.tabs.onDetached.addListener((_tabID, info) =>
+  fire(async () => await winWatch.onWinEvent(info.oldWindowId, 'Structure'))()
+)
+browser.tabs.onReplaced.addListener(addedTabID =>
+  fire(async () => {
+    const tab = await browser.tabs.get(addedTabID)
+    await winWatch.onWinEvent(tab.windowId, 'Structure')
+  })()
+)
 for (const ev of [
-  browser.tabs.onMoved,
-  browser.tabs.onAttached,
-  browser.tabs.onDetached,
-  browser.tabs.onReplaced,
   browser.tabGroups.onCreated,
   browser.tabGroups.onRemoved,
   browser.tabGroups.onMoved
-] as const)
-  (ev as {addListener(callback: () => void): void}).addListener(
-    () => void sync.onBrowserEvent('Structure')
+])
+  ev.addListener(group =>
+    fire(async () => await winWatch.onWinEvent(group.windowId, 'Structure'))()
   )
-browser.tabGroups.onUpdated.addListener(
-  () => void sync.onBrowserEvent('Structure')
+// also a collapse or color change, which the file doesn't hold, so like a
+// title it's written but never wins (readme: Which Side Wins).
+browser.tabGroups.onUpdated.addListener(group =>
+  fire(async () => await winWatch.onWinEvent(group.windowId, 'Title'))()
 )
 browser.windows.onFocusChanged.addListener(
   winID => void sync.onFocusChanged(winID)

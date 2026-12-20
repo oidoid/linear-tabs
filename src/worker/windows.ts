@@ -13,7 +13,7 @@ export type WinWatchDeps = {
   promptPageOpen(): Promise<boolean>
   /** whether a confirmation waits for an answer, from the session store. */
   confirmPending(): Promise<boolean>
-  onBrowserEvent(kind: 'Structure'): Promise<void>
+  onBrowserEvent(kind: 'Structure' | 'Title'): Promise<void>
   onPromptClosed(): Promise<void>
 }
 
@@ -40,6 +40,15 @@ export class WinWatch {
   async isIgnored(winID: number): Promise<boolean> {
     await this.#ready
     return this.#ignored.has(winID)
+  }
+
+  /**
+   * a tab or group change in a window, unless the window is ignored: changing
+   * an incognito window never writes the file (readme: Use).
+   */
+  async onWinEvent(winID: number, kind: 'Structure' | 'Title'): Promise<void> {
+    if (await this.isIgnored(winID)) return
+    await this.#deps.onBrowserEvent(kind)
   }
 
   async onCreated(win: Readonly<WinInfo>): Promise<void> {
