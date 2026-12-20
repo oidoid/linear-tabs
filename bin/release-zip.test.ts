@@ -1,5 +1,14 @@
 import {expect, test} from 'bun:test'
-import {licensePath, readReleaseFiles, zip} from './release-zip.ts'
+import {mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {
+  licensePath,
+  readReleaseFiles,
+  releaseDir,
+  writeReleaseDir,
+  zip
+} from './release-zip.ts'
 
 test(
   'release: the zip carries the license at its top, beside the built ' +
@@ -60,3 +69,34 @@ function readZip(bin: Uint8Array<ArrayBuffer>): {[name: string]: string} {
   }
   return files
 }
+
+test('release: the release folder holds exactly the files, nothing stale', async () => {
+  const dir = `${await mkdtemp(join(tmpdir(), 'linear-tabs-release-'))}/`
+  try {
+    await Bun.write(`${dir}dist/old.js`, 'stale\n')
+    await writeReleaseDir(
+      [
+        {name: 'license.text', bin: new TextEncoder().encode('l\n')},
+        {name: 'dist/worker/index.js', bin: new TextEncoder().encode('w\n')}
+      ],
+      dir
+    )
+    const names = [...new Bun.Glob('**').scanSync({cwd: dir})].sort()
+    expect(names).toStrictEqual(['dist/worker/index.js', 'license.text'])
+    expect(await Bun.file(`${dir}dist/worker/index.js`).text()).toBe('w\n')
+  } finally {
+    await rm(dir, {recursive: true, force: true})
+  }
+})
+
+test('release: git keeps the release folder, built files and all', async () => {
+  const paths = [
+    `${releaseDir}manifest.json`,
+    `${releaseDir}dist/worker/index.js`,
+    `${releaseDir}license.text`
+  ]
+  const ignored = await Bun.$`git check-ignore --no-index ${paths}`
+    .nothrow()
+    .quiet()
+  expect(ignored.stdout.toString()).toBe('')
+})
