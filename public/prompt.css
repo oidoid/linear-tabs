@@ -1,0 +1,41 @@
+/* the prompt window's own rules, after the shared pages.css. */
+/* the confirm popup: a full-height column, its list taking the height left
+   above the buttons. */
+.confirm {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  /* centered, as the options page is, when the window is resized wider. */
+  margin: 0 auto;
+  padding: 1rem;
+}
+.confirm h1 {
+  font-size: 1.375rem;
+  margin: 0 0 0.5rem;
+}
+#intro {
+  color: var(--muted);
+  margin: 0 0 0.75rem;
+}
+.change h2,
+#other h2 {
+  border-bottom: none;
+  font-size: 0.9375rem;
+  margin: 0.75rem 0 0.375rem;
+}
+/* the lists themselves are the column's flex items, so their minimum holds. */
+.confirm > .change {
+  display: contents;
+}
+#note {
+  color: var(--muted);
+  margin: 0.25rem 0;
+  min-height: 1.4em;
+}
+/* a list for screen readers, with no visible markers, as Errors is. */
+#other ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}

@@ -1,4 +1,4 @@
-import type {Confirmation} from '../worker/store.ts'
+import type {Confirmation} from '../../worker/store.ts'
 
 /**
  * what a prompt page showing one question does now: the worker may have

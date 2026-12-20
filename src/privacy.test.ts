@@ -4,8 +4,8 @@ import {expect, test} from 'bun:test'
 // dependencies included, so new code can't add a network call unnoticed.
 const entrypoints: readonly string[] = [
   'src/worker/index.ts',
-  'src/pages/opts.ts',
-  'src/pages/prompt.ts'
+  'src/ui/opts/opts.ts',
+  'src/ui/prompt/prompt.ts'
 ]
 
 test('privacy: the built extension has no network APIs', async () => {
