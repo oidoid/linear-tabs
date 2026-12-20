@@ -781,7 +781,7 @@ export class Sync {
       // the stamp isn't saved, so nothing else reads the file as done.
       const confirmation: Confirmation = {
         hash: current.stamp.hash,
-        // the question names every side that changes, not just the large one.
+        // the question names every side that changes, not just the big one.
         closing: toChange(closing),
         opening: toChange(opening),
         lines: listChanges(snap, doc),

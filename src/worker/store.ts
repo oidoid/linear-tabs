@@ -86,7 +86,7 @@ export type SessionValues = {
   lastWriteAt: number
   /** a parse error pauses syncing until the file changes. */
   paused: boolean
-  /** the large edit waiting on the prompt page. */
+  /** the big edit waiting on the prompt page. */
   pendingConfirm: Confirmation
   commentsByTabID: ReadonlyMap<number, Comment[]>
   gapsByWinID: ReadonlyMap<number, Line[]>

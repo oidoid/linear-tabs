@@ -42,7 +42,7 @@ export const changeOrigins: readonly ChangeOrigin[] = [
  * a file edit closing or opening more tabs than this asks, unless the don't-ask
  * setting is on.
  */
-const largeEditTabs: number = 10
+const bigEditTabs: number = 10
 
 export type ChangeSize = {
   closing: {tabs: number; wins: number}
@@ -78,14 +78,14 @@ export function asksFirst(
     case 'Edit':
       return (
         !settings.dontAskBigApplies &&
-        (isLarge(size.closing) || isLarge(size.opening))
+        (isBig(size.closing) || isBig(size.opening))
       )
   }
 }
 
-function isLarge(change: {
+function isBig(change: {
   readonly tabs: number
   readonly wins: number
 }): boolean {
-  return change.tabs > largeEditTabs || change.wins > 0
+  return change.tabs > bigEditTabs || change.wins > 0
 }
