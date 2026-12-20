@@ -1,5 +1,12 @@
 import {expect, test} from 'bun:test'
-import {keysToPrune, maxBackups, upgradeDB, type UpgradingDB} from './store.ts'
+import {
+  committed,
+  type Committing,
+  keysToPrune,
+  maxBackups,
+  upgradeDB,
+  type UpgradingDB
+} from './store.ts'
 
 test('store: 50 backups are kept, the oldest pruned first', () => {
   expect(maxBackups).toBe(50)
@@ -62,3 +69,25 @@ test('store: a version 2 database keeps its backups', () => {
   upgradeDB(fakeDB(stores), 2)
   expect(stores.get('backups')).toBe(backups)
 })
+
+test(
+  'store: a backup write settles when its transaction commits or ' + 'aborts',
+  async () => {
+    const transaction = (): Committing & EventTarget =>
+      Object.assign(new EventTarget(), {error: null})
+    const ok = transaction()
+    const saved = committed(ok)
+    ok.dispatchEvent(new Event('complete'))
+    expect(await saved).toBeUndefined()
+    for (const type of ['error', 'abort']) {
+      const failed = transaction()
+      const lost = committed(failed)
+      failed.dispatchEvent(new Event(type))
+      const msg = await lost.then(
+        () => 'saved',
+        (err: unknown) => (err instanceof Error ? err.message : String(err))
+      )
+      expect(msg).toBe('IndexedDB write failed')
+    }
+  }
+)
