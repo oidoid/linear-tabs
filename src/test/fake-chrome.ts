@@ -4,7 +4,7 @@ import type {FakeBrowser, FakeWin} from './fake-browser.ts'
  * the `browser.*` calls ChromeStrip makes, over a FakeBrowser that, unlike
  * its own querySnap(), reports incognito windows too, as Chromium does to an
  * extension allowed in incognito. touched lists each call that reaches an
- * incognito window, tab, or group.
+ * incognito window, tab, or tab group.
  */
 export class FakeChrome {
   readonly touched: string[] = []

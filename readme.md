@@ -6,6 +6,27 @@ A Chromium extension to mirror every browser window, tab, and tab group to one p
 - Change tabs in the browser, and Linear Tabs rewrites the file.
 - Comments under a tab survive, and so does the file's formatting for anything unchanged.
 
+```tabs
+Pin
+  https://mail.example.com/ Inbox
+https://docs.example.com/ Docs
+  A comment about the Docs tab.
+Reading
+  https://bun.sh/ Bun
+  https://nodejs.org/ Node.js
+
+  https://example.com/ A tab in an unnamed group
+
+
+https://example.org/ A tab in a second window
+```
+
+A group name typed by hand that starts with a URL, eg `Work: Q3` or `https://a.example/ notes`, reads as a tab, and its tabs as comments, since any scheme is a URL. Escape it, eg `Work\: Q3`.
+
+The format is specified in [`docs/spec.md`](docs/spec.md).
+
+If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
+
 ## Terminology
 
 - Window: a browser window. In the file, windows are separated by blank lines.
@@ -19,32 +40,96 @@ A Chromium extension to mirror every browser window, tab, and tab group to one p
 - Line: one line of the `.tabs` file.
 - Raw line: a line's exact text as read. It's written back unchanged unless what it holds changed.
 - Doc: the parsed file, as windows of groups and tabs, each keeping its raw line.
-- Snap: a snapshot of browser state, with its windows, tabs, and groups read all at once. It's short-lived, taken for one sync and then dropped.
+- Snap: a snapshot of browser state, with its windows, tabs, and tab groups read all at once. It's short-lived, taken for one sync and then dropped.
 - Op: one browser operation, eg open, move, group, or close a tab.
+
+## Use Cases
+
+Use Linear Tabs if you want to:
+
+- **Edit tabs as plaintext.** Order, group, add, or prune windows, tabs, and tab groups with your text editor.
+- **Keep a record.** The file is plaintext, so you can search it, diff it, and put it under version control to see how a session changed.
+- **Annotate tabs.** Comments under a tab stay with it, so a reading list can carry notes about why each tab is open.
+
+Don't use it if you want to:
+
+- Sync tabs across devices. Linear Tabs only mirrors one browser's profile to a file on disk. It never syncs data to the cloud.
+- Use Firefox or Safari. Linear Tabs currently only runs in Chromium-based browsers.
+- Prohibit tab access to extensions. Linear Tabs reads every tab's URL and title.
+- Keep incognito tabs in the file. Incognito mode is currently unsupported. Incognito windows, tabs, and tab groups are unsupported.
+
+## Incognito
+
+Incognito windows, tabs, and tab groups are never synced.
 
 ## Permissions and Privacy
 
-Linear Tabs requires two permissions:
-
-| Permission  | Why                                                                                              | Warning                                           |
-| ----------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
-| `tabs`      | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. | Chromium warns it can read your browsing history. |
-| `tabGroups` | Reading, creating, renaming, and moving tab groups.                                              | None.                                             |
-
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 
-Incognito windows, tabs, and tab groups are never synced.
+- **No network requests:** no analytics, telemetry, or accounts, and no servers. A test checks that the built extension calls no network API and asks for no host access. Opening the tabs your file lists is the only traffic it causes, as if you'd opened them yourself.
+- **Works offline:** syncing needs only the browser and your file.
+- **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state such as a pending confirmation, all in its own IndexedDB on your computer.
+- **Incognito is ignored**, even when allowed, as described under [Incognito](#incognito).
+
+Linear Tabs requires two permissions, plus access to the one file you pick:
+
+| Permission                      | Why                                                                                                                                                | How it's granted                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `tabs`                          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. Chromium warns it can read your browsing history. | At install, from the manifest. Chromium shows the warning and you accept it. |
+| `tabGroups`                     | Reading, creating, renaming, and moving tab groups.                                                                                                | At install, from the manifest, with no warning.                              |
+| File access, granted on picking | Reading and writing the one file you pick. Linear Tabs asks for no other file or folder.                                                           | When you pick or create the file.                                            |
 
 ## File Access
 
 Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
-- Browser to file: a change to tabs, groups, or windows marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
+- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: there's no file watcher; browsers don't offer one to extensions. Instead, Linear Tabs checks the file's modified time and size whenever a Chromium window gains focus.
 - Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it. Granting it again needs a click, so syncing waits for **Open File…**, which asks for the stored file with no picker.
 - Losing the handle: clearing the extension's data deletes the handle with everything else, so syncing stops and the options page shows no file.
 
-## Parsing
+### The Focus Loop
+
+| When                                                | Linear Tabs                                                                                |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A window, tab, or tab group changes                 | Writes the file 500 ms after the last change, at most once a second.                       |
+| Chromium reports losing focus                       | Writes a pending change right away.                                                        |
+| Any Chromium window gains focus                     | Checks the file's modified time and size, and reads and applies it only if either changed. |
+| Browser startup, extension reload, or a file picked | Reads the file.                                                                            |
+
+None of these happen while **Manual syncs only.** is checked.
+
+## Develop
+
+### Install
+
+Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
+
+1. Build it: `bun install`, then `bun run build`.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick [`public/`](public/).
+
+### Commands
+
+| Command           | Use                                               |
+| ----------------- | ------------------------------------------------- |
+| `bun run test`    | Check everything before a PR.                     |
+| `bun test`        | Run the unit tests.                               |
+| `bun lint`        | Lint.                                             |
+| `bun run build`   | Build the extension into `public/`.               |
+| `bun run release` | Release a new version, as in [Publish](#publish). |
+| `bun run start`   | Rebuild on every change.                          |
+| `bun fmt`         | Format everything.                                |
+
+### Publish
+
+Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads to the store automatically.
+
+1. `bun run release <version>`, with a version newer than the highest `v<version>` git tag, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test`, writes the version to `package.json` and commits it only once the tests pass, then builds and zips `public/` and the license. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
+2. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under **Package**, and update the listing and screenshots if they changed.
+3. Submit for review.
+4. Publish the draft GitHub release once the store accepts it.
+
+### Parsing
 
 Parsing splits a `.tabs` file into lines and builds a document tree, keeping each line's raw text for writing back. The [spec](docs/spec.md) defines the format.
 
@@ -59,9 +144,9 @@ flowchart LR
   kinds -- build --> doc
 ```
 
-## .tabs ↔ Browser Sync
+### .tabs ↔ Browser Sync
 
-Sync starts by snapshotting browser state and matching the parsed file against it. Each window, group, and tab in the file is paired with one in the browser where it can be:
+Sync starts by snapshotting browser state and matching the parsed file against it. Each window, tab, and tab group in the file is paired with one in the browser where it can be:
 
 - Tabs pair by URL, never by title: copies of a URL pair in order within a window, then leftovers pair across windows. All new tab pages count as one URL.
 - Groups pair by the tabs they share, then by name, then by position in the window.
@@ -70,7 +155,7 @@ Sync starts by snapshotting browser state and matching the parsed file against i
 ```mermaid
 flowchart LR
   doc["<b>Doc</b><br>the parsed file."]
-  snap["<b>Snap</b><br>the browser's windows, tabs, and groups."]
+  snap["<b>Snap</b><br>the browser's windows, tabs, and tab groups."]
   matching["<b>Matching</b><br>file and browser pairs."]
   ops["<b>Ops</b><br>create · move · group · close"]
   browser["<b>Browser</b><br>matching the file."]
@@ -86,14 +171,9 @@ From the file to the browser, the [diff](src/core/diff.ts) turns the pairing int
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `https\://a.example/` and `\pin`.
 
-## Publish
+## Contributing
 
-Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads to the store automatically.
-
-1. `bun run release <version>`, with a version newer than the highest `v<version>` git tag, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test`, writes the version to `package.json` and commits it only once the tests pass, then builds and zips `public/` and the license. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
-2. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under **Package**, and update the listing and screenshots if they changed.
-3. Submit for review.
-4. Publish the draft GitHub release once the store accepts it.
+Bug reports and feature requests are welcome. Linear Tabs is mostly closed to code contributions due to time constraints, so please open an issue for the bug or feature you'd like to contribute before starting work on it.
 
 ## Copyright and License
 

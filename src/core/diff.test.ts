@@ -263,7 +263,7 @@ async function sync(from: string | FakeBrowser, to: string): Promise<void> {
 }
 
 /**
- * no tab, group, or window that could be reused is closed and replaced: each
+ * no window, tab, or tab group that could be reused is closed and replaced: each
  * URL closes and opens only its surplus, and nothing is created where one
  * holding a closed tab went away.
  */
@@ -464,7 +464,7 @@ test('diff: a file of a lone pinned new tab pins a new tab', async () => {
   await sync('https://a/\n', 'pin\n  about:blank\n')
 })
 
-// reuse: a tab, group, or window that can be matched is never closed and
+// reuse: a window, tab, or tab group that can be matched is never closed and
 // recreated (readme: .tabs ↔ Browser Sync). sync() also checks the counts.
 
 test('reuse: a tab moved to another window keeps its ID', async () => {
