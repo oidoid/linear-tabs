@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Linear Tabs</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="pages.css" />
+    <script type="module" src="dist/pages/opts.js"></script>
+  </head>
+  <body>
+    <h1><img class="logo" src="icon.svg" alt="" />Linear Tabs</h1>
+
+    <section>
+      <h2><code>.tabs</code> File</h2>
+      <p id="file"></p>
+      <div class="file-buttons">
+        <button id="open" aria-describedby="open-tip">Open File…</button>
+        <span id="open-tip" class="tip"
+          >Pick a .tabs file to sync; the browser updates if you confirm. Enable
+          "Allow on every visit" if prompted to skip future confirmations.</span
+        >
+        <button id="create" aria-describedby="create-tip">Create File…</button>
+        <span id="create-tip" class="tip"
+          >Make a new .tabs file from your current tabs.</span
+        >
+        <button
+          id="view"
+          class="toggle"
+          aria-expanded="false"
+          aria-controls="file-text"
+          aria-describedby="view-tip"
+          disabled
+        >
+          View File
+        </button>
+        <span id="view-tip" class="tip">Open or create a file first.</span>
+        <button id="read" aria-describedby="read-tip" disabled>
+          Read File…
+        </button>
+        <span id="read-tip" class="tip">Turn on manual sync to use.</span>
+        <button id="write" aria-describedby="write-tip" disabled>
+          Write File…
+        </button>
+        <span id="write-tip" class="tip">Turn on manual sync to use.</span>
+      </div>
+      <pre id="file-text" hidden></pre>
+    </section>
+
+    <section>
+      <h2>Settings</h2>
+      <p>
+        <label
+          ><input
+            id="dont-ask-big-applies"
+            type="checkbox"
+            aria-labelledby="dont-ask-big-applies-name"
+            aria-describedby="dont-ask-big-applies-detail"
+          />
+          <span
+            ><span id="dont-ask-big-applies-name"
+              >Don't ask before a text edit closes or opens more than 10 tabs or
+              a window.</span
+            ><span id="dont-ask-big-applies-detail" class="tip"
+              >Only for automatic syncs.</span
+            ></span
+          ></label
+        >
+      </p>
+      <p>
+        <label
+          ><input
+            id="manual-sync-only"
+            type="checkbox"
+            aria-labelledby="manual-sync-only-name"
+            aria-describedby="manual-sync-only-detail"
+          />
+          <span
+            ><span id="manual-sync-only-name">Manual syncs only.</span
+            ><span id="manual-sync-only-detail" class="tip"
+              >When enabled, Read File updates the browser and Write File
+              updates the tabs file.</span
+            ></span
+          ></label
+        >
+      </p>
+      <p>
+        <label
+          ><input
+            id="disable-backups"
+            type="checkbox"
+            aria-labelledby="disable-backups-name"
+            aria-describedby="disable-backups-detail"
+          />
+          <span
+            ><span id="disable-backups-name">Disable backups.</span
+            ><span id="disable-backups-detail" class="tip"
+              >Write changes without saving prior state.</span
+            ></span
+          ></label
+        >
+      </p>
+    </section>
+
+    <section>
+      <h2>Errors</h2>
+      <p id="no-errors">None.</p>
+      <ol id="errors"></ol>
+    </section>
+
+    <section>
+      <h2>Backups</h2>
+      <p id="backups-about">
+        The file's content before each of the last 50 writes.
+      </p>
+      <p id="backups-disabled" hidden>
+        Off: writes keep no new backups. The saved ones stay.
+      </p>
+      <p id="no-backups">None yet.</p>
+      <p class="actions start">
+        <button id="clear-backups">Clear Backups…</button>
+      </p>
+      <table id="backups-table" hidden>
+        <thead>
+          <tr>
+            <th class="compact">Time</th>
+            <th>File</th>
+            <th class="compact">Size</th>
+            <th>Diff</th>
+            <th class="compact">
+              <span class="visually-hidden">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody id="backups"></tbody>
+      </table>
+    </section>
+  </body>
+</html>

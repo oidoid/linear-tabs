@@ -4,14 +4,60 @@ import type {
   Change,
   Confirmation,
   ConfirmOrigin,
-  FirstApply
+  FirstApply,
+  Problem
 } from '../worker/store.ts'
 
+export function formatSize(bytes: number): string {
+  return bytes < 1_024 ? `${bytes} B` : `${(bytes / 1_024).toFixed(1)} KB`
+}
+
+/** what the options page knows about the sync, for its file line. */
+export type FileState = {
+  /** no file picked yet. */
+  filename: string | undefined
+  problems: Problem[]
+  /** a big edit is waiting for an answer in the prompt window. */
+  confirming: boolean
+  /** syncing only by Read File… and Write File… (readme: Manual Sync). */
+  manualSync: boolean
+  /** the last sync, if any. */
+  lastSyncAt: number | undefined
+}
+
+/** the options page's file line, saying whether syncing runs or why not. */
 /**
  * text whose file name shows bold and preformatted: a page renders name as
  * <strong><code>, and code, such as an extension, as plain <code>.
  */
 export type FileStatus = (string | {name: string} | {code: string})[]
+
+export function formatFileStatus(state: Readonly<FileState>): FileStatus {
+  const name = state.filename
+  if (name == null)
+    return [
+      'No file picked. Open or create a ',
+      {code: '.tabs'},
+      ' file to sync.'
+    ]
+  const file = {name}
+  const when = state.lastSyncAt && formatTime(state.lastSyncAt)
+  const last = when ? ` Last synced ${when}.` : ''
+  if (state.problems.some(problem => problem.type === 'Parse'))
+    return [file, ` paused: fix the errors below.${last}`]
+  if (state.confirming)
+    return [file, ` waiting: answer the question in the prompt window.${last}`]
+  const errors = state.problems.length ? ', with the errors below' : ''
+  if (state.manualSync)
+    return [
+      file,
+      ` syncs only when you press Read File… or Write ` +
+        `File…${errors}.${when ? ` Last synced ${when}.` : ' Not synced yet.'}`
+    ]
+  return when
+    ? [file, ` last synced ${when}${errors}.`]
+    : ['Syncing ', file, `${errors}.`]
+}
 
 /** a status as plaintext. */
 export function statusText(stat: FileStatus): string {
@@ -36,6 +82,73 @@ export function statusNodes(stat: FileStatus, doc: Document): Node[] {
     code.textContent = part.name
     return strong
   })
+}
+
+/**
+ * a file button's state and its visible tip. a control has a visible
+ * description or a hover title, never both, so these have no title.
+ */
+export type FileButton = {
+  disabled: boolean
+  tip: string
+}
+
+/** the File section's buttons, top to bottom, by element ID. */
+export const fileButtonIDs = [
+  'open',
+  'create',
+  'view',
+  'read',
+  'write'
+] as const
+
+export type FileButtonID = (typeof fileButtonIDs)[number]
+
+/** the tip of a button that needs a file. */
+export const noFileTip: string = 'Open or create a file first.'
+
+/** the tip of Read File… and Write File… while manual sync is off. */
+export const manualSyncOffTip: string = 'Turn on manual sync to use.'
+
+/** the regrant advice. */
+const regrantTip: string =
+  'Enable "Allow on every visit" if prompted to skip future confirmations.'
+
+/**
+ * the File section's rows, each a button and its tip, always all shown. a
+ * button that can't be used says why: Read File… and Write File… need sync
+ * manual sync on, which they say first, and a file, as View File does.
+ */
+export function formatFileButtons(
+  filename: string | undefined,
+  manualSync: boolean
+): {readonly [id in FileButtonID]: FileButton} {
+  const needsFile = (tip: string): FileButton =>
+    filename == null ? {disabled: true, tip: noFileTip} : {disabled: false, tip}
+  const manualSyncButton = (tip: string): FileButton =>
+    manualSync ? needsFile(tip) : {disabled: true, tip: manualSyncOffTip}
+  return {
+    open: {
+      disabled: false,
+      tip: manualSync
+        ? `Pick a .tabs file to link; nothing syncs until Read File… or ` +
+          `Write File…. ${regrantTip}`
+        : `Pick a .tabs file to sync; the browser updates if you confirm. ` +
+          `${regrantTip}`
+    },
+    create: {
+      disabled: false,
+      tip: 'Make a new .tabs file from your current tabs.'
+    },
+    view: needsFile("Show or hide the file's current text."),
+    read: manualSyncButton(
+      'Make the browser match the file, after you confirm.'
+    ),
+    write: manualSyncButton(
+      'Write the browser to the file, after you confirm. Backs up the ' +
+        "file's current text first, unless backups are disabled."
+    )
+  }
 }
 
 /**
@@ -220,6 +333,16 @@ export function formatClearBackups(count: number): string {
   return count === 1 ? 'Delete the 1 backup?' : `Delete all ${count} backups?`
 }
 
+/** Clear Backups…, disabled with nothing to clear, and its hover text. */
+export function formatClearBackupsButton(count: number): {
+  disabled: boolean
+  title: string
+} {
+  return count
+    ? {disabled: false, title: 'Delete every saved backup.'}
+    : {disabled: true, title: 'No backups to clear.'}
+}
+
 /** a newly loaded file's other changes, as the prompt window lists them. */
 export function formatOtherItems(firstApply: Readonly<FirstApply>): string[] {
   const items: string[] = []
@@ -236,6 +359,50 @@ export function formatOtherItems(firstApply: Readonly<FirstApply>): string[] {
       `Groups, ungroups, or renames the groups of ${tabs(firstApply.groups)}.`
     )
   return items
+}
+
+/**
+ * hover text for each button whose effect isn't obvious, by element ID, or
+ * by role for the backup rows' and prompt window's buttons. the File
+ * section's are formatFileButtons()'s.
+ */
+export const buttonTitles = {
+  backupView: "Show this backup's text.",
+  backupHide: "Hide this backup's text.",
+  backupDiff:
+    'Show how this backup differs from the one before it: - lines it no longer had, + lines it added.',
+  backupHideDiff: 'Hide the differences.',
+  backupNoDiff: 'No earlier backup to compare with.',
+  restore:
+    "Write this backup's text to the file, after backing up its current text, and change the browser to match. Asks first, showing what would close and open.",
+  restoreUnsaved:
+    "Write this backup's text to the file without saving its current text, since backups are off, and change the browser to match. Asks first, showing what would close and open.",
+  restoreNoFile: 'Open or create a file first.'
+} as const
+
+/** a backup row's Restore… button: there's nothing to restore to without a file. */
+export function formatRestoreButton(
+  filename: string | undefined,
+  backupsDisabled: boolean
+): {disabled: boolean; title: string} {
+  if (filename == null)
+    return {disabled: true, title: buttonTitles.restoreNoFile}
+  return {
+    disabled: false,
+    title: backupsDisabled ? buttonTitles.restoreUnsaved : buttonTitles.restore
+  }
+}
+
+/**
+ * what the backups table shows, so it's rebuilt only when this changes, not
+ * on every sync: backups never change, so neither do their diffs, and a
+ * rebuild would close an open View or Diff and drop focus.
+ */
+export function formatBackupsKey(
+  backupIDs: readonly number[],
+  restore: Readonly<{disabled: boolean; title: string}>
+): string {
+  return JSON.stringify([backupIDs, restore])
 }
 
 /** a part of a backup's Diff cell. */

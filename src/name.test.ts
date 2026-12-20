@@ -1,0 +1,62 @@
+import {expect, test} from 'bun:test'
+
+// users see "Linear Tabs"; identifiers keep linear-tabs.
+const rootDir: string = `${import.meta.dirname}/../`
+
+/** identifiers that must keep the old name: renaming would orphan data. */
+const identifiers: readonly string[] = [
+  // IndexedDB: the stored handle and backups.
+  "const dbName: string = 'linear-tabs'",
+  "id: 'linear-tabs'" // the file picker's remembered folder.
+]
+
+test('name: the manifest names the extension Linear Tabs', async () => {
+  const manifest = (await Bun.file(`${rootDir}src/manifest.json`).json()) as {
+    name: string
+    action: {default_title: string}
+  }
+  expect([manifest.name, manifest.action.default_title]).toStrictEqual([
+    'Linear Tabs',
+    'Linear Tabs'
+  ])
+})
+
+test('name: the pages title themselves Linear Tabs', async () => {
+  const options = await Bun.file(`${rootDir}public/opts.html`).text()
+  const confirm = await Bun.file(`${rootDir}public/prompt.html`).text()
+  expect(options).toInclude('<title>Linear Tabs</title>')
+  expect(options).toInclude('/>Linear Tabs</h1>')
+  expect(confirm).toInclude('<title>Linear Tabs: confirm</title>')
+})
+
+test('name: no user-visible string says linear-tabs', async () => {
+  const found: string[] = []
+  const paths = ['src/**/*.ts', 'public/*.html', 'src/manifest.json'].flatMap(
+    pattern => [...new Bun.Glob(pattern).scanSync(rootDir)]
+  )
+  expect(paths.length).toBeGreaterThan(10)
+  for (const path of paths) {
+    if (path.endsWith('.test.ts') || path.includes('/test/')) continue
+    const lines = (await Bun.file(rootDir + path).text()).split('\n')
+    for (const [i, ln] of lines.entries()) {
+      // the repo's URL, eg the manifest's homepage_url, is a link, not a name.
+      const code = ln.trim().replaceAll('github.com/oidoid/linear-tabs', '')
+      if (/^(\/\/|\/?\*)/.test(code)) continue
+      if (!/linear-tabs/i.test(code)) continue
+      if (identifiers.some(identifier => code.startsWith(identifier))) continue
+      found.push(`${path}:${i + 1}: ${code}`)
+    }
+  }
+  expect(found).toStrictEqual([])
+})
+
+test(
+  'manifest: no incognito key, so Chromium runs the extension there only ' +
+    'if the user allows it, and in the one shared worker',
+  async () => {
+    const manifest = (await Bun.file(
+      new URL('manifest.json', import.meta.url)
+    ).json()) as {[key: string]: unknown}
+    expect(manifest).not.toHaveProperty('incognito')
+  }
+)

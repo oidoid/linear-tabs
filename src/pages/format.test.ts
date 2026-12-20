@@ -1,18 +1,150 @@
 import {expect, test} from 'bun:test'
 import type {Change, ConfirmOrigin} from '../worker/store.ts'
 import {
+  buttonTitles,
   formatBackupChange,
+  formatBackupsKey,
   formatChangeLabel,
   formatChangesLabel,
   formatClearBackups,
+  formatClearBackupsButton,
   formatConfirm,
   formatConfirmButtonClass,
   formatConfirmIntro,
+  formatFileButtons,
+  formatFileStatus,
   formatNoChanges,
   formatOtherItems,
+  formatRestoreButton,
+  formatSize,
   statusNodes,
   statusText
 } from './format.ts'
+import type {FileState} from './format.ts'
+
+test('format: sizes', () => {
+  expect(formatSize(900)).toBe('900 B')
+  expect(formatSize(2_048)).toBe('2.0 KB')
+})
+
+for (const [label, state, want] of [
+  [
+    'no file',
+    {
+      filename: undefined,
+      problems: [],
+      confirming: false,
+      manualSync: false,
+      lastSyncAt: undefined
+    },
+    'No file picked. Open or create a .tabs file to sync.'
+  ],
+  [
+    'syncing',
+    {
+      filename: 'linear.tabs',
+      problems: [],
+      confirming: false,
+      manualSync: false,
+      lastSyncAt: undefined
+    },
+    'Syncing linear.tabs.'
+  ],
+  [
+    'paused by a parse error',
+    {
+      filename: 'linear.tabs',
+      problems: [
+        {
+          type: 'Parse',
+          line: 2,
+          code: 'E3',
+          msg: 'uneven indent',
+          text: '   x'
+        }
+      ],
+      confirming: false,
+      manualSync: false,
+      lastSyncAt: undefined
+    },
+    'linear.tabs paused: fix the errors below.'
+  ],
+  [
+    'waiting on a big-close confirmation',
+    {
+      filename: 'linear.tabs',
+      problems: [],
+      confirming: true,
+      manualSync: false,
+      lastSyncAt: undefined
+    },
+    'linear.tabs waiting: answer the question in the prompt window.'
+  ],
+  [
+    'synced',
+    {
+      filename: 'linear.tabs',
+      problems: [],
+      confirming: false,
+      manualSync: false,
+      lastSyncAt: new Date(2026, 11, 17, 15, 30).getTime()
+    },
+    'linear.tabs last synced 2026-12-17 Thu 3:30p.'
+  ],
+  [
+    'paused by a parse error after a sync',
+    {
+      filename: 'linear.tabs',
+      problems: [
+        {
+          type: 'Parse',
+          line: 2,
+          code: 'E3',
+          msg: 'uneven indent',
+          text: '   x'
+        }
+      ],
+      confirming: false,
+      manualSync: false,
+      lastSyncAt: new Date(2026, 11, 17, 15, 30).getTime()
+    },
+    'linear.tabs paused: fix the errors below. Last synced 2026-12-17 ' +
+      'Thu 3:30p.'
+  ],
+  [
+    'synced with failed ops',
+    {
+      filename: 'linear.tabs',
+      problems: [{type: 'Failure', msg: "couldn't open"}],
+      confirming: false,
+      manualSync: false,
+      lastSyncAt: new Date(2026, 11, 17, 9, 0).getTime()
+    },
+    'linear.tabs last synced 2026-12-17 Thu 9a, with the errors below.'
+  ],
+  [
+    'syncing with failed ops',
+    {
+      filename: 'linear.tabs',
+      problems: [{type: 'Failure', msg: "couldn't open"}],
+      confirming: false,
+      manualSync: false,
+      lastSyncAt: undefined
+    },
+    'Syncing linear.tabs, with the errors below.'
+  ]
+] satisfies [string, FileState, string][])
+  test(`format: file status: ${label}`, () => {
+    const stat = formatFileStatus(state)
+    expect(statusText(stat)).toBe(want)
+    // the name, when there is one, is its own bold part.
+    const names = stat.filter(
+      part => typeof part !== 'string' && 'name' in part
+    )
+    expect(names).toStrictEqual(
+      state.filename == null ? [] : [{name: state.filename}]
+    )
+  })
 
 test('format: a status name renders as <strong> text, never markup', () => {
   const created: string[] = []
@@ -42,6 +174,27 @@ test('format: a status name renders as <strong> text, never markup', () => {
     }),
     {text: '.'}
   ] as unknown as Node[])
+})
+
+test('format: no file picked shows .tabs as plain <code>, not bold', () => {
+  const created: string[] = []
+  const doc = {
+    createTextNode: (text: string) => ({text}),
+    createElement: (tag: string) => (created.push(tag), {tag, textContent: ''})
+  } as unknown as Document
+  const stat = formatFileStatus({
+    filename: undefined,
+    problems: [],
+    confirming: false,
+    manualSync: false,
+    lastSyncAt: undefined
+  })
+  expect(statusNodes(stat, doc)).toEqual([
+    {text: 'No file picked. Open or create a '},
+    {tag: 'code', textContent: '.tabs'},
+    {text: ' file to sync.'}
+  ] as unknown as Node[])
+  expect(created).toStrictEqual(['code'])
 })
 
 /** a side of tabs and windows with n tabs. */
@@ -255,6 +408,22 @@ test(
 )
 
 test(
+  'format: Clear Backups… asks for the ' + 'count, and is disabled with none',
+  () => {
+    expect(formatClearBackups(3)).toBe('Delete all 3 backups?')
+    expect(formatClearBackups(1)).toBe('Delete the 1 backup?')
+    expect(formatClearBackupsButton(0)).toStrictEqual({
+      disabled: true,
+      title: 'No backups to clear.'
+    })
+    expect(formatClearBackupsButton(2)).toStrictEqual({
+      disabled: false,
+      title: 'Delete every saved backup.'
+    })
+  }
+)
+
+test(
   "format: a backup Diff cell pairs each kind's counts, windows first, " +
     'with ASCII signs',
   () => {
@@ -426,6 +595,101 @@ test(
 )
 
 test(
+  'format: in manual sync, the file line says only Read File… or Write ' +
+    'File… sync it',
+  () => {
+    const state = {
+      filename: 'linear.tabs',
+      problems: [],
+      confirming: false,
+      manualSync: true
+    }
+    expect(
+      statusText(formatFileStatus({...state, lastSyncAt: undefined}))
+    ).toBe(
+      'linear.tabs syncs only when you press Read File… or Write File…. ' +
+        'Not synced yet.'
+    )
+    expect(
+      statusText(
+        formatFileStatus({
+          ...state,
+          lastSyncAt: new Date(2026, 11, 17, 18, 19).getTime()
+        })
+      )
+    ).toBe(
+      'linear.tabs syncs only when you press Read File… or Write File…. ' +
+        'Last synced 2026-12-17 Thu 6:19p.'
+    )
+  }
+)
+
+test(
+  'format: each file button has a short visible tip and no title, a ' +
+    'disabled one says why, and Read File… and Write File… are always shown',
+  () => {
+    const rows = (
+      filename: string | undefined,
+      manualSync: boolean
+    ): string[] =>
+      Object.entries(formatFileButtons(filename, manualSync)).map(
+        ([id, button]) =>
+          `${id}${button.disabled ? ' (disabled)' : ''}: ${button.tip}`
+      )
+    const allow =
+      'Enable "Allow on every visit" if prompted to skip future confirmations.'
+    const open =
+      `open: Pick a .tabs file to sync; the browser updates if you confirm. ` +
+      `${allow}`
+    const openManualSync =
+      `open: Pick a .tabs file to link; nothing syncs until Read File… or ` +
+      `Write File…. ${allow}`
+    const create = 'create: Make a new .tabs file from your current tabs.'
+    // manual sync off: Read File… and Write File… say so, file or not.
+    expect(rows(undefined, false)).toStrictEqual([
+      open,
+      create,
+      'view (disabled): Open or create a file first.',
+      'read (disabled): Turn on manual sync to use.',
+      'write (disabled): Turn on manual sync to use.'
+    ])
+    expect(rows('linear.tabs', false)).toStrictEqual([
+      open,
+      create,
+      "view: Show or hide the file's current text.",
+      'read (disabled): Turn on manual sync to use.',
+      'write (disabled): Turn on manual sync to use.'
+    ])
+    // Create File… fills the new file in manual sync too, so its tip doesn't change.
+    expect(rows(undefined, true)).toStrictEqual([
+      openManualSync,
+      create,
+      'view (disabled): Open or create a file first.',
+      'read (disabled): Open or create a file first.',
+      'write (disabled): Open or create a file first.'
+    ])
+    expect(rows('linear.tabs', true)).toStrictEqual([
+      openManualSync,
+      create,
+      "view: Show or hide the file's current text.",
+      'read: Make the browser match the file, after you confirm.',
+      'write: Write the browser to the file, after you confirm. Backs up ' +
+        "the file's current text first, unless backups are disabled."
+    ])
+    for (const filename of [undefined, 'linear.tabs'])
+      for (const manualSync of [false, true])
+        for (const button of Object.values(
+          formatFileButtons(filename, manualSync)
+        )) {
+          // a visible tip, so never a hover title too.
+          expect(Object.keys(button).sort()).toStrictEqual(['disabled', 'tip'])
+          // at most two short lines.
+          expect(button.tip.length).toBeLessThanOrEqual(160)
+        }
+  }
+)
+
+test(
   "format: a first apply that only moves, pins, or groups tabs doesn't say " +
     'nothing would change',
   () => {
@@ -438,7 +702,30 @@ test(
   }
 )
 
-test('format: Clear Backups… asks for the count', () => {
-  expect(formatClearBackups(3)).toBe('Delete all 3 backups?')
-  expect(formatClearBackups(1)).toBe('Delete the 1 backup?')
+test('format: Restore… needs a file, and its tip says when backups are off', () => {
+  expect(formatRestoreButton(undefined, false)).toStrictEqual({
+    disabled: true,
+    title: buttonTitles.restoreNoFile
+  })
+  expect(formatRestoreButton('a.tabs', false).title).toBe(buttonTitles.restore)
+  expect(formatRestoreButton('a.tabs', true).title).toBe(
+    buttonTitles.restoreUnsaved
+  )
 })
+
+test(
+  "format: the backups table is rebuilt only when its backups or Restore…'s " +
+    'state change, not on every sync',
+  () => {
+    const restore = formatRestoreButton('a.tabs', false)
+    expect(formatBackupsKey([2, 1], restore)).toBe(
+      formatBackupsKey([2, 1], formatRestoreButton('a.tabs', false))
+    )
+    expect(formatBackupsKey([3, 2, 1], restore)).not.toBe(
+      formatBackupsKey([2, 1], restore)
+    )
+    expect(
+      formatBackupsKey([2, 1], formatRestoreButton(undefined, false))
+    ).not.toBe(formatBackupsKey([2, 1], restore))
+  }
+)
