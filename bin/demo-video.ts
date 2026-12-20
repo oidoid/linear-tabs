@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // records the store's demo video, per store/listing.md's Demo Video: Chromium
-// with linear-tabs on the left and GNOME Text Editor on the right, on a hidden
-// Xvfb screen, every key and click captioned. usage:
+// with linear-tabs on the left and VS Code on the right, on a hidden Xvfb
+// screen, every key and click captioned. usage:
 // `demo-video.ts [--out=dir/]`. the videos and stills land in the folder, a
 // new one in the OS temp folder by default.
 //
@@ -9,7 +9,8 @@
 // --ignore-environment`): no WAYLAND_DISPLAY, or Chromium draws on the
 // owner's desktop, and no session bus, or its file picker opens there through
 // the desktop portal. the editor gets a private bus that starts no services,
-// and throwaway settings and data folders.
+// a throwaway profile and data folders, and a plaintext password store, so
+// it never touches the owner's keyring.
 import {existsSync} from 'node:fs'
 import {mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -46,16 +47,10 @@ const titles: {readonly [url: string]: string} = {
  */
 const flightsAt: readonly [number, number] = [695, 20]
 const breadCloseAt: readonly [number, number] = [451, 20]
-/** GNOME Text Editor's controls, from its window's top left. */
+/** VS Code's controls, from its window's top left. */
 const editorAt = {
-  menu: [805, 27],
-  menuSave: [729, 255],
-  properties: [762, 27],
-  autoIndent: [925, 229],
-  /** the File Has Changed on Disk banner's Discard Changes and Reload. */
-  reload: [796, 76],
-  /** the confirm that follows. */
-  discard: [575, 462]
+  file: [53, 14],
+  fileSave: [81, 340]
 } as const
 
 type Pane = 'browser' | 'editor'
@@ -126,9 +121,13 @@ try {
   )
   await pinToToolbar(chromium)
   await setUpTabs(chromium)
-  // in the editor's home folder, so its title shows ~, not a scratch path.
+  // in the editor's throwaway home folder.
   const tabsPath = `${work}home/linear.tabs`
   await mkdir(`${work}home/`)
+  // the editor starts first, and opens the file once it's linked: Chromium
+  // revokes the extension's file access about 30 s after linking, once its
+  // popup is out of sight, so linking waits until just before the recording.
+  editor = await startEditor()
   await linkFile(chromium, tabsPath)
   // the options page's popup sends the script's messages. the picker needs it
   // on screen; then X moves it off, since Chromium keeps a window at least
@@ -140,8 +139,7 @@ try {
     String(screenW + 100),
     '0'
   ])
-
-  editor = await startEditor()
+  await openInEditor()
   await Bun.sleep(1000)
 
   ffmpeg = Bun.spawn(
@@ -187,8 +185,8 @@ try {
   caption('Add a group to the file and save it…')
   await click(paneW + paneW / 2, paneH / 2, 'editor', 'Click the file')
   await Bun.sleep(200)
+  // the file ends in a newline, so the end is an empty line.
   await press('ctrl+End', 'Ctrl+End', 'editor')
-  await press('Return', '⏎', 'editor')
   await type('Trip')
   await press('Return', '⏎', 'editor')
   await type('  https://flights.example.com/')
@@ -196,9 +194,9 @@ try {
   await type('  https://hotels.example.com/')
   mark('2-typing')
   await Bun.sleep(300)
-  await clickEditor('menu', 'Click Main Menu')
+  await clickEditor('file', 'Click File')
   await Bun.sleep(500)
-  await clickEditor('menuSave', 'Click Save')
+  await clickEditor('fileSave', 'Click Save')
   await waitFor(
     async () =>
       (await Bun.file(tabsPath).text()).includes('hotels') || undefined,
@@ -236,13 +234,8 @@ try {
       !(await Bun.file(tabsPath).text()).includes('/bread') || undefined,
     'the closed tab to leave the file'
   )
-  // the editor has no automatic reload: it shows a File Has Changed on Disk
-  // banner, whose button asks to confirm.
-  await Bun.sleep(700)
-  await clickEditor('reload', 'Click Discard Changes and Reload')
-  await Bun.sleep(600)
-  await clickEditor('discard', 'Click Discard')
-  await Bun.sleep(1500)
+  // the editor reloads a saved file by itself, after its file watcher fires.
+  await Bun.sleep(1000)
   mark('4-closed')
   await Bun.sleep(1000)
   endCaption()
@@ -363,21 +356,67 @@ async function linkFile(chromium: Chromium, path: string): Promise<void> {
 }
 
 /**
- * GNOME Text Editor on the file on the right half, zoomed for video, with
- * auto-indent and spell checking off, so typed lines land as typed and URLs
- * aren't underlined. setup happens before the recording.
+ * VS Code on the file on the right half, with a light theme, a large font, and
+ * no extras (tabs, minimap, status bar, line numbers, auto-indent), so typed
+ * lines land as typed. setup happens before the recording.
  */
 async function startEditor(): Promise<Bun.Subprocess> {
-  for (const dir of ['config/gtk-4.0', 'data', 'cache', 'state', 'run'])
+  for (const dir of ['config', 'data', 'cache', 'state', 'run', 'code/User'])
     await mkdir(`${work}${dir}/`, {recursive: true, mode: 0o700})
-  // no window manager draws shadows, so X paints them black.
   await Bun.write(
-    `${work}config/gtk-4.0/gtk.css`,
-    'window, window.csd, window.solid-csd { box-shadow: none; margin: 0; border-radius: 0; }\n' +
-      'popover, popover > contents, popover > arrow { box-shadow: none; }\n'
+    `${work}code/User/settings.json`,
+    JSON.stringify(
+      {
+        // no network chatter or prompts on camera.
+        'update.mode': 'none',
+        'telemetry.telemetryLevel': 'off',
+        'extensions.autoCheckUpdates': false,
+        'extensions.autoUpdate': false,
+        'extensions.ignoreRecommendations': true,
+        'workbench.enableExperiments': false,
+        'workbench.startupEditor': 'none',
+        'workbench.tips.enabled': false,
+        'security.workspace.trust.enabled': false,
+        'chat.disableAIFeatures': true,
+        'git.enabled': false,
+        'npm.fetchOnlinePackageInfo': false,
+        'window.restoreWindows': 'none',
+        // a plain window: the File menu in the title bar, and the file's name
+        // and unsaved dot in the title instead of a tab with its full path.
+        'workbench.colorTheme': 'Default Light Modern',
+        'window.titleBarStyle': 'custom',
+        'window.menuBarVisibility': 'classic',
+        'window.commandCenter': false,
+        'window.title': '${dirty}${activeEditorShort}',
+        'workbench.layoutControl.enabled': false,
+        'workbench.activityBar.location': 'hidden',
+        'workbench.statusBar.visible': false,
+        'workbench.editor.showTabs': 'none',
+        'breadcrumbs.enabled': false,
+        'editor.minimap.enabled': false,
+        'editor.fontSize': 19,
+        'editor.lineNumbers': 'off',
+        'editor.glyphMargin': false,
+        'editor.folding': false,
+        'editor.renderLineHighlight': 'none',
+        'editor.occurrencesHighlight': 'off',
+        'editor.selectionHighlight': false,
+        'editor.guides.indentation': false,
+        'editor.stickyScroll.enabled': false,
+        'editor.links': false,
+        'editor.unicodeHighlight.ambiguousCharacters': false,
+        // typed lines land as typed, and only the save button writes.
+        'editor.autoIndent': 'none',
+        'editor.detectIndentation': false,
+        'files.autoSave': 'off',
+        'files.autoGuessEncoding': false
+      },
+      undefined,
+      2
+    )
   )
   // a bus with no service folders, so nothing activates on it: no portals,
-  // gvfs, or accessibility bus.
+  // gvfs, keyring, or accessibility bus.
   await Bun.write(
     `${work}bus.conf`,
     `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -395,56 +434,33 @@ async function startEditor(): Promise<Bun.Subprocess> {
   )
   const proc = Bun.spawn(
     [
-      'env',
-      '--ignore-environment',
-      `HOME=${work}home`,
-      `XDG_CONFIG_HOME=${work}config`,
-      `XDG_DATA_HOME=${work}data`,
-      `XDG_CACHE_HOME=${work}cache`,
-      `XDG_STATE_HOME=${work}state`,
-      `XDG_RUNTIME_DIR=${work}run`,
-      'GSETTINGS_BACKEND=memory', // never the owner's dconf.
-      'GTK_THEME=Adwaita',
-      'ADW_DEBUG_COLOR_SCHEME=prefer-light',
-      'GDK_BACKEND=x11',
-      'GSK_RENDERER=cairo', // Xvfb has no GPU.
-      'GTK_A11Y=none',
-      'GIO_USE_VFS=local',
-      'GDK_DEBUG=no-portals',
-      `DISPLAY=${display}`,
-      'PATH=/usr/bin:/bin',
+      ...editorEnv(),
       'dbus-run-session',
       `--config-file=${work}bus.conf`,
       '--',
-      'gnome-text-editor',
-      '--standalone',
-      'linear.tabs'
+      ...editorCmd(),
+      '--disable-workspace-trust',
+      '--skip-welcome',
+      '--skip-release-notes',
+      '--disable-telemetry',
+      '--disable-updates',
+      '--disable-crash-reporter',
+      '--disable-gpu', // Xvfb has no GPU.
+      '--new-window',
+      '--wait' // so the process lives as long as the window.
     ],
     {cwd: `${work}home`, stdout: 'ignore', stderr: 'ignore'}
   )
-  const win = await findWin('Text Editor$')
+  // no file open yet, so no title to find it by.
+  const win = await waitFor(
+    async () =>
+      (
+        await xOut(['xdotool', 'search', '--onlyvisible', '--class', 'code'])
+      ).split('\n')[0] || undefined,
+    'the editor window'
+  )
   await x(['xdotool', 'windowsize', win, String(paneW), String(paneH)])
   await x(['xdotool', 'windowmove', win, String(paneW), '0'])
-  await Bun.sleep(500)
-  await x(['xdotool', 'mousemove', String(paneW + 400), '400', 'click', '1'])
-  for (let i = 0; i < 3; i++) await x(['xdotool', 'key', 'ctrl+plus'])
-  // Check Spelling is in the text's context menu, below where it opens.
-  await x(['xdotool', 'mousemove', String(paneW + 240), '400', 'click', '3'])
-  await Bun.sleep(500)
-  await x(['xdotool', 'mousemove', String(paneW + 326), '742', 'click', '1'])
-  await Bun.sleep(300)
-  for (const control of ['properties', 'autoIndent', 'properties'] as const) {
-    const [l, top] = editorAt[control]
-    await x([
-      'xdotool',
-      'mousemove',
-      String(paneW + l),
-      String(top),
-      'click',
-      '1'
-    ])
-    await Bun.sleep(400)
-  }
   await x([
     'xdotool',
     'mousemove',
@@ -452,6 +468,43 @@ async function startEditor(): Promise<Bun.Subprocess> {
     String(paneH / 2)
   ])
   return proc
+}
+
+/** opens the file in the running editor, which takes a second. */
+async function openInEditor(): Promise<void> {
+  const proc = Bun.spawn(
+    [...editorEnv(), ...editorCmd(), '--reuse-window', 'linear.tabs'],
+    {cwd: `${work}home`, stdout: 'ignore', stderr: 'ignore'}
+  )
+  await proc.exited
+  await findWin(String.raw`^linear\.tabs$`)
+}
+
+/** the editor's sandbox: throwaway home and data folders, and a private bus. */
+function editorEnv(): string[] {
+  return [
+    'env',
+    '--ignore-environment',
+    `HOME=${work}home`,
+    `XDG_CONFIG_HOME=${work}config`,
+    `XDG_DATA_HOME=${work}data`,
+    `XDG_CACHE_HOME=${work}cache`,
+    `XDG_STATE_HOME=${work}state`,
+    `XDG_RUNTIME_DIR=${work}run`,
+    'GSETTINGS_BACKEND=memory', // never the owner's dconf.
+    `DISPLAY=${display}`,
+    'PATH=/usr/bin:/bin'
+  ]
+}
+
+/** VS Code with a throwaway profile. */
+function editorCmd(): string[] {
+  return [
+    'code-insiders',
+    `--user-data-dir=${work}code`,
+    `--extensions-dir=${work}code-extensions`,
+    '--password-store=basic' // never the keyring.
+  ]
 }
 
 /** clicks one of the editor's controls, as a person does. */
