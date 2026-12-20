@@ -122,17 +122,17 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 
 ### Commands
 
-| Command               | Use                                                                                    |
-| --------------------- | -------------------------------------------------------------------------------------- |
-| `bun run test`        | Check everything before a PR.                                                          |
-| `bun test`            | Run the unit tests.                                                                    |
-| `bun run test:e2e`    | Run the end-to-end tests in a headless Chromium.                                       |
-| `bun lint`            | Lint.                                                                                  |
-| `bun run build`       | Build the extension into `public/`.                                                    |
-| `bun run screenshots` | Capture the readme and store screenshots.                                              |
-| `bun run release`     | Release a new version, as in [Publish](#publish), and commit what ships to `release/`. |
-| `bun run start`       | Rebuild on every change.                                                               |
-| `bun fmt`             | Format everything.                                                                     |
+| Command               | Use                                               |
+| --------------------- | ------------------------------------------------- |
+| `bun run test`        | Check everything before a PR.                     |
+| `bun test`            | Run the unit tests.                               |
+| `bun run test:e2e`    | Run the end-to-end tests in a headless Chromium.  |
+| `bun lint`            | Lint.                                             |
+| `bun run build`       | Build the extension into `public/`.               |
+| `bun run screenshots` | Capture the readme and store screenshots.         |
+| `bun run release`     | Release a new version, as in [Publish](#publish). |
+| `bun run start`       | Rebuild on every change.                          |
+| `bun fmt`             | Format everything.                                |
 
 ### Publish
 
