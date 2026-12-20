@@ -9,8 +9,9 @@ import {merge, readSession} from '../core/merge.ts'
 import type {Doc, ParseResult, Snap, TabStrip} from '../core/model.ts'
 import {parse} from '../core/parse.ts'
 import type {Focus} from '../core/schedule.ts'
-import {nextFlushAt, readWinner} from '../core/schedule.ts'
+import {nextFlushAt} from '../core/schedule.ts'
 import {serialize} from '../core/serialize.ts'
+import {mergeThreeWay} from '../core/three-way.ts'
 import type {FileText} from './file.ts'
 import {hash as hashText} from './file.ts'
 import type {
@@ -81,6 +82,12 @@ type ReadBy =
       approved: Approval | undefined
     }
 
+/**
+ * whether a read merges the browser's changes since the last sync, or the
+ * file wins whole, as at a browser start (readme: Which Side Wins).
+ */
+type Sides = 'Merge' | 'FileWins'
+
 /** how long after restore's last new tab to sync; ten times that at most. */
 export const settleMillis: number = 1_000
 /**
@@ -143,7 +150,8 @@ export class Sync {
   async readFromFile(
     force: 'Force' | 'IfChanged',
     reask: Reask = 'Focus',
-    by: Readonly<ReadBy> = 'Auto'
+    by: Readonly<ReadBy> = 'Auto',
+    sides: Sides = 'Merge'
   ): Promise<void> {
     await this.#locked(async () => {
       const file = await this.#accessFile()
@@ -153,7 +161,7 @@ export class Sync {
         !(await file.readChanged(await this.#store.getLocal('stamp')))
       )
         return
-      await this.#fromFile(file, await file.readText(), reask, by)
+      await this.#fromFile(file, await file.readText(), reask, by, sides)
     })
   }
 
@@ -196,15 +204,14 @@ export class Sync {
   }
 
   /**
-   * Open File…'s regained access: syncs as a reload does, so browser changes
-   * since startup aren't reverted by a stale file; a file changed meanwhile
-   * asks first, as a button's change does (readme: Safety). in manual sync, only
-   * matches comments again.
+   * Open File…'s regained access: merges, as a reload does, so browser
+   * changes since startup and file edits meanwhile both count. in manual
+   * sync, only matches comments again.
    */
   async regranted(): Promise<void> {
     if (await this.#manualSync())
       return await this.#locked(async () => await this.#matchFile(undefined))
-    await this.#locked(async () => await this.#reload('FirstApply'))
+    await this.readFromFile('Force')
   }
 
   /**
@@ -224,6 +231,8 @@ export class Sync {
         'pendingConfirm'
       ] as const)
         await this.#store.setSession(key, undefined)
+      // the last file's text is no base for this one's.
+      await this.#store.setLocal('base', undefined)
       const file = await this.#accessFile()
       if (!file) return
       const current = await file.readText()
@@ -404,45 +413,6 @@ export class Sync {
   }
 
   /**
-   * after a reload, the file wins only if it changed since Linear Tabs last
-   * read or wrote it, by its modified time and size; otherwise the browser
-   * may hold a change from just before the reload, within the write gap, so
-   * the browser is written. a file still waiting on its first apply, or one
-   * with parse errors, reads as usual. a regrant asks before applying a
-   * changed file, as a first apply.
-   */
-  async #reload(
-    changedFileOrigin: 'Edit' | 'FirstApply' = 'Edit'
-  ): Promise<void> {
-    const file = await this.#accessFile()
-    if (!file) return
-    const current = await file.readText()
-    const stamp = await this.#store.getLocal('stamp')
-    const parsed = parse(current.text)
-    if (
-      stamp?.lastModified !== current.stamp.lastModified ||
-      stamp.size !== current.stamp.size ||
-      parsed.type === 'Failed' ||
-      (await this.#store.getLocal('firstApplyPending')) === true
-    ) {
-      if (changedFileOrigin === 'FirstApply' && parsed.type === 'Doc')
-        await this.#store.setLocal('firstApplyPending', true)
-      return await this.#fromFile(file, current)
-    }
-    // the session's comments and gaps were cleared; tab IDs outlive a reload,
-    // so the file's are matched to the browser again.
-    const session = readSession(parsed, await this.#strip.querySnap())
-    await this.#toFile(
-      file,
-      parsed,
-      current,
-      session.commentsByTabID,
-      session.gapsByWinID
-    )
-    await this.#report('Synced', [])
-  }
-
-  /**
    * an approved Restore: backs up the file's text, then writes the backup's and
    * applies it.
    */
@@ -461,7 +431,8 @@ export class Sync {
       hash: current.stamp.hash,
       closingTabIDs: [...closingTabIDs]
     })
-    await this.#fromFile(file, current)
+    // a rollback: the browser's changes since go, as Restore listed.
+    await this.#fromFile(file, current, 'Focus', 'Auto', 'FileWins')
   }
 
   async #askSettings(): Promise<AskSettings> {
@@ -478,20 +449,13 @@ export class Sync {
   }
 
   /**
-   * a browser change; titles only get written, never win (readme: Which Side
-   * Wins). in manual sync, nothing is written until Write File….
+   * a browser change. in manual sync, nothing is written until Write File….
    */
-  async onBrowserEvent(kind: 'Structure' | 'Title'): Promise<void> {
+  async onBrowserEvent(): Promise<void> {
     if (await this.#store.getSession('applying')) return
     if (await this.#manualSync()) return
-    const now = Date.now()
     await this.#store.setSession('dirty', true)
-    await this.#store.setSession('lastEventAt', now)
-    if (
-      kind === 'Structure' &&
-      (await this.#store.getSession('changedAt')) == null
-    )
-      await this.#store.setSession('changedAt', now)
+    await this.#store.setSession('lastEventAt', Date.now())
     await this.#schedule('Kept')
   }
 
@@ -521,8 +485,8 @@ export class Sync {
 
   /**
    * the worker's first run: at browser startup the file wins, once session
-   * restore settles, since a nearly empty browser must never overwrite it. at
-   * a reload the newer side wins (readme: Which Side Wins). a browser start
+   * restore settles, since a nearly empty browser must never overwrite it. a
+   * reload merges (readme: Which Side Wins). a browser start
    * may also report an update, so a reload waits the same settle, and the
    * start wins if it's reported too. in manual sync, nothing syncs: the
    * file's comments are only matched to the browser again, so a later Write
@@ -553,9 +517,8 @@ export class Sync {
     if (kind === 'Reload' && this.#browserStarted) return
     if (manualSync)
       return await this.#locked(async () => await this.#matchFile(undefined))
-    if (kind === 'Reload')
-      return await this.#locked(async () => await this.#reload())
-    await this.readFromFile('Force')
+    if (kind === 'Reload') return await this.readFromFile('Force')
+    await this.readFromFile('Force', 'Focus', 'Auto', 'FileWins')
   }
 
   /** waits until session restore stops opening tabs, or the most to wait. */
@@ -599,7 +562,8 @@ export class Sync {
   }
 
   /**
-   * browser to file, unless the file changed later (readme: Which Side Wins).
+   * browser to file, unless the file changed since the last sync, which
+   * leaves the merge to the next focus (readme: Which Side Wins).
    */
   async flush(): Promise<void> {
     clearTimeout(this.#timer)
@@ -620,22 +584,13 @@ export class Sync {
       // answered (readme: Safety), whatever the browser did, even one
       // unchanged since the last write, as at a browser start.
       if (await this.#holds(current.stamp.hash)) return
-      const changedAt = await this.#store.getSession('changedAt')
+      // a save is never overwritten (readme: Safety), nor read here: an edit
+      // takes effect when you return to the browser, not on any browser
+      // event, eg a title change, while you're still editing.
+      if (changed) return
+      // paused by a parse error: the fix merges in the browser's changes.
+      if (await this.#store.getSession('paused')) return
       const parsed = parse(current.text)
-      // a newer save, or one that doesn't parse, is never overwritten
-      // (readme: Safety), nor read here: an edit takes effect when you return
-      // to the browser, not on any browser event, eg a title change, while
-      // you're still editing.
-      if (
-        leavesForFocus(
-          changed,
-          parsed,
-          readWinner(current.stamp.lastModified, changedAt)
-        )
-      )
-        return
-      // paused by a parse error: the fix will be newer, so it wins.
-      if (!changed && (await this.#store.getSession('paused'))) return
       await this.#toFile(
         file,
         parsed.type === 'Doc' ? parsed : undefined,
@@ -789,11 +744,10 @@ export class Sync {
         await this.#store.setSession('pendingConfirm', undefined)
       return
     }
-    if (text === current.text)
-      await this.#store.setLocal('stamp', current.stamp)
+    if (text === current.text) await this.#synced(current.stamp, text)
     else {
       await this.#backup(file.name, current.text)
-      await this.#store.setLocal('stamp', await file.writeText(text))
+      await this.#synced(await file.writeText(text), text)
       await this.#store.setSession('lastWriteAt', Date.now())
     }
     await this.#store.setSession('paused', false)
@@ -801,13 +755,20 @@ export class Sync {
     await this.#report('Synced', [])
   }
 
-  /** file to browser (readme: .tabs ↔ Browser Sync). */
+  /**
+   * file to browser (readme: .tabs ↔ Browser Sync), with the browser's
+   * changes since the last sync merged in.
+   */
   async #fromFile(
     file: Readonly<SyncFile>,
     current: Readonly<FileText>,
     reask: Reask = 'Focus',
-    by: Readonly<ReadBy> = 'Auto'
+    by: Readonly<ReadBy> = 'Auto',
+    sides: Sides = 'Merge'
   ): Promise<void> {
+    // so a later read, eg the answer to this one's question, takes the file
+    // whole too, until a sync sets a new base.
+    if (sides === 'FileWins') await this.#store.setLocal('base', undefined)
     let result = parse(current.text)
     // a parse error, or a read that would close tabs, counts only once the
     // file holds still: an editor that truncates, then writes, may be caught
@@ -838,18 +799,20 @@ export class Sync {
       )
     }
     await this.#store.setSession('paused', false)
-    const doc = result
     const snap = await this.#strip.querySnap()
+    const firstApply =
+      (await this.#store.getLocal('firstApplyPending')) === true
+    // a button's read, or a file just loaded, takes the file whole.
+    const {doc, lost} =
+      sides === 'Merge' && by === 'Auto' && !firstApply
+        ? await this.#mergeBrowser(result, snap)
+        : {doc: result, lost: undefined}
     const closing = readClosing(snap, doc)
     const opening = readOpening(snap, doc)
     const ops = diff(snap, doc)
     // a newly loaded file's first change came from Open File…, a button.
     const origin: ChangeOrigin =
-      by !== 'Auto'
-        ? by.origin
-        : (await this.#store.getLocal('firstApplyPending')) === true
-          ? 'FirstApply'
-          : 'Edit'
+      by !== 'Auto' ? by.origin : firstApply ? 'FirstApply' : 'Edit'
     // in manual sync, an answer counts only for the read it answered.
     const approval =
       by === 'Auto' ? await this.#store.getLocal('approval') : by.approved
@@ -897,6 +860,8 @@ export class Sync {
       else await this.#store.setSession('pendingConfirm', undefined)
       return
     }
+    // the browser's side of a conflict the file won.
+    if (lost != null) await this.#backup(file.name, lost)
     if (origin === 'EndManualSync')
       await this.#store.setLocal('manualSyncOnly', false)
     await this.#store.setLocal('firstApplyPending', false)
@@ -912,7 +877,7 @@ export class Sync {
     if (failures.length) {
       // the browser doesn't match the file, so writing the browser would
       // undo the edit: the file stays as written, and read.
-      await this.#store.setLocal('stamp', current.stamp)
+      await this.#synced(current.stamp, current.text)
       await this.#wrote(doc, await this.#strip.querySnap())
     } else {
       const session = readSession(doc, await this.#strip.querySnap())
@@ -954,13 +919,13 @@ export class Sync {
     const doc = merge(prev, snap, commentsByTabID, gapsByWinID)
     const text = serialize(doc)
     // a save since the read is seen by the next check, never marked read here.
-    if (text === read.text) await this.#store.setLocal('stamp', read.stamp)
+    if (text === read.text) await this.#synced(read.stamp, text)
     else {
       // a stat, just before the write, narrows the gap a save can land in.
       if (await file.readChanged(read.stamp))
         return await this.#fromFile(file, await file.readText(), 'Focus', by)
       await this.#backup(file.name, read.text)
-      await this.#store.setLocal('stamp', await file.writeText(text))
+      await this.#synced(await file.writeText(text), text)
       await this.#store.setSession('lastWriteAt', Date.now())
     }
     await this.#wrote(doc, snap)
@@ -975,8 +940,49 @@ export class Sync {
     await this.#store.setSession('commentsByTabID', session.commentsByTabID)
     await this.#store.setSession('gapsByWinID', session.gapsByWinID)
     await this.#store.setSession('dirty', false)
-    await this.#store.setSession('changedAt', undefined)
     await this.#store.setSession('lastEventAt', undefined)
+  }
+
+  /**
+   * the file and browser agree on text: its stamp, so an unchanged file
+   * isn't read again, and the text, as the next merge's base.
+   */
+  async #synced(stamp: Readonly<Stamp>, text: string): Promise<void> {
+    await this.#store.setLocal('stamp', stamp)
+    await this.#store.setLocal('base', text)
+  }
+
+  /**
+   * the file's doc with the browser's changes since the last sync merged in
+   * (readme: Which Side Wins), and the browser's text to back up when a
+   * conflict dropped one of them. with no base, the file wins whole.
+   */
+  async #mergeBrowser(
+    fileDoc: Readonly<Doc>,
+    snap: Readonly<Snap>
+  ): Promise<{doc: Doc; lost: string | undefined}> {
+    const base = await this.#store.getLocal('base')
+    const baseDoc = base == null ? undefined : parse(base)
+    if (baseDoc?.type !== 'Doc') return {doc: fileDoc, lost: undefined}
+    const browserDoc = merge(
+      baseDoc,
+      snap,
+      (await this.#store.getSession('commentsByTabID')) ?? new Map(),
+      (await this.#store.getSession('gapsByWinID')) ?? new Map()
+    )
+    const merged = mergeThreeWay(
+      readLines(baseDoc, fileDoc),
+      readLines(fileDoc, fileDoc),
+      readLines(browserDoc, fileDoc)
+    )
+    const result = parse(merged.lines.map(ln => `${ln}\n`).join(''))
+    // eg a heading the merge left with no tab: the file wins whole.
+    if (result.type === 'Failed')
+      return {doc: fileDoc, lost: serialize(browserDoc)}
+    return {
+      doc: {...result, eol: fileDoc.eol, eof: fileDoc.eof},
+      lost: merged.lost.length ? serialize(browserDoc) : undefined
+    }
   }
 
   /** forgets the file and its state; the options page shows no file. */
@@ -984,6 +990,7 @@ export class Sync {
     for (const key of [
       'handle',
       'stamp',
+      'base',
       'firstApplyPending',
       'approval'
     ] as const)
@@ -1154,24 +1161,16 @@ export function needsRecheck(
 }
 
 /**
- * whether a flush leaves the file for the next focus read, neither writing
- * nor reading it: a newer save, or one that doesn't parse, is never
- * overwritten (readme: Safety), and an edit takes effect when you return to
- * the browser, not on any browser event, eg a title change mid-edit.
- */
-export function leavesForFocus(
-  changed: boolean,
-  parsed: Readonly<ParseResult>,
-  winner: ReturnType<typeof readWinner>
-): boolean {
-  return changed && (parsed.type === 'Failed' || winner === 'File')
-}
-
-/**
  * whether a worker stopped mid-sync reads the file again on resume: a
  * half-applied file is, but a stop with a browser change pending was likely
  * a write, which is redone, not reverted.
  */
 export function readsOnResume(applying: boolean, dirty: boolean): boolean {
   return applying || !dirty
+}
+
+/** a doc's lines in another's indent, so both sides' lines compare. */
+function readLines(doc: Readonly<Doc>, like: Readonly<Doc>): string[] {
+  const text = serialize({...doc, indent: like.indent, eol: '\n'})
+  return text ? text.replace(/\n$/, '').split('\n') : []
 }

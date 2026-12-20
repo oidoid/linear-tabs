@@ -25,15 +25,3 @@ export function nextFlushAt(
     (lastWriteAt ?? -Infinity) + minWriteGapMillis
   )
 }
-
-/**
- * which side wins when both changed: the later change. changedAt is the first
- * browser change since the last write that isn't only a title, so a title
- * change never beats a hand edit.
- */
-export function readWinner(
-  fileModifiedAt: number,
-  changedAt: number | undefined
-): 'File' | 'Browser' {
-  return changedAt != null && changedAt > fileModifiedAt ? 'Browser' : 'File'
-}

@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {collapseDiff, diffLines} from './text-diff.ts'
+import {collapseDiff, commonLines, diffLines} from './text-diff.ts'
 
 /** a diff as text, one `<mark><text>` line each. */
 function diff(oldText: string, newText: string, ctxLines?: number): string {
@@ -80,4 +80,15 @@ test('text diff: a reordered 5,000-line file diffs in linear memory, and each si
   expect(lines.filter(ln => ln.mark !== '-').map(ln => ln.text)).toStrictEqual(
     news
   )
+})
+
+test('commonLines(): index pairs of a longest common subsequence', () => {
+  expect(commonLines(['a', 'b', 'c', 'd'], ['a', 'c', 'x', 'd'])).toStrictEqual(
+    [
+      [0, 0],
+      [2, 1],
+      [3, 3]
+    ]
+  )
+  expect(commonLines([], ['a'])).toStrictEqual([])
 })

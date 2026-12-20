@@ -28,7 +28,7 @@ export type WinWatchDeps = {
   promptPageOpen(): Promise<boolean>
   /** whether a confirmation waits for an answer, from the session store. */
   confirmPending(): Promise<boolean>
-  onBrowserEvent(kind: 'Structure' | 'Title'): Promise<void>
+  onBrowserEvent(): Promise<void>
   /** a tab opened, before its browser change, so a later sync can tell. */
   onTabCreated(): void
   onPromptClosed(): Promise<void>
@@ -60,11 +60,11 @@ export class WinWatch {
    */
   async onWinEvent(
     winID: number,
-    kind: 'Structure' | 'Title' | 'TabCreated'
+    kind: 'Change' | 'TabCreated'
   ): Promise<void> {
     if (await this.#isIgnored(winID)) return
     if (kind === 'TabCreated') this.#deps.onTabCreated()
-    await this.#deps.onBrowserEvent(kind === 'Title' ? 'Title' : 'Structure')
+    await this.#deps.onBrowserEvent()
   }
 
   async onCreated(win: Readonly<WinInfo>): Promise<void> {
@@ -73,7 +73,7 @@ export class WinWatch {
       if (win.id != null) this.#ignored.add(win.id)
       return
     }
-    await this.#deps.onBrowserEvent('Structure')
+    await this.#deps.onBrowserEvent()
   }
 
   async onRemoved(winID: number): Promise<void> {
@@ -86,7 +86,7 @@ export class WinWatch {
       !(await this.#deps.promptPageOpen())
     )
       return await this.#deps.onPromptClosed()
-    if (!ignored) await this.#deps.onBrowserEvent('Structure')
+    if (!ignored) await this.#deps.onBrowserEvent()
   }
 
   async #isIgnored(winID: number): Promise<boolean> {

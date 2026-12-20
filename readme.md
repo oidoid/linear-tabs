@@ -40,7 +40,7 @@ Incognito windows, tabs, and tab groups are never synced.
 
 Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
-- Browser to file: a change to tabs, groups, or windows marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
+- Browser to file: a change to tabs, groups, or windows marks the file out of date. Linear Tabs writes the whole file 500 ms after the last change, at most once a second, and right away when Chromium loses focus, so the file is current before you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and merged when you return to Chromium. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: there's no file watcher; browsers don't offer one to extensions. Instead, Linear Tabs checks the file's modified time and size whenever a Chromium window gains focus.
 - Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it. Granting it again needs a click, so syncing waits for **Open File…**, which asks for the stored file with no picker.
 - Losing the handle: clearing the extension's data deletes the handle with everything else, so syncing stops and the options page shows no file.
@@ -86,6 +86,18 @@ flowchart LR
 From the file to the browser, the [diff](src/core/diff.ts) turns the pairing into ops: create, pin, move, group, rename, and close. Matched tabs are moved rather than reopened, so their pages never reload. The [executor](src/core/execute.ts) runs the ops, placing each tab relative to its neighbors in the live browser, so no tab lands inside another group. A failed op is retried on the next pass, after rereading the browser, up to three passes, then reported. For a confirm, the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `https\://a.example/` and `\pin`.
+
+### Which Side Wins
+
+Both, mostly: a sync merges the file's edits and the browser's changes since the last sync, so neither undoes the other.
+
+- Linear Tabs keeps the text it last wrote or read as the base. A sync [diffs](src/core/three-way.ts) the base against the file for your edits, and against the browser, written in the base's lines, for tab changes, then applies both.
+- A tab with its comments, a group's name line, and a blank line are each one unit, so changes to different units never conflict, eg closing one tab while commenting on its neighbor.
+- When both sides changed the same unit, or one added to a group the other deleted, the file wins, and the browser's version is backed up first. Eg a tab closed in the browser whose line you commented on reopens, and a group renamed on both sides takes the file's name. A title change never wins, and isn't backed up.
+- When the merge wouldn't parse, eg each side closed a different tab of a two-tab group, the file wins whole, with the same backup.
+- A file edit is read when a Chromium window gains focus, not on a browser change while you're editing: the browser's changes wait, unwritten, and are merged when you return.
+- The file wins whole with no base to merge: for a file just picked, a backup's Restore, and at browser startup, once session restore settles, since a nearly empty browser must never overwrite the file. Until restore settles, no browser change is written and no focus reads the file.
+- A blank file just picked or created is written from the browser, never read as "close everything".
 
 ## Copyright and License
 

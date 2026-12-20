@@ -15,6 +15,17 @@ export type DiffLine = {
 export function diffLines(oldText: string, newText: string): DiffLine[] {
   const olds = splitLines(oldText)
   const news = splitLines(newText)
+  return toDiff(olds, news, commonLines(olds, news))
+}
+
+/**
+ * a longest common subsequence of two lists of strings, as index pairs in
+ * order, eg each a line or a whole tab with its comments.
+ */
+export function commonLines(
+  olds: readonly string[],
+  news: readonly string[]
+): [number, number][] {
   // a shared start and end needs no table, and most edits are small.
   let start = 0
   while (
@@ -30,14 +41,19 @@ export function diffLines(oldText: string, newText: string): DiffLine[] {
     olds[olds.length - 1 - end] === news[news.length - 1 - end]
   )
     end++
-  const oldMid = olds.slice(start, olds.length - end)
-  const newMid = news.slice(start, news.length - end)
-  const same = (text: string): DiffLine => ({mark: ' ', kind: 'Line', text})
-  return [
-    ...olds.slice(0, start).map(same),
-    ...diffMiddle(oldMid, newMid),
-    ...olds.slice(olds.length - end).map(same)
-  ]
+  const pairs: [number, number][] = []
+  for (let i = 0; i < start; i++) pairs.push([i, i])
+  matchLines(
+    olds,
+    news,
+    start,
+    olds.length - end,
+    start,
+    news.length - end,
+    pairs
+  )
+  for (let i = end; i > 0; i--) pairs.push([olds.length - i, news.length - i])
+  return pairs
 }
 
 /**
@@ -91,12 +107,11 @@ function splitLines(text: string): string[] {
   return lines
 }
 
-function diffMiddle(
+function toDiff(
   olds: readonly string[],
-  news: readonly string[]
+  news: readonly string[],
+  matches: readonly (readonly [number, number])[]
 ): DiffLine[] {
-  const matches: [number, number][] = []
-  matchLines(olds, news, 0, olds.length, 0, news.length, matches)
   const lines: DiffLine[] = []
   let i = 0
   let j = 0

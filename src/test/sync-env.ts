@@ -175,9 +175,10 @@ export async function expectUnlinked(
   tabCount: number
 ): Promise<void> {
   await env.sync.readFromFile('Force')
-  await env.sync.onBrowserEvent('Structure')
+  await env.sync.onBrowserEvent()
   await env.sync.flush()
   expect(env.local.has('handle')).toBe(false)
+  expect(env.local.has('base')).toBe(false)
   expect(env.asked.length).toBe(1)
   expect(env.file.text).toBe(fileText)
   expect(env.urls().length).toBe(tabCount)
@@ -327,7 +328,7 @@ export class Env {
   async loadTitles(title: string): Promise<void> {
     for (const win of this.browser.wins)
       for (const tab of win.tabs) if (!tab.title) tab.title = title
-    await this.sync.onBrowserEvent('Title')
+    await this.sync.onBrowserEvent()
     await this.sync.flush()
   }
 
