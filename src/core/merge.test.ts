@@ -301,8 +301,8 @@ test(
     )
     const text = serialize(merge(undefined, snap, new Map(), new Map()))
     expect(text.split('\n').filter(ln => !ln.startsWith(' '))).toStrictEqual([
-      'Work\\:',
-      'Todo\\: later',
+      'Work:',
+      'Todo: later',
       'https\\://x.example/ notes',
       '\\Pin',
       'a\\\\b',
