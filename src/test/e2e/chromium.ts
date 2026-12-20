@@ -1,0 +1,656 @@
+// drives a headless Chromium over the DevTools protocol, with linear-tabs
+// loaded from public/, a throwaway profile, and an origin-private (OPFS) file
+// in place of a picked one, since a test can't click a file picker.
+import {mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+
+type CDPResponse = {
+  id?: number
+  result?: {
+    result?: {value?: unknown}
+    exceptionDetails?: unknown
+    sessionId?: string
+    targetId?: string
+    targetInfos?: TargetInfo[]
+  }
+  error?: {message: string}
+  /** an event's name and details, which carry no id. */
+  method?: string
+  params?: {
+    requestId?: string
+    request?: {url: string}
+  }
+}
+
+type TargetInfo = {
+  targetId: string
+  type: string
+  url: string
+}
+
+/** where throwaway profiles go; never the owner's profile. */
+const extensionDir: string = new URL('../../../public/', import.meta.url)
+  .pathname
+const pollMillis: number = 100
+
+/** a headless Chromium running linear-tabs; dispose to stop it by PID. */
+export class Chromium {
+  /**
+   * starts Chromium with one normal window holding `about:blank`, and opens
+   * the options page in a popup window, which linear-tabs ignores, to send
+   * messages from.
+   */
+  static async launch(): Promise<Chromium> {
+    const profile = await mkdtemp(join(tmpdir(), 'linear-tabs-e2e-'))
+    const proc = Bun.spawn(
+      [
+        'chromium',
+        '--headless=new',
+        `--user-data-dir=${profile}`,
+        '--remote-debugging-port=0',
+        `--load-extension=${extensionDir}`,
+        `--disable-extensions-except=${extensionDir}`,
+        '--no-first-run',
+        '--no-default-browser-check',
+        'about:blank'
+      ],
+      {stdout: 'ignore', stderr: 'ignore'}
+    )
+    let chromium: Chromium | undefined
+    try {
+      const port = await waitFor(async () => {
+        const file = Bun.file(`${profile}/DevToolsActivePort`)
+        return (await file.exists())
+          ? (await file.text()).split('\n')[0]
+          : undefined
+      }, 'DevToolsActivePort')
+      const version = (await (
+        await fetch(`http://127.0.0.1:${port}/json/version`)
+      ).json()) as {webSocketDebuggerUrl: string}
+      const ws = new WebSocket(version.webSocketDebuggerUrl)
+      await new Promise(resolve => ws.addEventListener('open', resolve))
+      chromium = new Chromium(proc, profile, ws)
+      await chromium.#init()
+      return chromium
+    } catch (err) {
+      if (chromium) await chromium[Symbol.asyncDispose]()
+      else {
+        proc.kill()
+        await proc.exited
+        await removeProfile(profile)
+      }
+      throw err
+    }
+  }
+
+  /** the OPFS file the tests sync; the screenshots name theirs. */
+  filename: string = 'linear.tabs'
+
+  readonly #proc: Bun.Subprocess
+  readonly #profile: string
+  readonly #ws: WebSocket
+  readonly #pending: Map<number, (rsp: Readonly<CDPResponse>) => void> =
+    new Map()
+  #titleFor: (url: string) => string | undefined = () => undefined
+  #nextID: number = 1
+  #extensionID: string = ''
+  #worker: string = ''
+  #workerTarget: string = ''
+  #page: string = ''
+
+  constructor(proc: Bun.Subprocess, profile: string, ws: WebSocket) {
+    this.#proc = proc
+    this.#profile = profile
+    this.#ws = ws
+  }
+
+  get extensionID(): string {
+    return this.#extensionID
+  }
+
+  /** attaches to the first page whose URL ends with the path. */
+  async attach(path: string): Promise<string> {
+    const target = await waitFor(async () => {
+      const rsp = await this.#send('Target.getTargets', {})
+      return rsp.result?.targetInfos?.find(
+        info => info.type === 'page' && info.url.endsWith(path)
+      )
+    }, path)
+    const session = (
+      await this.#send('Target.attachToTarget', {
+        targetId: target.targetId,
+        flatten: true
+      })
+    ).result?.sessionId
+    if (!session) throw Error(`no session for ${path}`)
+    await waitFor(
+      async () =>
+        (await this.evalIn(session, 'document.readyState')) === 'complete' ||
+        undefined,
+      `${path} to load`
+    )
+    return session
+  }
+
+  /** whether a page whose URL ends with the path is open. */
+  /**
+   * stops the extension's worker, as Chromium does after about 30 s idle, so its
+   * in-memory state is gone; reattachWorker() follows the next one an event
+   * starts.
+   */
+  async stopWorker(): Promise<void> {
+    const workerTarget = async (): Promise<string | undefined> =>
+      (await this.#send('Target.getTargets', {})).result?.targetInfos?.find(
+        info =>
+          info.type === 'service_worker' &&
+          info.url.startsWith(`chrome-extension://${this.#extensionID}/`)
+      )?.targetId
+    const target = await workerTarget()
+    if (!target) throw Error('no worker to stop')
+    await this.#send('Target.closeTarget', {targetId: target})
+    await waitFor(
+      async () => (await workerTarget()) == null || undefined,
+      'the worker to stop'
+    )
+  }
+
+  /**
+   * reloads the extension, as Update in chrome://extensions does: its worker
+   * restarts with an onInstalled update, and its pages close, so the options
+   * page opens again.
+   */
+  async reloadExtension(): Promise<void> {
+    const old = this.#workerTarget
+    // through chrome://extensions, as its reload button does.
+    const extensions = await this.openPage('chrome://extensions/')
+    // unpacked extensions reload only in developer mode, as the owner has it;
+    // otherwise Chromium disables them.
+    await this.evalIn(
+      extensions,
+      'chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode: true})'
+    )
+    await this.evalIn(
+      extensions,
+      `chrome.developerPrivate.reload('${this.#extensionID}', {failQuietly: true})`
+    )
+    await this.closePage('chrome://extensions/')
+    await waitFor(async () => {
+      const rsp = await this.#send('Target.getTargets', {})
+      return (
+        !rsp.result?.targetInfos?.some(info => info.targetId === old) ||
+        undefined
+      )
+    }, 'the old worker to stop')
+    await this.#attachWorker()
+    await this.#openOptions()
+  }
+
+  /** opens a page in a new tab and attaches to it. */
+  async openPage(url: string): Promise<string> {
+    await this.#send('Target.createTarget', {url})
+    return await this.attach(url)
+  }
+
+  /** every target Chromium reports: pages, workers, and its own UI. */
+  async targets(): Promise<
+    readonly {type: string; url: string; targetId: string}[]
+  > {
+    return (await this.#send('Target.getTargets', {})).result?.targetInfos ?? []
+  }
+
+  async reattachWorker(): Promise<void> {
+    await this.#attachWorker()
+  }
+
+  /** closes a page by its path, from outside it, as a window's X does. */
+  async closePage(path: string): Promise<void> {
+    const rsp = await this.#send('Target.getTargets', {})
+    const target = rsp.result?.targetInfos?.find(
+      info => info.type === 'page' && info.url.endsWith(path)
+    )?.targetId
+    if (!target) throw Error(`no ${path} page`)
+    await this.#send('Target.closeTarget', {targetId: target})
+  }
+
+  async hasPage(path: string): Promise<boolean> {
+    const rsp = await this.#send('Target.getTargets', {})
+    return (
+      rsp.result?.targetInfos?.some(
+        info => info.type === 'page' && info.url.endsWith(path)
+      ) ?? false
+    )
+  }
+
+  /** the options page's session, in its own popup window. */
+  get page(): string {
+    return this.#page
+  }
+
+  /** renders a page of HTML at a fixed size, as a JPEG, eg for the store. */
+  async renderHTML(html: string, w: number, h: number): Promise<Uint8Array> {
+    return await this.#render(html, w, h, 'jpeg')
+  }
+
+  /**
+   * a throwaway page's body, captured: PNG keeps transparency, JPEG has none.
+   */
+  async #render(
+    html: string,
+    w: number,
+    h: number,
+    format: 'png' | 'jpeg'
+  ): Promise<Uint8Array> {
+    const target = (
+      await this.#send('Target.createTarget', {url: 'about:blank'})
+    ).result?.targetId
+    if (!target) throw Error('no page to render on')
+    const session = (
+      await this.#send('Target.attachToTarget', {
+        targetId: target,
+        flatten: true
+      })
+    ).result?.sessionId
+    if (!session) throw Error('no session to render in')
+    try {
+      await this.#send(
+        'Emulation.setDeviceMetricsOverride',
+        {width: w, height: h, deviceScaleFactor: 1, mobile: false},
+        session
+      )
+      if (format === 'png')
+        await this.#send(
+          'Emulation.setDefaultBackgroundColorOverride',
+          {color: {r: 0, g: 0, b: 0, a: 0}},
+          session
+        )
+      await this.evalIn(
+        session,
+        `document.body.style.margin = '0'; document.body.innerHTML = ${JSON.stringify(html)}; Promise.all([...document.images].map(img => img.decode()))`
+      )
+      const rsp = (await this.#send(
+        'Page.captureScreenshot',
+        {
+          format,
+          ...(format === 'jpeg' ? {quality: 92} : {}),
+          clip: {x: 0, y: 0, width: w, height: h, scale: 1}
+        },
+        session
+      )) as {result?: {data?: string}}
+      if (!rsp.result?.data) throw Error('no render')
+      return Uint8Array.fromBase64(rsp.result.data)
+    } finally {
+      await this.#send('Target.closeTarget', {targetId: target})
+    }
+  }
+
+  /** reloads a page and waits for its new document. */
+  async reload(session: string): Promise<void> {
+    await this.evalIn(session, 'globalThis.stale = true')
+    await this.#send('Page.reload', {}, session)
+    await waitFor(
+      async () =>
+        ((await this.evalIn(
+          session,
+          'document.readyState === "complete" && !globalThis.stale'
+        )) as boolean) || undefined,
+      'the page to reload'
+    )
+  }
+
+  /**
+   * a WebP of the whole page at a width, its height fitted to the content, as
+   * the page really renders.
+   */
+  /** emulates the system's light or dark mode for a page. */
+  async colorScheme(session: string, scheme: 'light' | 'dark'): Promise<void> {
+    await this.#send(
+      'Emulation.setEmulatedMedia',
+      {features: [{name: 'prefers-color-scheme', value: scheme}]},
+      session
+    )
+  }
+
+  /**
+   * a screenshot at width, as tall as the page unless height fixes it, as a
+   * window does.
+   */
+  /**
+   * scale is device pixels per CSS pixel, eg 2 for a sharp image on
+   * high-density screens.
+   */
+  async capture(
+    session: string,
+    width: number,
+    fixedHeight?: number,
+    scale = 1,
+    opts: {format?: 'webp' | 'png'; scrollTo?: string | undefined} = {}
+  ): Promise<Uint8Array> {
+    const metrics = {deviceScaleFactor: scale, mobile: false, width}
+    await this.#send(
+      'Emulation.setDeviceMetricsOverride',
+      {...metrics, height: 600},
+      session
+    )
+    const height =
+      fixedHeight ??
+      Number(
+        await this.evalIn(
+          session,
+          'Math.ceil(document.body.getBoundingClientRect().bottom + ' +
+            'parseFloat(getComputedStyle(document.body).marginBottom))'
+        )
+      )
+    await this.#send(
+      'Emulation.setDeviceMetricsOverride',
+      {...metrics, height},
+      session
+    )
+    // a store shot shows the page, not a headless scrollbar beside it, and
+    // blank room below lets a section scroll to the top; both undone after.
+    // only a shot that scrolls gets the room: the confirm is a full-height
+    // column, which the room would squeeze to its smallest.
+    const framed = opts.format === 'png'
+    if (framed)
+      await this.evalIn(
+        session,
+        `document.documentElement.style.scrollbarWidth = 'none'; ${opts.scrollTo ? "document.body.style.paddingBottom = '100vh'" : ''}`
+      )
+    await this.evalIn(
+      session,
+      opts.scrollTo
+        ? `(el => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 16))(document.querySelector(${JSON.stringify(opts.scrollTo)}))`
+        : 'window.scrollTo(0, 0)'
+    )
+    const rsp = (await this.#send(
+      'Page.captureScreenshot',
+      opts.format === 'png' ? {format: 'png'} : {format: 'webp', quality: 90},
+      session
+    )) as {
+      result?: {data?: string}
+    }
+    if (framed)
+      await this.evalIn(
+        session,
+        `document.documentElement.style.scrollbarWidth = ''; document.body.style.paddingBottom = ''; window.scrollTo(0, 0)`
+      )
+    if (!rsp.result?.data) throw Error('no screenshot')
+    return Uint8Array.fromBase64(rsp.result.data)
+  }
+
+  /**
+   * reports a window gaining focus, or -1 for none, to the worker's
+   * windows.onFocusChanged listeners; headless Chromium reports none itself.
+   */
+  async focus(winID: number): Promise<void> {
+    await this.evalWorker(
+      `chrome.windows.onFocusChanged.dispatch(${winID}), undefined`
+    )
+  }
+
+  /** the first normal window, the one the tests' tabs are in. */
+  async normalWinID(): Promise<number> {
+    return (await this.evalWorker(
+      `chrome.windows.getAll({windowTypes: ['normal']}).then(wins => wins[0].id)`
+    )) as number
+  }
+
+  async evalWorker(expr: string): Promise<unknown> {
+    return await this.evalIn(this.#worker, expr)
+  }
+
+  async evalPage(expr: string): Promise<unknown> {
+    return await this.evalIn(this.#page, expr)
+  }
+
+  async evalIn(session: string, expr: string): Promise<unknown> {
+    const rsp = await this.#send(
+      'Runtime.evaluate',
+      {expression: expr, awaitPromise: true, returnByValue: true},
+      session
+    )
+    if (rsp.error) throw Error(rsp.error.message)
+    if (rsp.result?.exceptionDetails)
+      throw Error(JSON.stringify(rsp.result.exceptionDetails))
+    return rsp.result?.result?.value
+  }
+
+  /** writes the OPFS file the tests sync. */
+  async writeFile(text: string): Promise<void> {
+    await this.evalWorker(`(async () => {
+      const root = await navigator.storage.getDirectory()
+      const handle = await root.getFileHandle(${JSON.stringify(this.filename)}, {create: true})
+      const writable = await handle.createWritable()
+      await writable.write(${JSON.stringify(text)})
+      await writable.close()
+    })()`)
+  }
+
+  async readFile(): Promise<string> {
+    return String(
+      await this.evalWorker(`(async () => {
+        const root = await navigator.storage.getDirectory()
+        const handle = await root.getFileHandle(${JSON.stringify(this.filename)})
+        return await (await handle.getFile()).text()
+      })()`)
+    )
+  }
+
+  /**
+   * sets a setting in the extension's local store, as the options page would.
+   */
+  async setLocal(key: string, val: unknown): Promise<void> {
+    await this.evalPage(`new Promise((resolve, reject) => {
+      const req = indexedDB.open('linear-tabs')
+      req.onsuccess = () => {
+        const tx = req.result.transaction('local', 'readwrite')
+        tx.objectStore('local').put(${JSON.stringify(val)}, ${JSON.stringify(key)})
+        tx.oncomplete = () => resolve(undefined)
+        tx.onerror = () => reject(tx.error)
+      }
+    })`)
+  }
+
+  /** writes the file, then picks it as the options page would. */
+  async pick(text: string): Promise<void> {
+    await this.writeFile(text)
+    await this.evalPage(`(async () => {
+      const root = await navigator.storage.getDirectory()
+      const handle = await root.getFileHandle(${JSON.stringify(this.filename)})
+      await new Promise((resolve, reject) => {
+        const req = indexedDB.open('linear-tabs')
+        req.onsuccess = () => {
+          const tx = req.result.transaction('local', 'readwrite')
+          tx.objectStore('local').put(handle, 'handle')
+          tx.oncomplete = resolve
+          tx.onerror = () => reject(tx.error)
+        }
+      })
+    })()`)
+    await this.sendMsg({type: 'Picked'})
+  }
+
+  /** sends a message from the options page to the worker and waits for it. */
+  async sendMsg(msg: object): Promise<void> {
+    await this.evalPage(`chrome.runtime.sendMessage(${JSON.stringify(msg)})`)
+  }
+
+  /**
+   * reads the file again, as when the browser regains focus: the worker has
+   * no Resume message anymore, so a dispatched focus checks the file.
+   */
+  async resume(): Promise<void> {
+    await this.focus(await this.normalWinID())
+  }
+
+  /**
+   * the normal windows, one line per tab: `pin`, then `[group]`, then the
+   * URL, so a test can compare the browser at a glance.
+   */
+  async tabs(): Promise<string[][]> {
+    return (await this.evalWorker(`(async () => {
+      const wins = await chrome.windows.getAll({populate: true, windowTypes: ['normal']})
+      const groups = await chrome.tabGroups.query({})
+      return wins.map(win => win.tabs.map(tab => [
+        tab.pinned ? 'pin ' : '',
+        tab.groupId === -1 ? '' : '[' + groups.find(group => group.id === tab.groupId).title + '] ',
+        tab.url || tab.pendingUrl
+      ].join('')))
+    })()`)) as string[][]
+  }
+
+  async status(): Promise<
+    | {
+        filename?: string
+        lastSyncAt?: number
+        problems: {type: string; line?: number; code?: string}[]
+      }
+    | undefined
+  > {
+    return (await this.evalPage(`new Promise(resolve => {
+      const req = indexedDB.open('linear-tabs')
+      req.onsuccess = () => {
+        const get = req.result.transaction('local').objectStore('local').get('status')
+        get.onsuccess = () => resolve(get.result)
+      }
+    })`)) as
+      | {
+          lastSyncAt?: number
+          problems: {type: string; line?: number; code?: string}[]
+        }
+      | undefined
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    this.#ws.close()
+    this.#proc.kill()
+    await this.#proc.exited
+    await removeProfile(this.#profile)
+  }
+
+  /**
+   * answers each http(s) request with a page titled by titleFor, so every
+   * tab loads at once with the title a file gives it, and none reaches the
+   * network. a URL with no title fails, as offline.
+   */
+  async servePages(
+    titleFor: (url: string) => string | undefined
+  ): Promise<void> {
+    this.#titleFor = titleFor
+    await this.#send('Fetch.enable', {
+      patterns: [{urlPattern: 'http://*'}, {urlPattern: 'https://*'}]
+    })
+  }
+
+  async #answer(ev: Readonly<CDPResponse>): Promise<void> {
+    const params = ev.params
+    if (!params?.requestId) return
+    const {requestId} = params
+    const title = this.#titleFor(params.request?.url ?? '')
+    if (title == null)
+      return void (await this.#send('Fetch.failRequest', {
+        requestId,
+        errorReason: 'InternetDisconnected'
+      }))
+    const html = `<!doctype html><title>${Bun.escapeHTML(title)}</title>`
+    await this.#send('Fetch.fulfillRequest', {
+      requestId,
+      responseCode: 200,
+      responseHeaders: [{name: 'Content-Type', value: 'text/html'}],
+      body: new TextEncoder().encode(html).toBase64()
+    })
+  }
+
+  async #init(): Promise<void> {
+    this.#ws.addEventListener('message', ev => {
+      const rsp = JSON.parse(String(ev.data)) as CDPResponse
+      if (rsp.method === 'Fetch.requestPaused') return void this.#answer(rsp)
+      if (rsp.id == null) return
+      this.#pending.get(rsp.id)?.(rsp)
+      this.#pending.delete(rsp.id)
+    })
+    await this.#attachWorker()
+    await this.#openOptions()
+  }
+
+  /** attaches to the extension's worker. */
+  async #attachWorker(): Promise<void> {
+    let seen: unknown[] = []
+    const worker = await waitFor(async () => {
+      const rsp = await this.#send('Target.getTargets', {})
+      const infos = rsp.result?.targetInfos ?? []
+      seen = infos.map(info => [info.type, info.url, info.targetId])
+      return infos.find(
+        info =>
+          info.type === 'service_worker' &&
+          info.url.startsWith('chrome-extension://')
+      )
+    }, 'the extension service worker').catch((err: unknown) => {
+      throw Error(`${String(err)}; targets are ${JSON.stringify(seen)}`)
+    })
+    this.#extensionID = new URL(worker.url).host
+    this.#workerTarget = worker.targetId
+    const session = (
+      await this.#send('Target.attachToTarget', {
+        targetId: worker.targetId,
+        flatten: true
+      })
+    ).result?.sessionId
+    if (!session) throw Error('no service worker session')
+    this.#worker = session
+    // attaching can beat the worker's script, which defines chrome.
+    await waitFor(
+      async () =>
+        (await this.evalWorker('typeof chrome')) === 'object' || undefined,
+      'the worker to start'
+    )
+  }
+
+  async #openOptions(): Promise<void> {
+    await this.evalWorker(
+      `chrome.windows.create({url: 'chrome-extension://${this.#extensionID}/opts.html', type: 'popup'})`
+    )
+    this.#page = await this.attach('opts.html')
+  }
+
+  async #send(
+    method: string,
+    params: object,
+    sessionId?: string
+  ): Promise<CDPResponse> {
+    const id = this.#nextID++
+    this.#ws.send(
+      JSON.stringify({id, method, params, ...(sessionId ? {sessionId} : {})})
+    )
+    return await new Promise(resolve => this.#pending.set(id, resolve))
+  }
+}
+
+/**
+ * Chromium's helper processes outlive the main one by a moment and write into
+ * the profile, so this waits for them to exit before deleting it.
+ */
+async function removeProfile(profile: string): Promise<void> {
+  await waitFor(
+    async () =>
+      (await Bun.$`pgrep --full ${profile}`.nothrow().quiet()).exitCode === 1 ||
+      undefined,
+    'Chromium to exit'
+  )
+  await rm(profile, {recursive: true, force: true})
+}
+
+/** polls until the check returns a value, or throws after the timeout. */
+export async function waitFor<T>(
+  check: () => Promise<T | undefined>,
+  what: string,
+  timeoutMillis = 10_000
+): Promise<T> {
+  const until = performance.now() + timeoutMillis
+  for (;;) {
+    const val = await check().catch(() => undefined)
+    if (val !== undefined && val !== false) return val
+    if (performance.now() > until) throw Error(`timed out waiting for ${what}`)
+    await Bun.sleep(pollMillis)
+  }
+}
