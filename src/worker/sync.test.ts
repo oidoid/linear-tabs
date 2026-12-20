@@ -2,7 +2,7 @@ import {expect, test} from 'bun:test'
 import {listText} from '../core/listing.ts'
 import type {TabStrip} from '../core/model.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
-import {chromeAPI} from '../test/fake-chrome.ts'
+import {FakeChrome} from '../test/fake-chrome.ts'
 import {ChromeStrip} from './browser-state.ts'
 import {hash} from './file.ts'
 import {badgeText, notification} from './notify.ts'
@@ -1439,7 +1439,7 @@ function newEnv(
   let touched: string[] = []
   if (incognitoText != null) {
     browser.add(incognitoText, true)
-    const chrome = chromeAPI(browser)
+    const chrome = new FakeChrome(browser)
     ;(globalThis as {browser?: typeof globalThis.browser}).browser = chrome.api
     touched = chrome.touched
     strip = new ChromeStrip()

@@ -3,7 +3,7 @@ import {apply} from '../core/execute.ts'
 import type {Doc} from '../core/model.ts'
 import {parse} from '../core/parse.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
-import {chromeAPI} from '../test/fake-chrome.ts'
+import {FakeChrome} from '../test/fake-chrome.ts'
 import {ChromeStrip} from './browser-state.ts'
 
 afterEach(() => {
@@ -63,7 +63,7 @@ test(
         )
       ])
     const before = incognito()
-    const chrome = chromeAPI(browser)
+    const chrome = new FakeChrome(browser)
     ;(globalThis as {browser?: typeof globalThis.browser}).browser = chrome.api
     const doc = read('https://b/ B\nWork\n  https://c/ C\n')
     expect(await apply(doc, new ChromeStrip())).toStrictEqual([])
@@ -85,6 +85,6 @@ function read(text: string): Doc {
 /** a ChromeStrip over the fake, as Chrome shows it to an extension. */
 function stripOver(browser: FakeBrowser): ChromeStrip {
   ;(globalThis as {browser?: typeof globalThis.browser}).browser =
-    chromeAPI(browser).api
+    new FakeChrome(browser).api
   return new ChromeStrip()
 }

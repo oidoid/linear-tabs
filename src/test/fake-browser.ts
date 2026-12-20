@@ -19,7 +19,7 @@ const newTabPageURL: string = 'chrome://newtab/'
 export type FakeWin = {
   id: number
   tabs: FakeTab[]
-  /** a private window, which only chromeAPI() reports. */
+  /** an incognito window, which only FakeChrome reports. */
   incognito?: boolean
 }
 
