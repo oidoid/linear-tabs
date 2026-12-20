@@ -22,26 +22,6 @@ A Chrome extension to mirror every browser window, tab, and tab group to one pla
 - Snap: a snapshot of browser state, with its windows, tabs, and groups read all at once. It's short-lived, taken for one sync and then dropped.
 - Op: one browser operation, eg open, move, group, or close a tab.
 
-## Use
-
-1. Click the Linear Tabs toolbar icon to open the options page.
-
-   The page lists the file buttons one to a row, each with a short note beside it saying what it does, or why it's disabled. **View File** shows the file's current text below that list, read fresh each time it opens and again after each sync while open, even when it has parse errors; another click hides it. **Read File…** and **Write File…** are for [Manual Sync](#manual-sync). The buttons that use the file are disabled until one is picked, and while Chromium has dropped access to it.
-
-2. Click **Create File…** (it suggests `linear.tabs`) or **Open File…**. An empty file is filled with the browser's windows right away. A file that isn't empty is read, and before the browser changes to match it, the prompt window lists what would close, open, move, or regroup and asks to apply it; a file that already matches the browser asks nothing.
-
-   The options page's status names the file and when it last synced, eg **`weekend.tabs`** last synced 2026-12-17 Thu 3:30p, or why syncing is paused. Times read this way everywhere: the ISO date, the weekday, and a 12-hour clock, in local time.
-
-3. Edit the file in any editor and save. When you click back into Chromium, Linear Tabs applies the edit.
-4. Change tabs in Chromium. Linear Tabs writes the file 500 ms after the last change, at most once a second, and right away when Chromium loses focus.
-
-Safety:
-
-- A parse error pauses syncing until the file is fixed. The toolbar badge shows the number of errors, a desktop notification names the first error's line, and the options page lists every error under **Errors**.
-- A file edit that would close more than 10 tabs or a window asks first, and so does one that would open more than 10 tabs or a new window. One edit that does both asks once, listing both. The prompt window shows each affected window in `.tabs` form, diff style: closing lines marked `-` in red, opening lines marked `+` in green, and their unchanged neighbors as muted context, with longer unchanged runs collapsed to `…`. Click a `-` line to show that tab or window, then come back to answer. **Apply** makes the changes. **Cancel**, or closing the prompt window, unsyncs the file: nothing is applied or written, the options page shows no file, and you open the file again to retry. A checkbox under **Settings** on the options page, unchecked by default, turns these questions off, for automatic syncs of your own file edits only; a change started by a button always asks: **Don't ask before a text edit closes or opens more than 10 tabs or a window.**
-- Before a write or a restore, Linear Tabs backs up the file's current text, unless the newest backup already holds that text or **Disable backups.** is checked on the options page. The options page lists the last 50 backups, each with its **Diff** from the backup before it, counted by tab the way sync matches them, and windows by how many there are, a window of only a new tab included: eg `+1/-0 Windows, +3/-1 Tabs`, or **Rearranged** for moves, pins, and regrouping, **Text Only** for titles and comments, and **Errors** when either doesn't parse. Each also has **View**, which shows or hides its text under its row; **Diff**, which shows instead how it differs from the backup before it, `-` lines red and `+` lines green, or just Text Only when no line differs but its ending, as in Write File…'s confirm; and **Restore…**, which asks first, listing what would close and open. Several rows can be open at once. Checking **Disable backups.** under **Settings** stops new backups and keeps the saved ones, still listed and restorable; unchecking it resumes. **Clear Backups…**, above the list at its left, asks in the prompt window, listing each backup; its red **Delete** deletes them all, and Cancel or closing the window deletes nothing. It is disabled when there are none.
-- If Chromium drops file access, as it does at a browser restart or extension reload, syncing stops and the options page shows no file. **Open File…** then first asks to allow the last file again, one click with no picker. Choose **Allow on every visit** there, if Chromium offers it, to skip that click at later restarts.
-
 ## Permissions and Privacy
 
 Linear Tabs requires three permissions:
@@ -64,19 +44,6 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 - File to browser: there's no file watcher; browsers don't offer one to extensions. Instead, Linear Tabs checks the file's modified time and size whenever a Chromium window gains focus.
 - Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it. Granting it again needs a click, so syncing waits for **Open File…**, which asks for the stored file with no picker.
 - Losing the handle: clearing the extension's data deletes the handle with everything else, so syncing stops and the options page shows no file.
-
-### Manual Sync
-
-A setting for syncing only when you ask. Check **Manual syncs only.** under **Settings** on the options page, and Linear Tabs stops syncing on its own: no reads on focus, at startup, or on reload, and no writes after a browser change or on losing focus. Instead you choose the direction each time, with two buttons listed under **View File**. They're always shown, but disabled until the setting is checked and a file is linked; each one's note says which is missing:
-
-- **Read File…** makes the browser match the file.
-- **Write File…** writes the browser to the file, after backing up its current text, unless **Disable backups.** is checked.
-
-Each always asks first in the prompt window, even when nothing would change: Read File… shows what would close and open, as a file edit does, and Write File… shows the file's lines it would drop (`-`) and add (`+`). **Cancel** changes nothing and keeps the file linked. If the file or the browser changes before you answer, Apply asks again with the new diff.
-
-**Open File…** only links the file: nothing is applied or written until you press Read File… or Write File…. **Create File…** still fills the new file with your windows and tabs right away, without asking, since a new file has nothing to lose. Comments in the file are kept across a browser restart: at startup, once session restore settles, Linear Tabs matches the file's comments to the browser's tabs without changing either, so a later Write File… keeps them, even for a tab that has since changed URL.
-
-Unchecking the setting asks first, the file winning as at a browser start: the prompt window shows what would close and open, and sync runs on its own again once you Apply. Cancel keeps manual sync on. To keep the browser's tabs instead, press Write File… before unchecking. With nothing to change, unchecking asks nothing.
 
 ## Parsing
 
