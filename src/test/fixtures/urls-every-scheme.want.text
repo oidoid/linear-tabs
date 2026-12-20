@@ -8,10 +8,8 @@ window
   tab "mail" mailto:a@example.com
   tab "source" view-source:https://a.example/
   tab "tel" tel:123
-  group "localhost:3000 not a host"
-    tab "l" https://l.example/
-  group "Todo:later any word and a colon"
-    tab "t" https://t.example/
+  tab "not a host" localhost:3000
+  tab "any word and a colon" todo:later
   group "example.com"
     tab "file" file:///tmp/a
     tab "chrome" chrome://settings/

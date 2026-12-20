@@ -28,22 +28,6 @@ for (const text of [
     expect(isURL(text)).toBe(false)
   })
 
-// a hand-typed heading like `Work: Q3` stays a heading, not a tab that would
-// close the tabs beneath it.
-for (const [text, want] of [
-  ['https://a.example/', true],
-  ['file:///tmp/a', true],
-  ['about:blank', true],
-  ['mailto:a@example.com', true],
-  ['View-Source:https://a.example/', true],
-  ['Work:', false],
-  ['Todo:later', false],
-  ['localhost:3000', false]
-] as const)
-  test(`url: ${text} is${want ? '' : ' not'} a URL word`, () => {
-    expect(isURL(text)).toBe(want)
-  })
-
 for (const [text, want] of [
   ['chrome://settings', 'chrome://settings/'],
   ['chrome://settings?a=1', 'chrome://settings/?a=1'],

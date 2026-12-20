@@ -25,31 +25,9 @@ export function isNewTab(url: string): boolean {
   return newTabURLs.has(url) || newTabURLs.has(`${url}/`)
 }
 
-/**
- * schemes a URL may use without a `//`. any other word and a colon, eg a
- * hand-typed heading like `Work: Q3`, isn't a URL, though `URL` parses it.
- */
-const opaqueSchemes: ReadonlySet<string> = new Set([
-  'about',
-  'blob',
-  'data',
-  'javascript',
-  'mailto',
-  'tel',
-  'view-source'
-])
-
-/**
- * whether text is a URL the format accepts: no whitespace, parseable, and
- * either a `//` after its scheme or an opaque scheme.
- */
+/** whether text is a URL the format accepts: no whitespace, and parseable. */
 export function isURL(text: string): boolean {
-  if (/\s/.test(text) || !URL.canParse(text)) return false
-  const scheme = /^([a-z][a-z\d+.-]*):(\/\/)?/i.exec(text)
-  return (
-    scheme != null &&
-    (scheme[2] != null || opaqueSchemes.has(scheme[1]!.toLowerCase()))
-  )
+  return !/\s/.test(text) && URL.canParse(text)
 }
 
 /**
