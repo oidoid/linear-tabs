@@ -51,3 +51,19 @@ test('icons: every page shows the icon in its heading', async () => {
     }).toStrictEqual({page, heading: true})
   }
 })
+
+test(
+  "icons: no page links a favicon, so its tab shows the manifest's PNGs, " +
+    'the same crisp pixels as the toolbar',
+  async () => {
+    const pages = [...new Bun.Glob('public/*.html').scanSync()]
+    expect(pages.length).toBeGreaterThan(0)
+    for (const page of pages)
+      expect({
+        page,
+        link: /<link\b[^>]*\brel="[^"]*\bicon\b/.test(
+          await Bun.file(page).text()
+        )
+      }).toStrictEqual({page, link: false})
+  }
+)
