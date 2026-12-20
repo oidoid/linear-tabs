@@ -101,22 +101,22 @@ export class Sync {
   #timer: ReturnType<typeof setTimeout> | undefined
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
-  #lastCreatedAt = 0
+  #lastCreatedAt: number = 0
   /** start() ran, so resume() has nothing to finish. */
-  #started = false
+  #started: boolean = false
   /**
    * this worker ran sync work, which redoes any sync a stopped worker left:
    * a file never marked read is read again.
    */
-  #worked = false
+  #worked: boolean = false
   /**
    * how many starts are waiting for session restore to settle: until none
    * is, nothing reads or writes, so a half-restored browser never
    * overwrites the file (readme: Which Side Wins).
    */
-  #settling = 0
+  #settling: number = 0
   /** runtime.onStartup fired: this worker came up with the browser. */
-  #browserStarted = false
+  #browserStarted: boolean = false
 
   constructor(
     store: SyncStore,

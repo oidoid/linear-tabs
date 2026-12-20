@@ -58,7 +58,7 @@ export class ChromeStrip implements TabStrip {
   }
 
   async createWin(
-    seed: Readonly<{tabID: number} | {url: string | undefined}>
+    seed: {readonly tabID: number} | {readonly url: string | undefined}
   ): Promise<{winID: number; tabID: number}> {
     const win = await browser.windows.create(
       'tabID' in seed
