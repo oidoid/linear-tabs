@@ -19,6 +19,8 @@ import {isNewTab, isURL, newTabURL} from './url.ts'
 export type Session = {
   commentsByTabID: ReadonlyMap<number, Comment[]>
   gapsByWinID: ReadonlyMap<number, Line[]>
+  /** each tab's URL when last seen, to tell a reused ID from the same tab. */
+  urlsByTabID: ReadonlyMap<number, string>
 }
 
 const blankLine: Readonly<Line> = {indent: '', text: ''}
@@ -139,10 +141,49 @@ export function readSession(doc: Readonly<Doc>, snap: Readonly<Snap>): Session {
   const commentsByTabID = new Map<number, Comment[]>()
   for (const [tab, tabSnap] of matching.tabs)
     commentsByTabID.set(tabSnap.id, tab.comments)
+  const urlsByTabID = new Map<number, string>()
+  for (const tabSnap of matching.tabs.values())
+    urlsByTabID.set(tabSnap.id, tabSnap.url)
   const gapsByWinID = new Map<number, Line[]>()
   for (const [win, winSnap] of matching.wins)
     gapsByWinID.set(winSnap.id, win.gap)
-  return {commentsByTabID, gapsByWinID}
+  return {commentsByTabID, gapsByWinID, urlsByTabID}
+}
+
+/**
+ * keeps only the saved tab IDs whose tab still shows the URL saved with it. a
+ * worker that missed tab events, eg the extension disabled across a browser
+ * restart, which reuses tab IDs, would otherwise give comments to unrelated
+ * tabs.
+ */
+export function forgetStaleTabs(
+  session: Readonly<Pick<Session, 'commentsByTabID' | 'urlsByTabID'>>,
+  snap: Readonly<Snap>
+): Pick<Session, 'commentsByTabID' | 'urlsByTabID'> {
+  const live = new Map(
+    snap.wins.flatMap(win => win.tabs.map(tab => [tab.id, tab.url] as const))
+  )
+  const isLive = (tabID: number): boolean => {
+    const url = live.get(tabID)
+    const saved = session.urlsByTabID.get(tabID)
+    return url != null && saved != null && sameTabURL(saved, url)
+  }
+  return {
+    commentsByTabID: new Map(
+      [...session.commentsByTabID].filter(([tabID]) => isLive(tabID))
+    ),
+    urlsByTabID: new Map(
+      [...session.urlsByTabID].filter(([tabID]) => isLive(tabID))
+    )
+  }
+}
+
+/**
+ * Chromium reports chrome://newtab/ while a new tab loads, then its real new
+ * tab page, so any two new-tab URLs are the same page.
+ */
+function sameTabURL(l: string, r: string): boolean {
+  return l === r || (isNewTab(l) && isNewTab(r))
 }
 
 /**
@@ -199,12 +240,7 @@ function writeTab(
   const title = cleanName(tabSnap.title)
   const indent = unit.repeat(indentLvl)
   const kept =
-    prev &&
-    // Chromium reports chrome://newtab/ while a new tab loads, then its real
-    // new tab page, so any new-tab URL keeps the line.
-    (prev.tab.url === tabSnap.url ||
-      (isNewTab(prev.tab.url) && isNewTab(tabSnap.url))) &&
-    prev.tab.title === title
+    prev && sameTabURL(prev.tab.url, tabSnap.url) && prev.tab.title === title
   const line: Line = kept
     ? {
         indent: prev.indentLvl === indentLvl ? prev.tab.line.indent : indent,

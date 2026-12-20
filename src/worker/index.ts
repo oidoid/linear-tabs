@@ -118,6 +118,12 @@ browser.tabs.onUpdated.addListener((_tabID, change, tab) =>
       await winWatch.onWinEvent(tab.windowId, 'Change')
   })()
 )
+// saved at once, so a later worker's resume() knows the tab navigated.
+browser.tabs.onUpdated.addListener((tabID, change) =>
+  fire(async () => {
+    if (change.url != null) await sync.onTabURL(tabID, change.url)
+  })()
+)
 browser.tabs.onRemoved.addListener((_tabID, info) =>
   fire(async () => await winWatch.onWinEvent(info.windowId, 'Change'))()
 )
