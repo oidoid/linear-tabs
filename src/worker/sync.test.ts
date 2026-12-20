@@ -1310,15 +1310,15 @@ type Env = {
 }
 
 class FakeFile implements SyncFile {
-  readonly name = 'linear.tabs'
+  readonly name: string = 'linear.tabs'
   text: string
   /** false once Chromium drops the grant, eg on a browser restart. */
-  access = true
-  lastModified = 0
+  access: boolean = true
+  lastModified: number = 0
   /** how many times Linear Tabs wrote the file. */
-  writes = 0
+  writes: number = 0
   /** how many times Linear Tabs read the file's text, past the stat. */
-  reads = 0
+  reads: number = 0
 
   constructor(text: string) {
     this.text = text
