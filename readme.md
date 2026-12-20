@@ -48,8 +48,8 @@ If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 Use Linear Tabs if you want to:
 
 - **Edit tabs as plaintext.** Order, group, add, or prune windows, tabs, and tab groups with your text editor.
+- **Keep a record.** The file is plaintext, so you can search it, diff it, and put it under version control to see how a session changed.
 - **Annotate tabs.** Comments under a tab stay with it, so a reading list can carry notes about why each tab is open.
-- **Plan sessions ahead.** Write a window of tabs before you need them, and the browser opens them when you save.
 
 Don't use it if you want to:
 
