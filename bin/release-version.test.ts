@@ -2,7 +2,7 @@ import {expect, test} from 'bun:test'
 import {
   checkReleaseVersion,
   compareVersions,
-  newestReleased,
+  newestTagged,
   parseVersion
 } from './release-version.ts'
 
@@ -32,33 +32,30 @@ test('version: compares by number, with missing parts as 0', () => {
 })
 
 test(
-  'version: the newest release zip ' + 'wins, and other files are ignored',
+  'version: the newest v<version> tag wins, by number, and other tags are ' +
+    'ignored',
   () => {
     expect(
-      newestReleased([
-        'linear-tabs-0.9.0.zip',
-        'linear-tabs-0.10.0.zip',
-        'linear-tabs-unversioned.zip',
-        'tsconfig.web.bun-check.tsbuildinfo'
-      ])
+      newestTagged(['v0.9.0', 'v0.10.0', 'v1.0-beta', 'latest', '0.11.0'])
     ).toBe('0.10.0')
-    expect(newestReleased([])).toBeUndefined()
+    expect(newestTagged(['latest', 'vnext'])).toBeUndefined()
+    expect(newestTagged([])).toBeUndefined()
   }
 )
 
-test('version: a release must be newer than the last zip', () => {
-  const zips = ['linear-tabs-0.1.0.zip', 'linear-tabs-unversioned.zip']
-  expect(checkReleaseVersion('0.1.1', zips)).toBeUndefined()
+test('version: a release must be newer than the last tag', () => {
+  const tags = ['v0.1.0', 'latest']
+  expect(checkReleaseVersion('0.1.1', tags)).toBeUndefined()
   expect(checkReleaseVersion('0.1.0', [])).toBeUndefined()
-  expect(checkReleaseVersion('0.1.0', zips)).toBe(
+  expect(checkReleaseVersion('0.1.0', tags)).toBe(
     "0.1.0 isn't newer than the last release, 0.1.0. Bump it, eg bun run " +
       'release 0.1.1.'
   )
-  expect(checkReleaseVersion('0.0.9', zips)).toBe(
+  expect(checkReleaseVersion('0.0.9', tags)).toBe(
     "0.0.9 isn't newer than the last release, 0.1.0. Bump it, eg bun run " +
       'release 0.1.1.'
   )
-  expect(checkReleaseVersion('v1', zips)).toBe(
+  expect(checkReleaseVersion('v1', tags)).toBe(
     "v1 isn't a Chromium version: one to four dot-separated integers from " +
       '0 to 65535, eg 0.1.0.'
   )
