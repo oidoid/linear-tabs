@@ -522,7 +522,7 @@ test('sync: a file edit newer than the browser change wins', async () => {
 })
 
 test(
-  'sync: a large close asks first, and Cancel unsyncs the file: nothing ' +
+  'sync: a big close asks first, and Cancel unsyncs the file: nothing ' +
     'applies, nothing is written',
   async () => {
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
@@ -538,7 +538,7 @@ test(
   }
 )
 test(
-  'sync: a browser change while a large close waits, or after Cancel, ' +
+  'sync: a browser change while a big close waits, or after Cancel, ' +
     'never overwrites the edit',
   async () => {
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
@@ -559,7 +559,7 @@ test(
   }
 )
 test(
-  'sync: a blank window closing with a large edit counts as a window in ' +
+  'sync: a blank window closing with a big edit counts as a window in ' +
     'the heading and lines',
   async () => {
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
@@ -588,7 +588,7 @@ test('sync: a blank window closing alone still asks nothing', async () => {
   expect(env.urls()).toStrictEqual(['https://a/'])
 })
 
-test('sync: a large open asks first, and Cancel unsyncs the file', async () => {
+test('sync: a big open asks first, and Cancel unsyncs the file', async () => {
   const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join('')
   const env = newEnv('https://t0/ T\n', tabs, 'Confirm')
   await env.sync.readFromFile('Force')
@@ -635,7 +635,7 @@ for (const [label, before, after] of [
   ['closes', 12, 1]
 ] as const)
   test(
-    `sync: large ${label} ask when the don't-ask setting is absent or ` +
+    `sync: big ${label} ask when the don't-ask setting is absent or ` +
       `false, and only true skips asking`,
     async () => {
       const text = (count: number): string =>
@@ -864,7 +864,7 @@ test(
   }
 )
 test(
-  'sync: a reload after a cancelled large close asks nothing, since the ' +
+  'sync: a reload after a cancelled big close asks nothing, since the ' +
     'file is unlinked',
   async () => {
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
@@ -1731,7 +1731,7 @@ test(
   }
 )
 
-test('reload: a large file edit since the last sync still asks', async () => {
+test('reload: a big file edit since the last sync still asks', async () => {
   const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join('')
   const env = newEnv(tabs, tabs, 'Confirm')
   await env.sync.readFromFile('Force')
