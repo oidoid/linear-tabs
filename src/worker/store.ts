@@ -44,8 +44,7 @@ export type LocalValues = {
   stamp: Stamp
   /**
    * the raw text Linear Tabs last wrote or read, which the file and browser
-   * agreed on: each side's changes since are merged (readme: Which Side
-   * Wins).
+   * agreed on: each side's changes since are merged.
    */
   rawBase: string
   /**

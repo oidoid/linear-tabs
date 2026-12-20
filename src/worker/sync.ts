@@ -84,7 +84,7 @@ type ReadBy =
 
 /**
  * whether a read merges the browser's changes since the last sync, or the
- * file wins whole, as at a browser start (readme: Which Side Wins).
+ * file wins whole, as at a browser start.
  */
 type Sides = 'Merge' | 'FileWins'
 
@@ -486,11 +486,10 @@ export class Sync {
   /**
    * the worker's first run: at browser startup the file wins, once session
    * restore settles, since a nearly empty browser must never overwrite it. a
-   * reload merges (readme: Which Side Wins). a browser start
-   * may also report an update, so a reload waits the same settle, and the
-   * start wins if it's reported too. in manual sync, nothing syncs: the
-   * file's comments are only matched to the browser again, so a later Write
-   * File… keeps them.
+   * reload merges. a browser start may also report an update, so a reload
+   * waits the same settle, and the start wins if it's reported too. in manual
+   * sync, nothing syncs: the file's comments are only matched to the browser
+   * again, so a later Write File… keeps them.
    */
   async start(
     kind: 'Startup' | 'Reload' | 'Install',
@@ -563,7 +562,7 @@ export class Sync {
 
   /**
    * browser to file, unless the file changed since the last sync, which
-   * leaves the merge to the next focus (readme: Which Side Wins).
+   * leaves the merge to the next focus.
    */
   async flush(): Promise<void> {
     clearTimeout(this.#timer)
@@ -953,9 +952,9 @@ export class Sync {
   }
 
   /**
-   * the file's doc with the browser's changes since the last sync merged in
-   * (readme: Which Side Wins), and the browser's text to back up when a
-   * conflict dropped one of them. with no base, the file wins whole.
+   * the file's doc with the browser's changes since the last sync merged in,
+   * and the browser's text to back up when a conflict dropped one of them.
+   * with no base, the file wins whole.
    */
   async #mergeBrowser(
     fileDoc: Readonly<Doc>,

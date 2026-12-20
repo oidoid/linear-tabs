@@ -2,10 +2,7 @@ import {readIndentLvl} from './parse.ts'
 import {commonLines} from './text-diff.ts'
 import {isURL} from './url.ts'
 
-/**
- * the file and the browser merged (readme: Which Side Wins), as lines without
- * endings.
- */
+/** the file and the browser merged, as lines without endings. */
 export type Merged = {
   lines: string[]
   /**
