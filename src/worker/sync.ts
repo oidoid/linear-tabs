@@ -48,9 +48,9 @@ export type SyncStore = Pick<
   | 'clearBackups'
 >
 
-/** badge, notification, open pages, and the prompt window. */
+/** badge, open pages, and the prompt window. */
 export type SyncUI = {
-  showStatus(stat: Status, changed: boolean): Promise<void>
+  showStatus(stat: Status): Promise<void>
   /**
    * shows the prompt window, or focuses it. a Reask is the same file version
    * read again while its question is pending, and a Check is one that leaves
@@ -668,7 +668,7 @@ export class Sync {
       problems: []
     }
     await this.#store.setLocal('status', stat)
-    await this.#ui.showStatus(stat, true)
+    await this.#ui.showStatus(stat)
     return undefined
   }
 
@@ -1008,7 +1008,7 @@ export class Sync {
       problems: []
     }
     await this.#store.setLocal('status', stat)
-    await this.#ui.showStatus(stat, true)
+    await this.#ui.showStatus(stat)
   }
 
   /**
@@ -1043,10 +1043,7 @@ export class Sync {
       problems: [...problems]
     }
     await this.#store.setLocal('status', stat)
-    await this.#ui.showStatus(
-      stat,
-      JSON.stringify(prev?.problems ?? []) !== JSON.stringify(problems)
-    )
+    await this.#ui.showStatus(stat)
   }
 }
 

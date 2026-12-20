@@ -40,11 +40,7 @@ test(
     const manifest = (await Bun.file(
       new URL('manifest.json', import.meta.url)
     ).json()) as {[key: string]: unknown}
-    expect(manifest['permissions']).toStrictEqual([
-      'tabs',
-      'tabGroups',
-      'notifications'
-    ])
+    expect(manifest['permissions']).toStrictEqual(['tabs', 'tabGroups'])
     for (const key of [
       'host_permissions',
       'optional_host_permissions',
@@ -54,5 +50,28 @@ test(
       'web_accessible_resources'
     ])
       expect(manifest).not.toHaveProperty(key)
+  }
+)
+
+test(
+  'privacy: no desktop notifications, so problems show only on the badge ' +
+    'and the options page',
+  async () => {
+    const manifest = (await Bun.file(
+      new URL('manifest.json', import.meta.url)
+    ).json()) as {permissions: string[]}
+    expect(manifest.permissions).not.toContain('notifications')
+    const callers: string[] = []
+    for await (const path of new Bun.Glob('**/*.ts').scan(
+      new URL('.', import.meta.url).pathname
+    ))
+      if (
+        !path.endsWith('.test.ts') &&
+        /\b(?:browser|chrome)\.notifications\b/.test(
+          await Bun.file(new URL(path, import.meta.url)).text()
+        )
+      )
+        callers.push(path)
+    expect(callers).toStrictEqual([])
   }
 )

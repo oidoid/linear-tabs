@@ -9,7 +9,7 @@ import {
 } from './file.ts'
 import {fire} from './fire.ts'
 import {isMsg, sendMsg} from './msgs.ts'
-import {badgeText, notification} from './notify.ts'
+import {badgeText} from './notify.ts'
 import {startKind} from './start.ts'
 import {Store} from './store.ts'
 import type {Status} from './store.ts'
@@ -55,9 +55,6 @@ browser.runtime.onInstalled.addListener(
 )
 
 browser.action.onClicked.addListener(
-  () => void browser.runtime.openOptionsPage()
-)
-browser.notifications.onClicked.addListener(
   () => void browser.runtime.openOptionsPage()
 )
 
@@ -170,26 +167,10 @@ async function openFile(): Promise<SyncFile | undefined> {
   }
 }
 
-/** one notification, replaced or cleared as the status changes. */
-const statusNotificationID: string = 'status'
-
-async function showStatus(
-  stat: Readonly<Status>,
-  changed: boolean
-): Promise<void> {
+async function showStatus(stat: Readonly<Status>): Promise<void> {
   await browser.action.setBadgeText({text: badgeText(stat)})
   await browser.action.setBadgeBackgroundColor({color: '#c5221f'})
   await sendMsg({type: 'Status', status: stat})
-  const next = notification(stat, changed)
-  if (next.type === 'Clear')
-    await browser.notifications.clear(statusNotificationID)
-  else if (next.type === 'Show')
-    await browser.notifications.create(statusNotificationID, {
-      type: 'basic',
-      iconUrl: browser.runtime.getURL('icon-128.png'),
-      title: next.title,
-      message: next.msg
-    })
 }
 
 /**
