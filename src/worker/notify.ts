@@ -3,8 +3,8 @@ import type {Status} from './store.ts'
 /**
  * the toolbar badge: the count of problems, parse errors and failed ops alike.
  */
-export function badgeText(status: Readonly<Status>): string {
-  return status.problems.length ? String(status.problems.length) : ''
+export function badgeText(stat: Readonly<Status>): string {
+  return stat.problems.length ? String(stat.problems.length) : ''
 }
 
 /** what to do with the status notification after a sync reports. */
@@ -16,11 +16,11 @@ export type Notification =
  * notification, so a fixed error doesn't linger in the system tray.
  */
 export function notification(
-  status: Readonly<Status>,
+  stat: Readonly<Status>,
   changed: boolean
 ): Notification {
   if (!changed) return {type: 'Keep'}
-  const problems = status.problems
+  const problems = stat.problems
   if (!problems.length) return {type: 'Clear'}
   const noun = problems.length === 1 ? 'error' : 'errors'
   const count = `${problems.length} ${noun}`
@@ -29,5 +29,5 @@ export function notification(
     first?.type === 'Parse'
       ? `${count}, first at line ${first.line}.`
       : `${count} syncing.`
-  return {type: 'Show', title: status.filename ?? 'Linear Tabs', msg}
+  return {type: 'Show', title: stat.filename ?? 'Linear Tabs', msg}
 }
