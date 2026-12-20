@@ -83,6 +83,9 @@ export function asksFirst(
   }
 }
 
-function isLarge(change: Readonly<{tabs: number; wins: number}>): boolean {
+function isLarge(change: {
+  readonly tabs: number
+  readonly wins: number
+}): boolean {
   return change.tabs > largeEditTabs || change.wins > 0
 }

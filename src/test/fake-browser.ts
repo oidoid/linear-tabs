@@ -42,7 +42,7 @@ export class FakeBrowser implements TabStrip {
   readonly closed: number[] = []
   wins: FakeWin[] = []
   readonly groups: Map<number, {title: string; winID: number}> = new Map()
-  #nextID = 1
+  #nextID: number = 1
 
   /** adds the windows a `.tabs` text reads as, private ones if incognito. */
   add(text: string, incognito: boolean): void {
@@ -108,7 +108,7 @@ export class FakeBrowser implements TabStrip {
   }
 
   async createWin(
-    seed: Readonly<{tabID: number} | {url: string | undefined}>
+    seed: {readonly tabID: number} | {readonly url: string | undefined}
   ): Promise<{winID: number; tabID: number}> {
     const win: FakeWin = {id: this.#newID(), tabs: []}
     let tab: FakeTab
