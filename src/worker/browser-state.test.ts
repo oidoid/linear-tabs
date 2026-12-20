@@ -47,7 +47,7 @@ test(
 )
 
 test(
-  'browser state: a sync through Chrome leaves an incognito window, its ' +
+  'browser state: a sync through Chromium leaves an incognito window, its ' +
     'tabs, and its groups as they were',
   async () => {
     const browser = FakeBrowser.of('https://a/ A\n')
@@ -82,7 +82,7 @@ function read(text: string): Doc {
   return result
 }
 
-/** a ChromeStrip over the fake, as Chrome shows it to an extension. */
+/** a ChromeStrip over the fake, as Chromium shows it to an extension. */
 function stripOver(browser: FakeBrowser): ChromeStrip {
   ;(globalThis as {browser?: typeof globalThis.browser}).browser =
     new FakeChrome(browser).api

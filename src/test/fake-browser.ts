@@ -13,7 +13,7 @@ export type FakeTab = {
   groupID: number
 }
 
-/** what Chrome reports for a tab opened with no URL. */
+/** what Chromium reports for a tab opened with no URL. */
 const newTabPageURL: string = 'chrome://newtab/'
 
 export type FakeWin = {
@@ -24,7 +24,7 @@ export type FakeWin = {
 }
 
 /**
- * an in-memory tab strip that enforces Chrome's rules: pinned tabs first,
+ * an in-memory tab strip that enforces Chromium's rules: pinned tabs first,
  * groups contiguous, no index inside another group, and empty groups and
  * windows removed.
  */
@@ -201,7 +201,7 @@ export class FakeBrowser implements TabStrip {
     try {
       this.#assertNotInsideGroup(to, at, tab.groupID)
     } catch (err) {
-      // a failed move leaves the tab where it was, as Chrome does.
+      // a failed move leaves the tab where it was, as Chromium does.
       from.tabs.splice(fromIndex, 0, tab)
       throw err
     }
@@ -227,7 +227,7 @@ export class FakeBrowser implements TabStrip {
     const group = this.groups.get(groupID)
     if (!group) throw Error(`no group ${groupID}`)
     const win = this.#win(group.winID)
-    // Chrome keeps strip order, whatever order the IDs come in.
+    // Chromium keeps strip order, whatever order the IDs come in.
     const tabs = tabIDs
       .map(tabID => this.#find(tabID))
       .toSorted((l, r) =>
@@ -307,7 +307,7 @@ export class FakeBrowser implements TabStrip {
   }
 
   /**
-   * Chrome joins a tab moved inside another group in its own window, and
+   * Chromium joins a tab moved inside another group in its own window, and
    * fails a move inside a group in another window (see
    * src/test/e2e/group-edges.e2e.ts). diff never wants either, so the fake
    * fails both, and a test catches a diff that would.

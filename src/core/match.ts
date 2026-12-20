@@ -116,7 +116,7 @@ function matchWins(
     wins.set(win, winSnap)
     used.add(winSnap)
   }
-  // reuse windows holding only new tabs, such as the one Chrome opens at
+  // reuse windows holding only new tabs, such as the one Chromium opens at
   // startup, instead of asking to close them.
   const blanks = snap.wins.filter(
     winSnap =>
@@ -245,7 +245,7 @@ function matchGroups(
  * pairs groups left unmatched within each matched window, by name and then
  * in order, so a group whose tabs all changed is kept and renamed rather than
  * replaced. a browser group qualifies only if it holds a tab that closes:
- * Chrome removes a group once it's empty, before the new tabs could join.
+ * Chromium removes a group once it's empty, before the new tabs could join.
  */
 function pairLeftoverGroups(
   doc: Readonly<Doc>,

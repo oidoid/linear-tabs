@@ -7,7 +7,7 @@ export type OpFailure = {op: Op; msg: string}
 
 /**
  * most passes of diff and execute before giving up. each pass plans again
- * from a fresh snapshot, so it retries a failed op, eg after Chrome's brief
+ * from a fresh snapshot, so it retries a failed op, eg after Chromium's brief
  * "Tabs cannot be edited right now (user may be dragging a tab).", drops one
  * on a tab closed meanwhile, and catches a tab moved by hand during the pass
  * (readme: .tabs ↔ Browser Sync).
