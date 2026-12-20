@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "./bin/build.ts",
+    "demo-video": "./bin/demo-video.ts",
     "release": "./bin/release.ts",
     "screenshots": "./bin/screenshots.ts",
     "start": "./bin/build.ts --watch",

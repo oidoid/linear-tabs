@@ -40,24 +40,23 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 4. [`screenshots/4-opts-parse-error.jpg`](screenshots/4-opts-parse-error.jpg): a file with errors pauses syncing and lists them.
 5. [`screenshots/5-opts-backups-dark.jpg`](screenshots/5-opts-backups-dark.jpg): dark mode.
 
-**Promo video:** Demo video: record with `bun run demo-video` (to build), upload to YouTube (the store only takes a YouTube URL), paste the URL in the listing's video field. The plan is in [Demo Video](#demo-video), below.
+**Promo video:** upload [`docs/linear-tabs-demo.mp4`](../docs/linear-tabs-demo.mp4) to YouTube (the store only takes a YouTube URL), and paste the URL in the listing's video field. Re-record it with `bun run demo-video`; the plan is in [Demo Video](#demo-video), below.
 
 ## Demo Video
 
-Not recorded yet. This is the plan; `bun run demo-video` doesn't exist yet and would be built from it.
+A 24-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs on the left, the `.tabs` file in VS Code on the right.
 
 ### Storyboard
 
-About 45 seconds; each caption is one short line at the bottom. The recording starts with `linear.tabs` already linked.
+Each caption is one short line at the bottom, and every key and click shows as a label above it. The recording starts with `linear.tabs` already linked.
 
-| Beat | Time   | Shows                                                                                                                                                                                                           | Caption                                        |
-| ---- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| 1    | 0-5s   | A text editor (left) and Chromium (right), side by side; the file lists the browser's two windows.                                                                                                              | Your tabs, as one plaintext file.              |
-| 2    | 5-14s  | URLs copied from a notes file into the file under a new group name, `Ctrl+S`, then a click into Chromium, labeled like a key (Linear Tabs reads the file when a window gains focus); the group fills with tabs. | Edit the file, and the browser follows.        |
-| 3    | 14-21s | A tab closed in the browser; its line leaves the file in the editor.                                                                                                                                            | Change the browser, and the file follows.      |
-| 4    | 21-31s | Many lines deleted and saved; the prompt window lists the closes in red, then Cancel.                                                                                                                           | Big changes ask first, showing every line.     |
-| 5    | 31-39s | The options page: a backup's Diff, then Restore… and its confirm.                                                                                                                                               | Every write is backed up, and can be restored. |
-| 6    | 39-45s | A still card: icon, name, the line, and the URL.                                                                                                                                                                | Linear Tabs · github.com/oidoid/linear-tabs    |
+| Beat | Time      | Shows                                                                                                                                                                                                                        | Caption                                                                         |
+| ---- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1    | 0-3.5s    | Chromium (left) with four tabs, two in a Recipes group, and the same tabs as lines of `linear.tabs` in the editor (right).                                                                                                   | Your tabs, as one plaintext file.                                               |
+| 2    | 3.5-12.5s | In the editor, a Trip group with two URLs typed at the end of the file, then File › Save.                                                                                                                                    | Add a group to the file and save it…                                            |
+| 3    | 12.5-17s  | A click into Chromium (Linear Tabs reads the file when the browser gains focus); a Trip group opens with both tabs, and a click on Flights shows its page. The editor reloads the tabs' titles that Linear Tabs writes back. | …And the browser syncs.                                                         |
+| 4    | 17-21s    | The Bread tab closed by its ✕; Bread's line leaves the file in the editor.                                                                                                                                                   | Close a tab, and its line leaves the file.                                      |
+| 5    | 21-24.5s  | A card: icon, name, tagline, and URL.                                                                                                                                                                                        | Linear Tabs · Your tabs, as one plaintext file. · github.com/oidoid/linear-tabs |
 
 ## Privacy
 

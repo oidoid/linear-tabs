@@ -34,6 +34,18 @@ const extensionDir: string = new URL('../../../public/', import.meta.url)
   .pathname
 const pollMillis: number = 100
 
+/** how to start Chromium; headless in a throwaway profile by default. */
+export type LaunchOpts = {
+  /**
+   * an X display to draw on instead of running headless, eg `:99` for an
+   * Xvfb. Chromium then starts with an empty environment besides it, so it
+   * can't reach the owner's Wayland desktop or session bus.
+   */
+  display?: string | undefined
+  /** more flags, eg a window's position and size. */
+  args?: readonly string[] | undefined
+}
+
 /** a headless Chromium running linear-tabs; dispose to stop it by PID. */
 export class Chromium {
   /**
@@ -41,18 +53,29 @@ export class Chromium {
    * the options page in a popup window, which linear-tabs ignores, to send
    * messages from.
    */
-  static async launch(): Promise<Chromium> {
+  static async launch(opts: Readonly<LaunchOpts> = {}): Promise<Chromium> {
     const profile = await mkdtemp(join(tmpdir(), 'linear-tabs-e2e-'))
+    // HOME is the profile too, so nothing lands in the owner's home folder.
+    const env = opts.display
+      ? [
+          'env',
+          '--ignore-environment',
+          `DISPLAY=${opts.display}`,
+          `HOME=${profile}`
+        ]
+      : []
     const proc = Bun.spawn(
       [
+        ...env,
         'chromium',
-        '--headless=new',
+        ...(opts.display ? [] : ['--headless=new']),
         `--user-data-dir=${profile}`,
         '--remote-debugging-port=0',
         `--load-extension=${extensionDir}`,
         `--disable-extensions-except=${extensionDir}`,
         '--no-first-run',
         '--no-default-browser-check',
+        ...(opts.args ?? []),
         'about:blank'
       ],
       {stdout: 'ignore', stderr: 'ignore'}
@@ -93,6 +116,7 @@ export class Chromium {
   readonly #pending: Map<number, (rsp: Readonly<CDPResponse>) => void> =
     new Map()
   #titleFor: (url: string) => string | undefined = () => undefined
+  #bodyFor: (title: string) => string = () => ''
   #nextID: number = 1
   #extensionID: string = ''
   #worker: string = ''
@@ -403,6 +427,23 @@ export class Chromium {
     return await this.evalIn(this.#page, expr)
   }
 
+  /**
+   * clicks an element's center as a mouse does, so the page sees a user
+   * gesture, which a picker needs.
+   */
+  async click(session: string, selector: string): Promise<void> {
+    const {x, y} = (await this.evalIn(
+      session,
+      `(rect => ({x: rect.x + rect.width / 2, y: rect.y + rect.height / 2}))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`
+    )) as {x: number; y: number}
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await this.#send(
+        'Input.dispatchMouseEvent',
+        {type, x, y, button: 'left', clickCount: 1},
+        session
+      )
+  }
+
   async evalIn(session: string, expr: string): Promise<unknown> {
     const rsp = await this.#send(
       'Runtime.evaluate',
@@ -531,12 +572,15 @@ export class Chromium {
   /**
    * answers each http(s) request with a page titled by titleFor, so every
    * tab loads at once with the title a file gives it, and none reaches the
-   * network. a URL with no title fails, as offline.
+   * network. a URL with no title fails, as offline. bodyFor fills the page,
+   * eg so a video shows more than a blank page.
    */
   async servePages(
-    titleFor: (url: string) => string | undefined
+    titleFor: (url: string) => string | undefined,
+    bodyFor: (title: string) => string = () => ''
   ): Promise<void> {
     this.#titleFor = titleFor
+    this.#bodyFor = bodyFor
     await this.#send('Fetch.enable', {
       patterns: [{urlPattern: 'http://*'}, {urlPattern: 'https://*'}]
     })
@@ -552,7 +596,7 @@ export class Chromium {
         requestId,
         errorReason: 'InternetDisconnected'
       }))
-    const html = `<!doctype html><title>${Bun.escapeHTML(title)}</title>`
+    const html = `<!doctype html><title>${Bun.escapeHTML(title)}</title>${this.#bodyFor(title)}`
     await this.#send('Fetch.fulfillRequest', {
       requestId,
       responseCode: 200,
