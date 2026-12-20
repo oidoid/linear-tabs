@@ -11,6 +11,7 @@ sortImports = { newlinesBetween = false }
 [lint]
 typeAware = true
 maxWarnings = 0
+rules.eqeqeq = ["error", "smart"] # `smart` allows `== null`.
 rules."import/extensions" = [
   "error",
   "always",
