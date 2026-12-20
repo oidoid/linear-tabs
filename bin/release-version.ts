@@ -1,5 +1,5 @@
 /**
- * a Chrome manifest version's parts: one to four dot-separated integers,
+ * a Chromium manifest version's parts: one to four dot-separated integers,
  * each 0 to 65535, with no leading zeros; undefined when it isn't one.
  */
 export function parseVersion(str: string): number[] | undefined {
@@ -53,7 +53,7 @@ export function checkReleaseVersion(
   const nums = parseVersion(version)
   if (!nums)
     return (
-      `${version} isn't a Chrome version: one to four dot-separated ` +
+      `${version} isn't a Chromium version: one to four dot-separated ` +
       `integers from 0 to 65535, eg 0.1.0.`
     )
   const newest = newestReleased(zipNames)
