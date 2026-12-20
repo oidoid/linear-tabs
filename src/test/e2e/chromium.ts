@@ -2,6 +2,8 @@
 // loaded from public/, a throwaway profile, and an origin-private (OPFS) file
 // in place of a picked one, since a test can't click a file picker.
 import {mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 
 type CDPResponse = {
   id?: number
@@ -28,7 +30,6 @@ type TargetInfo = {
 }
 
 /** where throwaway profiles go; never the owner's profile. */
-const profileRoot: string = '/tmp/claude-1000/'
 const extensionDir: string = new URL('../../../public/', import.meta.url)
   .pathname
 const pollMillis: number = 100
@@ -41,7 +42,7 @@ export type LaunchOpts = {
    * can't reach the owner's Wayland desktop or session bus.
    */
   display?: string | undefined
-  /** the folder the throwaway profile goes in, ending in a slash. */
+  /** the folder the throwaway profile goes in; the OS temp folder by default. */
   profileRoot?: string | undefined
   /** more flags, eg a window's position and size. */
   args?: readonly string[] | undefined
@@ -55,9 +56,9 @@ export class Chromium {
    * messages from.
    */
   static async launch(opts: Readonly<LaunchOpts> = {}): Promise<Chromium> {
-    const root = opts.profileRoot ?? profileRoot
-    await Bun.$`mkdir --parents ${root}`
-    const profile = await mkdtemp(`${root}linear-tabs-e2e-`)
+    const profile = await mkdtemp(
+      join(opts.profileRoot ?? tmpdir(), 'linear-tabs-e2e-')
+    )
     // HOME is the profile too, so nothing lands in the owner's home folder.
     const env = opts.display
       ? [

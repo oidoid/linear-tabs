@@ -20,6 +20,13 @@ test('store: 50 backups are kept, the oldest pruned first', () => {
   expect(keysToPrune(keys(53))).toStrictEqual([1, 2, 3])
 })
 
+test('store: the options page says how many backups it keeps', async () => {
+  const options = await Bun.file(
+    new URL('../../public/opts.html', import.meta.url)
+  ).text()
+  expect(options).toInclude(`the last ${maxBackups} writes.`)
+})
+
 /** an IndexedDB database's stores, by name, as `upgradeDB()` sees them. */
 type FakeStore = {keyPath: string | undefined; rows: unknown[]}
 

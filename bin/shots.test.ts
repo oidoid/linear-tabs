@@ -47,3 +47,15 @@ test(
       })
   }
 )
+
+test('shots: every readme shot comes in light and dark, and docs/ holds no other', () => {
+  const shown = [...readme.matchAll(/<img src="docs\/([^"]+)\.webp"/g)].map(
+    match => match[1]!
+  )
+  for (const name of shown.filter(name => !name.endsWith('-dark')))
+    expect(shown).toContain(`${name}-dark`)
+  const saved = [...new Bun.Glob('docs/*.webp').scanSync()].map(path =>
+    path.replace(/^docs\/|\.webp$/g, '')
+  )
+  expect(saved.sort()).toStrictEqual([...shown].sort())
+})

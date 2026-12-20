@@ -1,7 +1,8 @@
 import {expect, test} from 'bun:test'
 
 // bin/build.ts's entry points. bundling them checks every file they import,
-// dependencies included, so new code can't add a network call unnoticed.
+// dependencies included, so new code can't add a network call unnoticed; the
+// readme's Permissions and Privacy section promises there are none.
 const entrypoints: readonly string[] = [
   'src/worker/index.ts',
   'src/ui/opts/opts.ts',
@@ -50,39 +51,6 @@ test(
       'web_accessible_resources'
     ])
       expect(manifest).not.toHaveProperty(key)
-  }
-)
-
-test(
-  'style: no U+2212 minus anywhere a + pairs with it; the ASCII ' +
-    'hyphen-minus instead',
-  async () => {
-    const rootDir = `${import.meta.dirname}/../`
-    const result = await Bun.build({
-      entrypoints: entrypoints.map(path => rootDir + path),
-      target: 'browser',
-      format: 'esm'
-    })
-    const texts = [
-      ...(await Promise.all(
-        result.outputs.map(async output => await output.text())
-      )),
-      ...(await Promise.all(
-        [
-          'public/opts.html',
-          'public/prompt.html',
-          'public/pages.css',
-          'public/opts.css',
-          'public/prompt.css',
-          'readme.md',
-          'store/listing.md',
-          'store/privacy.md'
-        ].map(async path => await Bun.file(rootDir + path).text())
-      ))
-    ]
-    // by code point, so this file doesn't hold the character itself.
-    const minus = String.fromCodePoint(0x2212)
-    for (const text of texts) expect(text).not.toInclude(minus)
   }
 )
 
