@@ -1101,13 +1101,19 @@ export class Lock {
   #tail: Promise<void> = Promise.resolve()
 
   /**
-   * the tail always settles, so one failure, eg a report that can't be
+   * the tail always resolves, so one failure, eg a report that can't be
    * saved, never skips the work queued after it; this caller still sees it.
    */
   async run(work: () => Promise<void>): Promise<void> {
-    const run = this.#tail.then(work)
-    this.#tail = run.catch(() => {})
-    await run
+    const prev = this.#tail
+    let release = (): void => {}
+    this.#tail = new Promise(resolve => (release = resolve))
+    try {
+      await prev
+      await work()
+    } finally {
+      release()
+    }
   }
 }
 
