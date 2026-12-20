@@ -1104,7 +1104,7 @@ test(
     await env.reload()
     await env.sync.regranted()
     env.session.set('syncing', true)
-    await env.restartWorker().resume()
+    await env.restartWorker().resume(undefined)
     expect(env.urls()).toStrictEqual(['https://a/'])
     expect(env.file.text).toBe('https://b/ B\n')
     expect(env.file.writes).toBe(writes)
@@ -1668,11 +1668,31 @@ test(
     // the worker stopped inside flush(), before the write.
     env.session.set('syncing', true)
     const worker = env.restartWorker()
-    await worker.resume()
+    await worker.resume(undefined)
     // the write timer resume() set.
     await worker.flush()
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+  }
+)
+
+test(
+  'resume: a worker woken in a new browser session with no start event, ' +
+    "as after re-enabling, clears the old session's store and reloads",
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    // an old session's tab IDs, meaningless now.
+    env.session.set('pendingConfirm', {hash: 'old'})
+    let cleared = 0
+    await env.restartWorker().resume(async () => {
+      cleared++
+      env.session.clear()
+      await Promise.resolve()
+    })
+    expect(cleared).toBe(1)
+    expect(env.session.has('pendingConfirm')).toBe(false)
+    expect(env.problems()).toStrictEqual([])
   }
 )
 
@@ -1692,7 +1712,7 @@ test(
     env.session.set('syncing', true)
     const worker = env.restartWorker()
     const focused = worker.onFocusChanged(env.browser.wins[0]!.id)
-    await worker.resume()
+    await worker.resume(undefined)
     await focused
     expect(env.asked.length).toBe(2)
   }

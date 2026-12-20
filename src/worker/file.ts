@@ -44,12 +44,23 @@ export async function writeFileText(
   } finally {
     await writable.close()
   }
-  const file = await handle.getFile()
-  return {
-    lastModified: file.lastModified,
-    size: file.size,
-    hash: await hash(text)
-  }
+  return await writtenStamp(text, await handle.getFile())
+}
+
+/**
+ * the stamp of a file just written with text. a save landing between the
+ * write and the read back, eg an editor's format on reload, leaves a stamp
+ * that never matches, so the next check reads it instead of taking it as
+ * seen.
+ */
+export async function writtenStamp(
+  text: string,
+  file: Readonly<Pick<File, 'lastModified' | 'size' | 'text'>>
+): Promise<Stamp> {
+  const hashed = await hash(text)
+  if ((await file.text()) !== text)
+    return {lastModified: -1, size: -1, hash: hashed}
+  return {lastModified: file.lastModified, size: file.size, hash: hashed}
 }
 
 export async function hash(text: string): Promise<string> {
