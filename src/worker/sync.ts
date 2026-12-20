@@ -306,40 +306,49 @@ export class Sync {
    * or the X deletes nothing and keeps the file linked (readme: Safety).
    */
   async clearBackups(): Promise<void> {
-    await this.#locked(async () => {
-      const backups = await this.#store.queryBackups()
-      if (!backups.length) return
-      const none = {tabs: 0, wins: 0}
-      if (
-        !asksFirst(
-          'ClearBackups',
-          {closing: none, opening: none, ops: 0},
-          await this.#askSettings()
-        )
+    await this.#locked(async () => await this.#askClear(undefined))
+  }
+
+  /**
+   * asks to delete every backup, or deletes them when the answer to that
+   * same list is in: a backup saved since the question was never listed, so
+   * the answer asks again instead.
+   */
+  async #askClear(answeredHash: string | undefined): Promise<void> {
+    const backups = await this.#store.queryBackups()
+    if (!backups.length) return
+    const none = {tabs: 0, wins: 0}
+    if (
+      !asksFirst(
+        'ClearBackups',
+        {closing: none, opening: none, ops: 0},
+        await this.#askSettings()
       )
-        return await this.#store.clearBackups()
-      const confirmation: Confirmation = {
-        // by the backups' IDs, so an answer to an older list is ignored.
-        hash: await hashText(
-          `ClearBackups ${backups.map(backup => backup.id).join(' ')}`
-        ),
-        closing: undefined,
-        opening: undefined,
-        lines: [],
-        firstApply: undefined,
-        origin: {type: 'ClearBackups', count: backups.length},
-        closingTabIDs: []
-      }
-      const pending = await this.#store.getSession('pendingConfirm')
-      const kind =
-        pending?.origin.type === 'ClearBackups' &&
-        pending.hash === confirmation.hash
-          ? 'Reask'
-          : 'Ask'
-      await this.#store.setSession('pendingConfirm', confirmation)
-      if ((await this.#ui.askConfirm(confirmation, kind)) === 'Closed')
-        await this.#store.setSession('pendingConfirm', undefined)
-    })
+    )
+      return await this.#store.clearBackups()
+    // by the backups' IDs, so an answer to an older list is ignored.
+    const hash = await hashText(
+      `ClearBackups ${backups.map(backup => backup.id).join(' ')}`
+    )
+    if (hash === answeredHash) return await this.#store.clearBackups()
+    const confirmation: Confirmation = {
+      hash,
+      closing: undefined,
+      opening: undefined,
+      lines: [],
+      firstApply: undefined,
+      origin: {type: 'ClearBackups', count: backups.length},
+      closingTabIDs: []
+    }
+    const pending = await this.#store.getSession('pendingConfirm')
+    const kind =
+      pending?.origin.type === 'ClearBackups' &&
+      pending.hash === confirmation.hash
+        ? 'Reask'
+        : 'Ask'
+    await this.#store.setSession('pendingConfirm', confirmation)
+    if ((await this.#ui.askConfirm(confirmation, kind)) === 'Closed')
+      await this.#store.setSession('pendingConfirm', undefined)
   }
 
   /**
@@ -386,7 +395,7 @@ export class Sync {
       return
     }
     if (origin.type === 'ClearBackups') {
-      if (ok) await this.#locked(async () => await this.#store.clearBackups())
+      if (ok) await this.#locked(async () => await this.#askClear(hash))
       return
     }
     if (!ok) return await this.#locked(async () => await this.#unlink())
