@@ -10,7 +10,7 @@
     "test": "bun fmt --check && bun lint && bun check --build && bun test && ./bin/build.ts"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "chrome-types": "0.1.469"
   }
 }
