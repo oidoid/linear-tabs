@@ -132,8 +132,6 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 | `bun run start`       | Rebuild on every change.                          |
 | `bun fmt`             | Format everything.                                |
 
-The screenshots in this readme are real captures from [`bin/screenshots.ts`](bin/screenshots.ts), which drives the same harness through each screen with example.com URLs. The toolbar badge is browser UI, outside any page, so it isn't captured.
-
 ### Publish
 
 Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads to the store automatically.
