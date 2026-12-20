@@ -1717,6 +1717,52 @@ test(
 )
 
 test(
+  'storage: cleared extension data never writes the browser over the file, ' +
+    'and picking the file again reads it as a first apply',
+  async () => {
+    const text = 'https://a/ A\nhttps://b/ B\n'
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    // the user clears the extension's data: the handle, stamp, and session go.
+    env.local.clear()
+    env.session.clear()
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://x/')
+    await env.sync.onBrowserEvent('Structure')
+    await env.sync.flush()
+    await env.sync.onFocusChanged(noWinID)
+    expect(env.file.text).toBe(text)
+    // Open File… on the same file.
+    env.local.set('handle', 'picked')
+    await env.sync.switchFile()
+    expect(env.file.text).toBe(text)
+    expect(env.asked.at(-1)?.origin.type).toBe('FirstApply')
+    await env.sync.answerConfirm(env.asked.at(-1)!.hash, true)
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  }
+)
+
+test(
+  'storage: a file moved or deleted is never written or unlinked; the ' +
+    'problem shows, and syncing resumes once the file is back',
+  async () => {
+    const text = 'https://a/ A\n'
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    env.file.gone = true
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://x/')
+    await env.sync.onBrowserEvent('Structure')
+    await env.sync.flush().catch(() => {})
+    await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    expect(env.file.writes).toBe(0)
+    expect(env.local.has('handle')).toBe(true)
+    expect(env.problems().length).toBeGreaterThan(0)
+    env.file.gone = false
+    await env.sync.flush()
+    expect(env.file.text).toBe('https://a/ A\nhttps://x/\n')
+  }
+)
+
+test(
   'resume: a restarted worker already syncing reads the file once, not ' +
     'again for the stopped one',
   async () => {
