@@ -42,8 +42,6 @@ export type LaunchOpts = {
    * can't reach the owner's Wayland desktop or session bus.
    */
   display?: string | undefined
-  /** the folder the throwaway profile goes in; the OS temp folder by default. */
-  profileRoot?: string | undefined
   /** more flags, eg a window's position and size. */
   args?: readonly string[] | undefined
 }
@@ -56,9 +54,7 @@ export class Chromium {
    * messages from.
    */
   static async launch(opts: Readonly<LaunchOpts> = {}): Promise<Chromium> {
-    const profile = await mkdtemp(
-      join(opts.profileRoot ?? tmpdir(), 'linear-tabs-e2e-')
-    )
+    const profile = await mkdtemp(join(tmpdir(), 'linear-tabs-e2e-'))
     // HOME is the profile too, so nothing lands in the owner's home folder.
     const env = opts.display
       ? [

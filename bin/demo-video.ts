@@ -91,7 +91,6 @@ try {
   await x(['xsetroot', '-solid', 'white', '-cursor_name', 'left_ptr'])
   chromium = await Chromium.launch({
     display,
-    profileRoot: work,
     args: [
       '--window-position=0,0',
       `--window-size=${paneW},${paneH}`,
