@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 // everything before a Chrome Web Store upload: checks the version is newer
-// than every earlier release, runs every test, builds, zips public/ and the
+// than every earlier release tag, runs every test, builds, zips public/ and the
 // license into dist/linear-tabs-<version>.zip, then tags and pushes the version
 // commit and makes a draft GitHub release with the zip. `bun run release 0.2.0`
 // sets the version in package.json and commits it first. it uploads nothing to
 // the store (readme: Publish).
-import {mkdir, readdir} from 'node:fs/promises'
+import {mkdir} from 'node:fs/promises'
 import {releaseCmds, tagName} from './release-git.ts'
 import {checkReleaseVersion, parseVersion} from './release-version.ts'
 import {readReleaseFiles, zip} from './release-zip.ts'
@@ -13,11 +13,9 @@ import {readReleaseFiles, zip} from './release-zip.ts'
 const pkgPath: string = 'package.json'
 const pkg = (await Bun.file(pkgPath).json()) as {version: string}
 const version: string = process.argv[2] ?? pkg.version
-await mkdir('dist/', {recursive: true})
-const problem: string | undefined = checkReleaseVersion(
-  version,
-  await readdir('dist/')
-)
+// from git tags, not dist/, which a clean wipes.
+const tags: string[] = (await Bun.$`git tag --list ${'v*'}`.text()).split('\n')
+const problem: string | undefined = checkReleaseVersion(version, tags)
 if (problem) {
   console.error(problem)
   process.exit(1)
@@ -36,6 +34,7 @@ if (version !== pkg.version && parseVersion(version)) {
   console.info(`package.json version: ${version}, committed.`)
 }
 await Bun.$`./bin/build.ts`
+await mkdir('dist/', {recursive: true})
 
 const out: string = `dist/linear-tabs-${version}.zip`
 await Bun.write(out, zip(await readReleaseFiles()))

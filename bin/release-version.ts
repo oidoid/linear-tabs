@@ -30,11 +30,11 @@ export function compareVersions(
   return 0
 }
 
-/** the newest version among release zip names, eg linear-tabs-0.1.0.zip. */
-export function newestReleased(names: readonly string[]): string | undefined {
+/** the newest version among release tag names, eg v0.1.0. */
+export function newestTagged(tags: readonly string[]): string | undefined {
   let newest: {str: string; nums: number[]} | undefined
-  for (const name of names) {
-    const str = /^linear-tabs-(.+)\.zip$/.exec(name)?.[1]
+  for (const tag of tags) {
+    const str = /^v(.+)$/.exec(tag)?.[1]
     const nums = str == null ? undefined : parseVersion(str)
     if (!str || !nums) continue
     if (!newest || compareVersions(nums, newest.nums) > 0) newest = {str, nums}
@@ -44,11 +44,11 @@ export function newestReleased(names: readonly string[]): string | undefined {
 
 /**
  * why a version can't be uploaded, since the store rejects a repeated or
- * older one; undefined when it's newer than every earlier release zip.
+ * older one; undefined when it's newer than every earlier release tag.
  */
 export function checkReleaseVersion(
   version: string,
-  zipNames: readonly string[]
+  tags: readonly string[]
 ): string | undefined {
   const nums = parseVersion(version)
   if (!nums)
@@ -56,7 +56,7 @@ export function checkReleaseVersion(
       `${version} isn't a Chromium version: one to four dot-separated ` +
       `integers from 0 to 65535, eg 0.1.0.`
     )
-  const newest = newestReleased(zipNames)
+  const newest = newestTagged(tags)
   if (newest != null && compareVersions(nums, parseVersion(newest)!) <= 0)
     return (
       `${version} isn't newer than the last release, ${newest}. Bump it, ` +
