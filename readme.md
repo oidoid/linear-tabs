@@ -45,7 +45,7 @@ If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 
 Use Linear Tabs if you want to:
 
-- Edit tabs as text. Order, group, add, or prune windows, tabs, and tab groups with your text editor.
+- Edit tabs as plaintext. Order, group, add, or prune windows, tabs, and tab groups with your text editor.
 - Annotate tabs. Comments under a tab stay with it, so a reading list can carry notes about why each tab is open.
 - Plan sessions ahead. Write a window of tabs before you need them, and the browser opens them when you save.
 
