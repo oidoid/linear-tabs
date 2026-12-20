@@ -171,6 +171,10 @@ From the file to the browser, the [diff](src/core/diff.ts) turns the pairing int
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `https\://a.example/` and `\pin`.
 
+## Contributing
+
+Linear Tabs is mostly closed to contributions due to time constraints. Please open an issue for the bug or feature you'd like to contribute before starting work on it.
+
 ## Copyright and License
 
 © oidoid.
