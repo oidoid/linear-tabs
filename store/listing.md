@@ -8,7 +8,7 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 
 **Summary** (132 characters at most):
 
-> Your tabs, as one plaintext file. Edit the file, and the browser follows; change the browser, and the file follows.
+> Your tabs, as one plaintext file. Edit the file, and the browser syncs; change the browser, and the file syncs.
 
 **Category:** Productivity, Tools.
 
@@ -20,11 +20,11 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 >
 > - Edit the file in any editor, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
 > - Change tabs in the browser, and Linear Tabs rewrites the file.
-> - Comments under a tab survive, and so does the file's formatting for anything unchanged.
+> - Comments under a tab persist, and so does the file's formatting for anything unchanged.
 >
-> The file is plain text: one tab per line as its URL and title, groups as indented blocks under their name, pinned tabs under "pin", and a blank line between windows. Keep it in a notes folder, sync it, search it, or put it under version control.
+> The file is plaintext: one tab per line as its URL and title, groups as indented blocks under their name, pinned tabs under "pin", and a blank line between windows. Keep it in a notes folder, sync it, search it, or put it under version control.
 >
-> Nothing is lost silently: an edit that would close or open many tabs or a window asks first, showing each change in context, and a change you start with a button, such as opening a file or restoring a backup, always asks; a file with errors pauses syncing and lists every error; when the file and the browser both change the same tab, the file wins and the browser's version is backed up; and the file's earlier text is backed up before each write.
+> An edit that would close or open many tabs or a window asks first, showing each change in context, and a change you start with a button, such as opening a file or restoring a backup, always asks; a file with errors pauses syncing and lists every error; when the file and the browser both change the same tab, the file wins and the browser's version is backed up; and the file's earlier text is backed up before each write.
 >
 > 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device. Linear Tabs reads only the one file you open or create, and ignores incognito windows.
 
@@ -45,16 +45,6 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 ## Demo Video
 
 Not recorded yet. This is the plan; `bun run demo-video` doesn't exist yet and would be built from it.
-
-### Best Practices
-
-- **Optional, YouTube only:** the store needs only the icon and one screenshot; the promo video is optional and takes a YouTube URL, shown before the screenshots, per Google's [listing information guide](https://developer.chrome.com/docs/webstore/cws-dashboard-listing). [Google recommends](https://developer.chrome.com/docs/webstore/best-listing) a video of how the extension works, so people are onboarded on the listing.
-- **Length:** aim for 30 to 60 seconds, one main promise, as [Shopify](https://www.shopify.com/blog/product-video) advises.
-- **First seconds:** show the core value at once, with no logo intro or slow fade; the first two to three seconds decide whether people keep watching, per [Biteable](https://biteable.com/blog/best-practices-short-social-video/).
-- **No audio dependence:** most video autoplays muted, so on-screen captions carry the message, as [Biteable](https://biteable.com/blog/best-practices-short-social-video/) and [Shopify](https://www.shopify.com/blog/product-video) both note. No voice-over; music is optional.
-- **Shape:** 16:9 at 1920 by 1080, YouTube's standard player shape. The store docs give no size.
-- **Light mode only:** Chromium, the pages, and the editor all record in light mode, so the video never switches themes. The screenshots cover dark mode.
-- **Honest:** the real extension and real UI, unedited between cuts; made-up but plausible tabs (example.com sites), never personal data. [The listing rules](https://developer.chrome.com/docs/webstore/best-listing) forbid superlatives and misleading claims, so the captions avoid them too.
 
 ### Storyboard
 
