@@ -24,13 +24,12 @@ A Chrome extension to mirror every browser window, tab, and tab group to one pla
 
 ## Permissions and Privacy
 
-Linear Tabs requires three permissions:
+Linear Tabs requires two permissions:
 
-| Permission      | Why                                                                                              | Warning                                         |
-| --------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `tabs`          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. | Chrome warns it can read your browsing history. |
-| `tabGroups`     | Reading, creating, renaming, and moving tab groups.                                              | None.                                           |
-| `notifications` | Desktop notifications about errors, so a parse error is seen while you're in your editor.        | None.                                           |
+| Permission  | Why                                                                                              | Warning                                         |
+| ----------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `tabs`      | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. | Chrome warns it can read your browsing history. |
+| `tabGroups` | Reading, creating, renaming, and moving tab groups.                                              | None.                                           |
 
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 

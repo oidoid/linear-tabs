@@ -13,7 +13,7 @@ import {
   side,
   sides
 } from '../test/sync-env.ts'
-import {badgeText, notification} from './notify.ts'
+import {badgeText} from './notify.ts'
 import type {Confirmation} from './store.ts'
 import {
   fileAskHash,
@@ -333,8 +333,8 @@ test(
 )
 
 test(
-  'sync: a tab that fails to open is an error on the badge and in a ' +
-    'notification, and its line stays in the file',
+  'sync: a tab that fails to open is an error on the badge, and its line ' +
+    'stays in the file',
   async () => {
     const env = new Env('https://a/ A\n', 'https://a/ A\nhttps://bad/ Bad\n')
     const createTab = env.browser.createTab.bind(env.browser)
@@ -347,11 +347,6 @@ test(
       'Failure CreateTab https://bad/: blocked'
     ])
     expect(badgeText(env.status()!)).toBe('1')
-    expect(notification(env.status()!, true)).toStrictEqual({
-      type: 'Show',
-      title: 'linear.tabs',
-      msg: '1 error syncing.'
-    })
     expect(env.file.text).toBe('https://a/ A\nhttps://bad/ Bad\n')
     expect(env.file.writes).toBe(0)
   }
