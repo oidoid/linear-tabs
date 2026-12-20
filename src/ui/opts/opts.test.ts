@@ -424,7 +424,7 @@ test(
       )
     )
     const imgs = texts.flatMap(text => [...text.matchAll(/<img\b[^>]*>/g)])
-    expect(imgs.length).toBeGreaterThanOrEqual(2) // each page's logo.
+    expect(imgs.length).toBeGreaterThan(5)
     for (const [img] of imgs) {
       const alt = /\balt="([^"]*)"/.exec(img)?.[1]
       expect(alt, img).toBeDefined()

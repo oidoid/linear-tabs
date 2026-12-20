@@ -7,6 +7,7 @@
   "scripts": {
     "build": "./bin/build.ts",
     "release": "./bin/release.ts",
+    "screenshots": "./bin/screenshots.ts",
     "start": "./bin/build.ts --watch",
     "test": "bun fmt --check && bun lint && bun check --build && bun test && ./bin/build.ts",
     "test:e2e": "./bin/build.ts && bun test --timeout=60000 ./src/test/e2e/group-edges.e2e.ts ./src/test/e2e/sync.e2e.ts"

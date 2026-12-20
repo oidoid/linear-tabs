@@ -27,6 +27,18 @@ The format is specified in [`docs/spec.md`](docs/spec.md).
 
 If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 
+## Screenshots
+
+The options page and the prompt window asking before a newly opened file changes the browser, each in light and dark.
+
+<img src="docs/opts-backups.webp" width="760" alt="The options page syncing weekend.tabs: the file buttons, each with a short tip; the settings checkboxes; no errors; and three backups, the newest with its Diff open, Shop marked - and Maps marked +.">
+
+<img src="docs/opts-backups-dark.webp" width="760" alt="The same options page in dark mode.">
+
+<img src="docs/prompt-first-apply.webp" width="520" alt="The prompt window asking to apply weekend.tabs to the browser: a diff that closes the blank tab, marked -, and opens a window of pinned, grouped, and loose tabs, marked +, then Cancel and Apply buttons.">
+
+<img src="docs/prompt-first-apply-dark.webp" width="520" alt="The same prompt window in dark mode.">
+
 ## Terminology
 
 - Window: a browser window. In the file, windows are separated by blank lines.
@@ -110,16 +122,17 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 
 ### Commands
 
-| Command            | Use                                               |
-| ------------------ | ------------------------------------------------- |
-| `bun run test`     | Check everything before a PR.                     |
-| `bun test`         | Run the unit tests.                               |
-| `bun run test:e2e` | Run the end-to-end tests in a headless Chromium.  |
-| `bun lint`         | Lint.                                             |
-| `bun run build`    | Build the extension into `public/`.               |
-| `bun run release`  | Release a new version, as in [Publish](#publish). |
-| `bun run start`    | Rebuild on every change.                          |
-| `bun fmt`          | Format everything.                                |
+| Command               | Use                                               |
+| --------------------- | ------------------------------------------------- |
+| `bun run test`        | Check everything before a PR.                     |
+| `bun test`            | Run the unit tests.                               |
+| `bun run test:e2e`    | Run the end-to-end tests in a headless Chromium.  |
+| `bun lint`            | Lint.                                             |
+| `bun run build`       | Build the extension into `public/`.               |
+| `bun run screenshots` | Capture the readme and store screenshots.         |
+| `bun run release`     | Release a new version, as in [Publish](#publish). |
+| `bun run start`       | Rebuild on every change.                          |
+| `bun fmt`             | Format everything.                                |
 
 ### Publish
 
