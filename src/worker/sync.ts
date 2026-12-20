@@ -19,7 +19,9 @@ import type {
   Change,
   Confirmation,
   ConfirmOrigin,
+  LocalValues,
   Problem,
+  SessionValues,
   Stamp,
   Status,
   Store
@@ -201,6 +203,14 @@ export class Sync {
       origin: 'EndManualSync',
       approved: undefined
     })
+  }
+
+  /**
+   * Unlink File: forgets the file, back to the state before any was picked.
+   * the file, the backups, and the settings stay.
+   */
+  async unlinkFile(): Promise<void> {
+    await this.#locked(async () => await this.#unlink())
   }
 
   /**
@@ -649,8 +659,9 @@ export class Sync {
           }
         ])
       } finally {
-        await this.#store.setSession('applying', false)
-        await this.#store.setSession('syncing', false)
+        // deleted rather than false, so idle storage matches a fresh install.
+        await this.#store.setSession('applying', undefined)
+        await this.#store.setSession('syncing', undefined)
       }
     })
   }
@@ -659,14 +670,12 @@ export class Sync {
     const file = await this.#openFile()
     if (!file) return
     if (await file.hasAccess()) return file
-    // Chromium dropped the grant, eg on a restart: show no file, but keep the
-    // handle, so Open File… can ask to allow it again in one click.
-    const prev = await this.#store.getLocal('status')
-    const stat: Status = {
-      filename: undefined,
-      lastSyncAt: prev?.lastSyncAt,
-      problems: []
-    }
+    // Chromium dropped the grant, eg on a restart: keep the handle, so Open
+    // File… can ask to allow it again in one click.
+    const stat = lostAccessStatus(
+      file.name,
+      await this.#store.getLocal('status')
+    )
     await this.#store.setLocal('status', stat)
     await this.#ui.showStatus(stat)
     return undefined
@@ -986,29 +995,15 @@ export class Sync {
 
   /** forgets the file and its state; the options page shows no file. */
   async #unlink(): Promise<void> {
-    for (const key of [
-      'handle',
-      'stamp',
-      'rawBase',
-      'firstApplyPending',
-      'approval'
-    ] as const)
-      await this.#store.setLocal(key, undefined)
-    for (const key of [
-      'pendingConfirm',
-      'dirty',
-      'paused',
-      'commentsByTabID',
-      'gapsByWinID'
-    ] as const)
-      await this.#store.setSession(key, undefined)
-    const stat: Status = {
+    for (const key of linkLocalKeys) await this.#store.setLocal(key, undefined)
+    for (const key of sessionKeys) await this.#store.setSession(key, undefined)
+    // clears the badge; the status isn't stored, as at
+    // install.
+    await this.#ui.showStatus({
       filename: undefined,
       lastSyncAt: undefined,
       problems: []
-    }
-    await this.#store.setLocal('status', stat)
-    await this.#ui.showStatus(stat)
+    })
   }
 
   /**
@@ -1164,6 +1159,68 @@ export function needsRecheck(
 export function readsOnResume(applying: boolean, dirty: boolean): boolean {
   return applying || !dirty
 }
+
+/**
+ * the status once Chromium drops file access: no file shown, and a problem,
+ * so the badge says syncing stopped until Open File… allows it again.
+ */
+export function lostAccessStatus(
+  filename: string,
+  prev: Readonly<Status> | undefined
+): Status {
+  return {
+    filename: undefined,
+    lastSyncAt: prev?.lastSyncAt,
+    problems: [
+      {
+        type: 'Failure',
+        msg: `Chromium dropped access to ${filename}. Open File… to allow it again.`
+      }
+    ]
+  }
+}
+
+/** the local values that are settings, kept by Unlink File. */
+type SettingKey = keyof Pick<
+  LocalValues,
+  'dontAskBigApplies' | 'disableBackups' | 'manualSyncOnly'
+>
+
+/**
+ * every other local value, all about the linked file, which Unlink File
+ * deletes. a new local key must join one list, or this won't compile.
+ */
+const linkLocalKeys = [
+  'handle',
+  'stamp',
+  'rawBase',
+  'firstApplyPending',
+  'status',
+  'approval'
+] as const satisfies readonly Exclude<keyof LocalValues, SettingKey>[]
+exhaustive<
+  Exclude<keyof LocalValues, SettingKey>,
+  (typeof linkLocalKeys)[number]
+>()
+
+/** every session value, which Unlink File deletes too. */
+const sessionKeys = [
+  'syncing',
+  'applying',
+  'dirty',
+  'lastEventAt',
+  'lastWriteAt',
+  'paused',
+  'pendingConfirm',
+  'commentsByTabID',
+  'gapsByWinID'
+] as const satisfies readonly (keyof SessionValues)[]
+exhaustive<keyof SessionValues, (typeof sessionKeys)[number]>()
+
+/** fails to compile unless the listed keys cover every key. */
+function exhaustive<All extends string, Listed extends All>(
+  ..._: [All] extends [Listed] ? [] : [missing: Exclude<All, Listed>]
+): void {}
 
 /** a doc's lines in another's indent, so both sides' lines compare. */
 function readLines(doc: Readonly<Doc>, like: Readonly<Doc>): string[] {

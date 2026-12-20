@@ -19,6 +19,7 @@ import {
   fileAskHash,
   isApproved,
   Lock,
+  lostAccessStatus,
   needsRecheck,
   noWinID,
   readsOnResume
@@ -510,8 +511,8 @@ test(
 )
 
 test(
-  'sync: lost file access shows no file and touches nothing, and a regrant ' +
-    'syncs again',
+  'sync: lost file access shows no file, badges the problem, and touches ' +
+    'nothing, and a regrant syncs again and clears the badge',
   async () => {
     const env = new Env('https://a/ A\n', 'https://b/ B\n')
     env.file.access = false
@@ -519,7 +520,7 @@ test(
     // the handle stays, so Open File… can ask to allow it again.
     expect(env.local.has('handle')).toBe(true)
     expect(env.status()?.filename).toBeUndefined()
-    expect(env.status()?.problems).toStrictEqual([])
+    expect(badgeText(env.status()!)).toBe('1')
     expect(env.urls()).toStrictEqual(['https://a/'])
     expect(env.file.text).toBe('https://b/ B\n')
     expect(env.file.writes).toBe(0)
@@ -527,6 +528,7 @@ test(
     await env.sync.readFromFile('Force')
     expect(env.urls()).toStrictEqual(['https://b/'])
     expect(env.status()?.filename).toBe('linear.tabs')
+    expect(badgeText(env.status()!)).toBe('')
   }
 )
 
@@ -1845,6 +1847,83 @@ test(
     expect(readsOnResume(false, true)).toBe(false)
     expect(readsOnResume(true, true)).toBe(true)
     expect(readsOnResume(false, false)).toBe(true)
+  }
+)
+
+test(
+  'lostAccessStatus(): lost file access is a problem, so the badge shows ' +
+    'syncing stopped',
+  () => {
+    const stat = lostAccessStatus('linear.tabs', {
+      filename: 'linear.tabs',
+      lastSyncAt: 5,
+      problems: []
+    })
+    expect(stat.filename).toBeUndefined()
+    expect(stat.lastSyncAt).toBe(5)
+    expect(badgeText(stat)).toBe('1')
+  }
+)
+
+test(
+  'unlinkFile(): Unlink File forgets the file with no badge, keeping the ' +
+    'file, backups, and settings',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\nwork\n')
+    await env.sync.readFromFile('Force')
+    expect(badgeText(env.status()!)).toBe('1') // a parse error.
+    env.backups.push('https://old/ Old\n')
+    env.local.set('manualSyncOnly', false)
+    await env.sync.unlinkFile()
+    expect(env.local.has('handle')).toBe(false)
+    expect(env.status()).toStrictEqual({
+      filename: undefined,
+      lastSyncAt: undefined,
+      problems: []
+    })
+    expect(badgeText(env.status()!)).toBe('')
+    expect(env.backups).toStrictEqual(['https://old/ Old\n'])
+    expect(env.local.get('dontAskBigApplies')).toBe(true)
+    expect(env.local.has('manualSyncOnly')).toBe(true)
+    expect(env.file.text).toBe('https://a/ A\nwork\n')
+    expect(env.session.get('paused')).toBeUndefined()
+  }
+)
+
+test(
+  "unlinkFile(): storage after Unlink File is a fresh install's, plus " +
+    'backups and settings',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(tabs, tabs, 'Confirm')
+    env.local.set('disableBackups', false)
+    env.local.set('manualSyncOnly', false)
+    await env.sync.readFromFile('Force')
+    // touch everything: a write, a pending question, a pending change.
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://x/')
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://y/')
+    await env.sync.onBrowserEvent()
+    const settings = new Map(
+      [...env.local].filter(([key]) =>
+        ['dontAskBigApplies', 'disableBackups', 'manualSyncOnly'].includes(key)
+      )
+    )
+    const backups = [...env.backups]
+    expect(backups.length).toBeGreaterThan(0)
+    expect(env.session.size).toBeGreaterThan(0)
+    await env.sync.unlinkFile()
+    // a fresh install stores only the settings it's given, and no session.
+    expect(env.local).toStrictEqual(settings)
+    expect(env.session).toStrictEqual(new Map())
+    expect(env.backups).toStrictEqual(backups)
+    // the badge clears.
+    expect(badgeText(env.status()!)).toBe('')
   }
 )
 

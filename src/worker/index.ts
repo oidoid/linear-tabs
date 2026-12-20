@@ -65,6 +65,9 @@ browser.runtime.onMessage.addListener(async (msg: unknown) => {
       return await sync.switchFile()
     case 'Regranted':
       return await sync.regranted()
+    case 'Unlink':
+      await sync.unlinkFile()
+      return await refreshPages()
     case 'Read':
       return await sync.read()
     case 'Write':

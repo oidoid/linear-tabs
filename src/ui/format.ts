@@ -99,7 +99,8 @@ export const fileButtonIDs = [
   'create',
   'view',
   'read',
-  'write'
+  'write',
+  'unlink'
 ] as const
 
 export type FileButtonID = (typeof fileButtonIDs)[number]
@@ -121,7 +122,9 @@ const regrantTip: string =
  */
 export function formatFileButtons(
   filename: string | undefined,
-  manualSync: boolean
+  manualSync: boolean,
+  /** whether a handle is stored, usable or not. */
+  linked: boolean
 ): {readonly [id in FileButtonID]: FileButton} {
   const needsFile = (tip: string): FileButton =>
     filename == null ? {disabled: true, tip: noFileTip} : {disabled: false, tip}
@@ -147,7 +150,15 @@ export function formatFileButtons(
     write: manualSyncButton(
       'Write the browser to the file, after you confirm. Backs up the ' +
         "file's current text first, unless backups are disabled."
-    )
+    ),
+    // a link that can't sync, eg to a moved file, is the one most worth
+    // forgetting, so only no link at all disables it.
+    unlink: linked
+      ? {
+          disabled: false,
+          tip: 'Stop syncing and forget the file. The file and backups stay.'
+        }
+      : {disabled: true, tip: noFileTip}
   }
 }
 
