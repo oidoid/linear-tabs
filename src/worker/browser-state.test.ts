@@ -1,4 +1,7 @@
 import {afterEach, expect, test} from 'bun:test'
+import {apply} from '../core/execute.ts'
+import type {Doc} from '../core/model.ts'
+import {parse} from '../core/parse.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {chromeAPI} from '../test/fake-chrome.ts'
 import {ChromeStrip} from './browser-state.ts'
@@ -42,6 +45,42 @@ test(
     expect(snap.groups).toStrictEqual([])
   }
 )
+
+test(
+  'browser state: a sync through Chrome leaves an incognito window, its ' +
+    'tabs, and its groups as they were',
+  async () => {
+    const browser = FakeBrowser.of('https://a/ A\n')
+    browser.add(
+      'https://secret.test/ Secret\nshh\n  https://hidden.test/ Hidden\n',
+      true
+    )
+    const incognito = (): string =>
+      JSON.stringify([
+        browser.wins.filter(win => win.incognito),
+        [...browser.groups].filter(([, group]) =>
+          browser.wins.some(win => win.id === group.winID && win.incognito)
+        )
+      ])
+    const before = incognito()
+    const chrome = chromeAPI(browser)
+    ;(globalThis as {browser?: typeof globalThis.browser}).browser = chrome.api
+    const doc = read('https://b/ B\nWork\n  https://c/ C\n')
+    expect(await apply(doc, new ChromeStrip())).toStrictEqual([])
+    expect(incognito()).toBe(before)
+    expect(chrome.touched).toStrictEqual([])
+    const normal = browser.wins.filter(win => !win.incognito)
+    expect(normal.map(win => win.tabs.map(tab => tab.url))).toStrictEqual([
+      ['https://b/', 'https://c/']
+    ])
+  }
+)
+
+function read(text: string): Doc {
+  const result = parse(text)
+  if (result.type === 'Failed') throw Error("test file doesn't parse")
+  return result
+}
 
 /** a ChromeStrip over the fake, as Chrome shows it to an extension. */
 function stripOver(browser: FakeBrowser): ChromeStrip {
