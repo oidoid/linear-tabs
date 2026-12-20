@@ -21,7 +21,7 @@ export type FileState = {
   confirming: boolean
   /** syncing only by Read File… and Write File… (readme: Manual Sync). */
   manualSync: boolean
-  /** the last sync, if any. */
+  /** the last sync in epoch millis, if any. */
   lastSyncAt: number | undefined
 }
 

@@ -5,6 +5,19 @@ const options: string = await Bun.file(
   new URL('../../../public/opts.html', import.meta.url)
 ).text()
 
+/** every page stylesheet, shared first, as the pages load them. */
+async function readCSS(): Promise<string> {
+  const texts = await Promise.all(
+    ['pages.css', 'opts.css', 'prompt.css'].map(
+      async name =>
+        await Bun.file(
+          new URL(`../../../public/${name}`, import.meta.url)
+        ).text()
+    )
+  )
+  return texts.join('\n')
+}
+
 test(
   'options: the errors section is headed ' + 'Errors and is an unordered list',
   () => {
@@ -52,9 +65,7 @@ test(
     ])
     // nothing in the list is hidden: Read File… and Write File… show disabled.
     expect(list).not.toMatch(/\bhidden\b/)
-    const css = await Bun.file(
-      new URL('../../../public/pages.css', import.meta.url)
-    ).text()
+    const css = await readCSS()
     expect(css).toMatch(
       /\.file-buttons\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*max-content 1fr;/
     )
@@ -106,9 +117,7 @@ test(
       '<p class="actions start"> <button id="clear-backups">Clear ' +
         'Backups…</button> </p> <table id="backups-table" hidden>'
     )
-    const css = await Bun.file(
-      new URL('../../../public/pages.css', import.meta.url)
-    ).text()
+    const css = await readCSS()
     expect(css).toMatch(
       /\.actions\.start\s*\{[^}]*justify-content:\s*flex-start/
     )
@@ -130,9 +139,7 @@ test('options: user-facing text says "a window", not "a whole window"', () => {
 
 test('options: the errors list is an ol with no visible markers', async () => {
   expect(options).toMatch(/<ol id="errors"><\/ol>/)
-  const css = await Bun.file(
-    new URL('../../../public/pages.css', import.meta.url)
-  ).text()
+  const css = await readCSS()
   const rule = /#errors\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
   expect(rule).toMatch(/list-style:\s*none/)
 })
@@ -177,9 +184,7 @@ test(
 test(
   "options: buttons aren't selectable, " + 'but diff lines and text boxes are',
   async () => {
-    const css = await Bun.file(
-      new URL('../../../public/pages.css', import.meta.url)
-    ).text()
+    const css = await readCSS()
     const rule = (selector: string): string =>
       new RegExp(`(?:^|\\n)${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
     expect(rule('button')).toMatch(/user-select:\s*none/)
@@ -286,9 +291,7 @@ test(
   'options: clickable things show the hand: buttons, checkboxes and their ' +
     'labels, and clickable diff lines; disabled buttons do not',
   async () => {
-    const css = await Bun.file(
-      new URL('../../../public/pages.css', import.meta.url)
-    ).text()
+    const css = await readCSS()
     const rule = (selector: string): string =>
       new RegExp(`(?:^|\\n)${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
     for (const selector of [
@@ -306,9 +309,7 @@ test(
   "options: a setting's label is only as wide as its text, and the " +
     'keyboard ring goes around all of it, not the box alone',
   async () => {
-    const css = await Bun.file(
-      new URL('../../../public/pages.css', import.meta.url)
-    ).text()
+    const css = await readCSS()
     const rule = (selector: string): string =>
       new RegExp(`(?:^|\\n)${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
     // inline, so a click in the empty space to its right toggles nothing.
@@ -349,9 +350,7 @@ test(
   'options: the red Delete button keeps white text legible, and its focus ' +
     'ring shows, in light and dark',
   async () => {
-    const css = await Bun.file(
-      new URL('../../../public/pages.css', import.meta.url)
-    ).text()
+    const css = await readCSS()
     const color = (name: string, scheme: 'Light' | 'Dark'): string => {
       const block =
         scheme === 'Dark'
@@ -398,9 +397,7 @@ function contrast(fg: string, bg: string): number {
 }
 
 test("confirm: the Also list shows no markers, as Errors doesn't", async () => {
-  const css = await Bun.file(
-    new URL('../../../public/pages.css', import.meta.url)
-  ).text()
+  const css = await readCSS()
   const rule = /#other ul\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
   expect(rule).toMatch(/list-style:\s*none/)
 })
@@ -450,9 +447,7 @@ test(
         .matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)
     ].map(([, cell]) => cell!.trim())
     expect(headers.at(-1)).toBe('<span class="visually-hidden">Actions</span>')
-    const css = await Bun.file(
-      new URL('../../../public/pages.css', import.meta.url)
-    ).text()
+    const css = await readCSS()
     const rule = /\.visually-hidden\s*\{([^}]*)\}/.exec(css)?.[1]
     for (const decl of [
       'position: absolute;',
@@ -466,3 +461,17 @@ test(
     expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/)
   }
 )
+
+test('options: each page loads the shared stylesheet, then its own', async () => {
+  for (const page of ['opts', 'prompt']) {
+    const html = await Bun.file(
+      new URL(`../../../public/${page}.html`, import.meta.url)
+    ).text()
+    expect(
+      [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(
+        ([, href]) => href
+      ),
+      page
+    ).toStrictEqual(['pages.css', `${page}.css`])
+  }
+})
