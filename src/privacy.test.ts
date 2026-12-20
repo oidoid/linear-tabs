@@ -54,6 +54,39 @@ test(
 )
 
 test(
+  'style: no U+2212 minus anywhere a + pairs with it; the ASCII ' +
+    'hyphen-minus instead',
+  async () => {
+    const rootDir = `${import.meta.dirname}/../`
+    const result = await Bun.build({
+      entrypoints: entrypoints.map(path => rootDir + path),
+      target: 'browser',
+      format: 'esm'
+    })
+    const texts = [
+      ...(await Promise.all(
+        result.outputs.map(async output => await output.text())
+      )),
+      ...(await Promise.all(
+        [
+          'public/opts.html',
+          'public/prompt.html',
+          'public/pages.css',
+          'public/opts.css',
+          'public/prompt.css',
+          'readme.md',
+          'store/listing.md',
+          'store/privacy.md'
+        ].map(async path => await Bun.file(rootDir + path).text())
+      ))
+    ]
+    // by code point, so this file doesn't hold the character itself.
+    const minus = String.fromCodePoint(0x2212)
+    for (const text of texts) expect(text).not.toInclude(minus)
+  }
+)
+
+test(
   'privacy: no desktop notifications, so problems show only on the badge ' +
     'and the options page',
   async () => {

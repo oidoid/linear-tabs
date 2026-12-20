@@ -48,6 +48,6 @@ Tagged and pushed ${tagName(version)}, with a draft GitHub release.
 
 Left to do, by hand (readme: Publish):
 1. Upload ${out} in the Chrome Web Store developer dashboard, under Package.
-2. Update the listing and screenshots if anything changed.
+2. Update the listing if anything changed: store/listing.md, and bun run screenshots.
 3. Submit for review.
 4. Publish the draft GitHub release once the store accepts it.`)
