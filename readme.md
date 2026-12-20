@@ -21,6 +21,8 @@ Reading
 https://example.org/ A tab in a second window
 ```
 
+A group name typed by hand that starts with a URL, eg `Work: Q3` or `https://a.example/ notes`, reads as a tab, and its tabs as comments, since any scheme is a URL. Escape it, eg `Work\: Q3`. The close confirmation and backups cover a missed one.
+
 The format is specified in [`docs/spec.md`](docs/spec.md).
 
 If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
@@ -45,23 +47,16 @@ If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 
 Use Linear Tabs if you want to:
 
-- Edit tabs as plaintext. Order, group, add, or prune windows, tabs, and tab groups with your text editor.
-- Annotate tabs. Comments under a tab stay with it, so a reading list can carry notes about why each tab is open.
-- Plan sessions ahead. Write a window of tabs before you need them, and the browser opens them when you save.
+- **Edit tabs as plaintext.** Order, group, add, or prune windows, tabs, and tab groups with your text editor.
+- **Annotate tabs.** Comments under a tab stay with it, so a reading list can carry notes about why each tab is open.
+- **Plan sessions ahead.** Write a window of tabs before you need them, and the browser opens them when you save.
 
 Don't use it if you want to:
 
-- **Sync tabs across devices.** Linear Tabs only mirrors one browser's profile to a file on disk. It never syncs data to the cloud.
-- **Use Firefox or Safari.** Linear Tabs currently only runs in Chromium-based browsers.
-- **Prohibit tab access to extensions.** Linear Tabs reads every tab's URL and title.
-- **Keep incognito tabs in the file.** Incognito mode is currently unsupported. Incognito windows, tabs, and tab groups are unsupported.
-
-## Install
-
-Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
-
-1. Build it: `bun install`, then `bun run build`.
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick [`public/`](public/).
+- Sync tabs across devices. Linear Tabs only mirrors one browser's profile to a file on disk. It never syncs data to the cloud.
+- Use Firefox or Safari. Linear Tabs currently only runs in Chromium-based browsers.
+- Prohibit tab access to extensions. Linear Tabs reads every tab's URL and title.
+- Keep incognito tabs in the file. Incognito mode is currently unsupported. Incognito windows, tabs, and tab groups are unsupported.
 
 ## Incognito
 
@@ -104,51 +99,26 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 
 None of these happen while **Manual syncs only.** is checked.
 
-Some window managers, eg GNOME on Wayland, never report Chromium losing focus to another app. The check doesn't depend on it: Chromium still reports a window gaining focus when you click back, and every such report checks the file. Without the loss report, a browser change is written by its 500 ms timer rather than at the switch.
-
-A pending prompt window comes back to the front when you return from another app, but not when you move between Chromium windows, so you can look at the tabs it lists. Without a loss report, a return reads as a move.
-
-If an edit seems missed, click another Chromium window, or switch to another app and back: each focus checks the file again.
-
-## Design
-
-### Safety
-
-The file is the truth, but no edit can lose tabs silently:
-
-- A parse error pauses syncing: nothing changes in the browser, and the file isn't written until it parses.
-- An edit the browser can't fully match, eg a tab that fails to open, shows under **Errors** and on the badge, and the file is left as you wrote it, so a later browser change is what rewrites it.
-- An edit that closes more than 10 tabs or a window whose every tab closes, or opens more than 10 tabs or a window that isn't only new tabs, asks first, in one prompt window listing them. A window of only new tabs, as Ctrl+N opens, never asks by itself. The don't-ask setting covers only automatic syncs of edits you make to the file yourself: a change started by a button always asks, so the first change after picking a file asks too, since a picked file may be stale. Until a file edit is answered, that version of the file is never overwritten, and a newer edit replaces the question. Cancelling a file edit, or closing the prompt window, unsyncs the file, so nothing applies, nothing is written, and nothing asks again until you open the file again.
-- Every write and approved restore is preceded by a backup of the file's text, the last 50 kept, unless backups are disabled or the newest backup has the same text, so repeated writes over unchanged text don't push older versions out. Disabling backups keeps the saved ones.
-- Nothing Linear Tabs writes is misread: a group name that would read as a tab or the pinned group is escaped, eg `Work\:` and `\pin`.
-
-### Known Limits
-
-- **A group whose tabs all leave for other groups**, keeping none and closing none, can't be kept, since Chromium deletes a group once it's empty. The same goes for a window whose tabs all leave before any tab arrives.
-- **File access after a reload or restart** needs one **Open File…** click until you choose **Allow on every visit**, which Chromium offers only on that re-ask, not when you first pick the file, so expect one click after your first restart. From then on, access persists, even across uninstalling and reinstalling an unpacked copy: Chromium keeps the choice in its own site settings for the extension's ID, not in the extension's storage. A reinstall does forget the file itself, so choose it again. To revoke the choice, remove the extension's entry under File editing in Chromium's site settings.
-- **A group name typed by hand** that starts with a URL, eg `Work: Q3` or `https://a.example/ notes`, reads as a tab, and its tabs as comments, since any scheme is a URL. Escape it, eg `Work\: Q3`. The close confirmation and backups cover a missed one.
-- **`file://` URLs** open only with "Allow access to file URLs" on in the extension's settings; otherwise each is reported.
-- **A window manager that reports no focus at all** misses file edits until Chromium's [focus](#the-focus-loop) changes, eg by clicking another Chromium window.
-- **Titles that keep changing**, such as "(3) Inbox", cause a rewrite at most once a second.
-- **A new tab extension** that reports its own URL isn't a new tab page, so a lone tab there is written as that URL rather than an empty file.
-
 ## Develop
 
-| Command           | Does                                                                                                                                                                                               |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run test`    | Checks formatting, lints, type-checks with `bun check`, runs the unit tests, and builds.                                                                                                           |
-| `bun test`        | Runs the unit tests only, against the fake browser in [`src/test/fake-browser.ts`](src/test/fake-browser.ts).                                                                                      |
-| `bun lint`        | Lints, with the Bun version [`.bun-version`](.bun-version) pins.                                                                                                                                   |
-| `bun run build`   | Bundles [`src/`](src/) into `public/dist/`, and writes `public/manifest.json` with the version stamped.                                                                                            |
-| `bun run release` | Checks the version, runs the tests, builds, zips `public/` and the license, [`license.text`](license.text), into `dist/linear-tabs-<version>.zip`, then tags, pushes, and drafts a GitHub release. |
-| `bun run start`   | Builds, then rebuilds on every change to `src/`.                                                                                                                                                   |
-| `bun fmt`         | Formats everything.                                                                                                                                                                                |
+### Install
 
-The manifest's source is [`src/manifest.json`](src/manifest.json); the build copies it to `public/`, adding `version` from [`package.json`](package.json), the one place it's kept, and `version_name` as `v<version>+<commit time>.<commit>`, eg `v0.1.0+20261217T1453Z.1a2b3c4-dirty`, with the UTC time in ISO 8601 basic format, so `chrome://extensions` tells builds of one version apart; outside git, it leaves `version_name` out. [CI](.github/workflows/ci.yaml) runs `bun run test` on every push and pull request to `main`.
+Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 
-**Reload the extension after each build**: click the reload icon on Linear Tabs' card in `chrome://extensions`. A build rewrites `public/` in place, and until you reload, the running extension mixes old and new code, which can show errors there.
+1. Build it: `bun install`, then `bun run build`.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick [`public/`](public/).
 
-Not covered by automated tests, so check by hand: file access surviving a browser restart (it needs a real profile and file picker), real focus events on your window manager (GNOME on Wayland reports no loss of focus to another app, and others report no window between two Chromium windows, which only costs an extra file check), and "Allow access to file URLs".
+### Commands
+
+| Command           | Use                                               |
+| ----------------- | ------------------------------------------------- |
+| `bun run test`    | Check everything before a PR.                     |
+| `bun test`        | Run the unit tests.                               |
+| `bun lint`        | Lint.                                             |
+| `bun run build`   | Build the extension into `public/`.               |
+| `bun run release` | Release a new version, as in [Publish](#publish). |
+| `bun run start`   | Rebuild on every change.                          |
+| `bun fmt`         | Format everything.                                |
 
 ### Publish
 
@@ -200,18 +170,6 @@ flowchart LR
 From the file to the browser, the [diff](src/core/diff.ts) turns the pairing into ops: create, pin, move, group, rename, and close. Matched tabs are moved rather than reopened, so their pages never reload. The [executor](src/core/execute.ts) runs the ops, placing each tab relative to its neighbors in the live browser, so no tab lands inside another group. A failed op is retried on the next pass, after rereading the browser, up to three passes, then reported. For a confirm, the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that would read as a tab or the pinned group is escaped, eg `https\://a.example/` and `\pin`.
-
-### Project Layout
-
-- [`src/`](src/): the manifest's source, [`manifest.json`](src/manifest.json), File System Access types in `types/`, and tests that the name, icons, and privacy promises hold across the project.
-- [`src/core/`](src/core/): the pure core, with the model, parser, writer, `diff`, `merge`, and the write schedule.
-- [`src/worker/`](src/worker/): the service worker, with its listeners, the sync loop, file I/O, IndexedDB, and the Chromium adapter.
-- [`src/ui/`](src/ui/): the pages, each in its own folder, [`opts/`](src/ui/opts/) and [`prompt/`](src/ui/prompt/), with their shared formatting.
-- [`public/`](public/): the pages and icon (`icon.svg` and its `icon-*.png` sizes), plus the built manifest and bundles, loaded unpacked.
-- [`src/test/`](src/test/): the fake browser, test helpers, and fixtures.
-- [`bin/`](bin/): the scripts `package.json` runs from the repo root, for build and release, with their tests.
-- [`docs/`](docs/): the format spec.
-- [`license.text`](license.text): the license, AGPL-3.0.
 
 ## Copyright and License
 
