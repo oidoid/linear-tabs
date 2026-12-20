@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // records the store's demo video, per store/listing.md's Demo Video: Chromium
-// with linear-tabs on the left and vim in an xterm on the right, on a hidden
+// with linear-tabs on the left and GNOME Text Editor on the right, on a hidden
 // Xvfb screen, every key and click captioned. usage:
 // `demo-video.ts [--out=dir/]`. the videos and stills land in the folder, a
 // new one in the OS temp folder by default.
@@ -8,7 +8,8 @@
 // every program starts with an empty environment besides DISPLAY (`env
 // --ignore-environment`): no WAYLAND_DISPLAY, or Chromium draws on the
 // owner's desktop, and no session bus, or its file picker opens there through
-// the desktop portal.
+// the desktop portal. the editor gets a private bus that starts no services,
+// and throwaway settings and data folders.
 import {existsSync} from 'node:fs'
 import {mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -39,17 +40,35 @@ const titles: {readonly [url: string]: string} = {
 }
 /**
  * the Flights tab and the Bread tab's close button once the Trip group opens.
- * Chromium's tab strip is native, with no DOM to ask, so these are measured
- * from a still, and the script checks that the right tab activated or closed.
+ * Chromium's tab strip and the editor are native, with no DOM to ask, so
+ * these and editorAt's are measured from stills, and the script checks that
+ * the right tab activated or closed.
  */
 const flightsAt: readonly [number, number] = [695, 20]
 const breadCloseAt: readonly [number, number] = [451, 20]
+/** GNOME Text Editor's controls, from its window's top left. */
+const editorAt = {
+  menu: [805, 27],
+  menuSave: [729, 255],
+  properties: [762, 27],
+  autoIndent: [925, 229],
+  /** the File Has Changed on Disk banner's Discard Changes and Reload. */
+  reload: [796, 76],
+  /** the confirm that follows. */
+  discard: [575, 462]
+} as const
 
 type Pane = 'browser' | 'editor'
 /** a caption, in seconds since the recording began. */
 type Caption = {start: number; end: number; text: string}
 /** a key or click as it's sent, for the on-screen key labels. */
-type KeyEvent = {at: number; label: string; pane: Pane; typed: boolean}
+type KeyEvent = {
+  at: number
+  label: string
+  pane: Pane
+  typed: boolean
+  click: boolean
+}
 
 const outArg = process.argv.find(arg => arg.startsWith('--out='))
 const out = outArg
@@ -77,7 +96,7 @@ const xvfb = spawnX([
   'tcp'
 ])
 let chromium: Chromium | undefined
-let xterm: Bun.Subprocess | undefined
+let editor: Bun.Subprocess | undefined
 let ffmpeg: Bun.Subprocess<'pipe', 'ignore', 'ignore'> | undefined
 try {
   await waitFor(
@@ -107,7 +126,9 @@ try {
   )
   await pinToToolbar(chromium)
   await setUpTabs(chromium)
-  const tabsPath = `${work}linear.tabs`
+  // in the editor's home folder, so its title shows ~, not a scratch path.
+  const tabsPath = `${work}home/linear.tabs`
+  await mkdir(`${work}home/`)
   await linkFile(chromium, tabsPath)
   // the options page's popup sends the script's messages. the picker needs it
   // on screen; then X moves it off, since Chromium keeps a window at least
@@ -120,14 +141,7 @@ try {
     '0'
   ])
 
-  xterm = await startEditor()
-  const editorWin = await findWin('^vim$')
-  await x([
-    'xdotool',
-    'mousemove',
-    String(paneW + paneW / 2),
-    String(paneH / 2)
-  ])
+  editor = await startEditor()
   await Bun.sleep(1000)
 
   ffmpeg = Bun.spawn(
@@ -164,36 +178,39 @@ try {
   const start = now()
 
   // 1: what it is.
-  caption('Linear Tabs keeps your browser tabs in a plaintext file.')
+  caption('Your tabs, as one plaintext file.')
   await Bun.sleep(2000)
   mark('1-intro')
-  await Bun.sleep(2000)
+  await Bun.sleep(1500)
 
   // 2: edit the file, and the browser follows.
   caption('Add a group to the file and save it…')
   await click(paneW + paneW / 2, paneH / 2, 'editor', 'Click the file')
-  await x(['xdotool', 'windowfocus', '--sync', editorWin])
-  await Bun.sleep(300)
-  await press('G', 'G', 'editor')
-  await press('o', 'o', 'editor')
+  await Bun.sleep(200)
+  await press('ctrl+End', 'Ctrl+End', 'editor')
+  await press('Return', '⏎', 'editor')
   await type('Trip')
   await press('Return', '⏎', 'editor')
   await type('  https://flights.example.com/')
   await press('Return', '⏎', 'editor')
   await type('  https://hotels.example.com/')
   mark('2-typing')
-  await Bun.sleep(200)
-  await press('Escape', 'Esc', 'editor')
-  await Bun.sleep(200)
-  await type(':w')
-  await press('Return', '⏎', 'editor')
-  await Bun.sleep(900)
-  caption('…and the browser follows.')
+  await Bun.sleep(300)
+  await clickEditor('menu', 'Click Main Menu')
+  await Bun.sleep(500)
+  await clickEditor('menuSave', 'Click Save')
+  await waitFor(
+    async () =>
+      (await Bun.file(tabsPath).text()).includes('hotels') || undefined,
+    'the editor to save'
+  )
+  await Bun.sleep(700)
+  caption('…And the browser syncs.')
   await click(paneW / 2, paneH / 2, 'browser', 'Click the browser')
   await waitForTabs(chromium, tabs =>
     tabs.some(tab => tab.endsWith('hotels.example.com/'))
   )
-  await Bun.sleep(1000)
+  await Bun.sleep(800)
   // the new tabs open in the background, so this shows one; otherwise only
   // the small tab strip changes.
   await click(...flightsAt, 'browser', 'Click Flights')
@@ -206,10 +223,10 @@ try {
     'the Flights tab to show'
   )
   await move(paneW / 2, paneH / 2, 500) // off the strip, so no hover card.
-  await Bun.sleep(1200)
+  await Bun.sleep(1000)
   mark('3-applied')
   await still(`${work}strip.png`) // for measuring the tab strip.
-  await Bun.sleep(800)
+  await Bun.sleep(500)
 
   // 3: change the browser, and the file follows.
   caption('Close a tab, and its line leaves the file.')
@@ -219,9 +236,15 @@ try {
       !(await Bun.file(tabsPath).text()).includes('/bread') || undefined,
     'the closed tab to leave the file'
   )
+  // the editor has no automatic reload: it shows a File Has Changed on Disk
+  // banner, whose button asks to confirm.
+  await Bun.sleep(700)
+  await clickEditor('reload', 'Click Discard Changes and Reload')
+  await Bun.sleep(600)
+  await clickEditor('discard', 'Click Discard')
   await Bun.sleep(1500)
   mark('4-closed')
-  await Bun.sleep(1500)
+  await Bun.sleep(1000)
   endCaption()
   const end = now()
   console.info(await Bun.file(tabsPath).text())
@@ -240,8 +263,9 @@ try {
 } finally {
   ffmpeg?.kill()
   await ffmpeg?.exited
-  xterm?.kill()
-  await xterm?.exited
+  editor?.kill()
+  await editor?.exited
+  await killEditorTree()
   if (chromium) await chromium[Symbol.asyncDispose]()
   xvfb.kill()
   await xvfb.exited
@@ -338,54 +362,123 @@ async function linkFile(chromium: Chromium, path: string): Promise<void> {
   }, 'the browser to fill the file')
 }
 
-/** vim on the file in an xterm on the right half. */
+/**
+ * GNOME Text Editor on the file on the right half, zoomed for video, with
+ * auto-indent and spell checking off, so typed lines land as typed and URLs
+ * aren't underlined. setup happens before the recording.
+ */
 async function startEditor(): Promise<Bun.Subprocess> {
-  const vimrc = `${work}vimrc`
+  for (const dir of ['config/gtk-4.0', 'data', 'cache', 'state', 'run'])
+    await mkdir(`${work}${dir}/`, {recursive: true, mode: 0o700})
+  // no window manager draws shadows, so X paints them black.
   await Bun.write(
-    vimrc,
-    [
-      'set nocompatible noswapfile nobackup nowritebackup backupcopy=yes',
-      'set autoread laststatus=2 ruler shortmess+=I',
-      'syntax off',
-      // shows the browser's writes within a moment, as an editor does when
-      // it regains focus.
-      "call timer_start(150, {-> execute('checktime')}, {'repeat': -1})",
-      ''
-    ].join('\n')
+    `${work}config/gtk-4.0/gtk.css`,
+    'window, window.csd, window.solid-csd { box-shadow: none; margin: 0; border-radius: 0; }\n' +
+      'popover, popover > contents, popover > arrow { box-shadow: none; }\n'
   )
-  const proc = spawnX([
-    'xterm',
-    '-geometry',
-    `+${paneW}+0`,
-    '-fa',
-    'DejaVu Sans Mono',
-    '-fs',
-    '15',
-    '-bg',
-    'white',
-    '-fg',
-    ink,
-    '-cr',
-    ink,
-    '-bw',
-    '0',
-    '-b',
-    '12',
-    '+sb',
-    '-title',
-    'vim',
-    '-e',
-    'vim',
-    '-u',
-    vimrc,
-    '-i',
-    'NONE',
-    'linear.tabs'
-  ])
-  const win = await findWin('^vim$')
+  // a bus with no service folders, so nothing activates on it: no portals,
+  // gvfs, or accessibility bus.
+  await Bun.write(
+    `${work}bus.conf`,
+    `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:dir=${work}run</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+`
+  )
+  const proc = Bun.spawn(
+    [
+      'env',
+      '--ignore-environment',
+      `HOME=${work}home`,
+      `XDG_CONFIG_HOME=${work}config`,
+      `XDG_DATA_HOME=${work}data`,
+      `XDG_CACHE_HOME=${work}cache`,
+      `XDG_STATE_HOME=${work}state`,
+      `XDG_RUNTIME_DIR=${work}run`,
+      'GSETTINGS_BACKEND=memory', // never the owner's dconf.
+      'GTK_THEME=Adwaita',
+      'ADW_DEBUG_COLOR_SCHEME=prefer-light',
+      'GDK_BACKEND=x11',
+      'GSK_RENDERER=cairo', // Xvfb has no GPU.
+      'GTK_A11Y=none',
+      'GIO_USE_VFS=local',
+      'GDK_DEBUG=no-portals',
+      `DISPLAY=${display}`,
+      'PATH=/usr/bin:/bin',
+      'dbus-run-session',
+      `--config-file=${work}bus.conf`,
+      '--',
+      'gnome-text-editor',
+      '--standalone',
+      'linear.tabs'
+    ],
+    {cwd: `${work}home`, stdout: 'ignore', stderr: 'ignore'}
+  )
+  const win = await findWin('Text Editor$')
   await x(['xdotool', 'windowsize', win, String(paneW), String(paneH)])
   await x(['xdotool', 'windowmove', win, String(paneW), '0'])
+  await Bun.sleep(500)
+  await x(['xdotool', 'mousemove', String(paneW + 400), '400', 'click', '1'])
+  for (let i = 0; i < 3; i++) await x(['xdotool', 'key', 'ctrl+plus'])
+  // Check Spelling is in the text's context menu, below where it opens.
+  await x(['xdotool', 'mousemove', String(paneW + 240), '400', 'click', '3'])
+  await Bun.sleep(500)
+  await x(['xdotool', 'mousemove', String(paneW + 326), '742', 'click', '1'])
+  await Bun.sleep(300)
+  for (const control of ['properties', 'autoIndent', 'properties'] as const) {
+    const [l, top] = editorAt[control]
+    await x([
+      'xdotool',
+      'mousemove',
+      String(paneW + l),
+      String(top),
+      'click',
+      '1'
+    ])
+    await Bun.sleep(400)
+  }
+  await x([
+    'xdotool',
+    'mousemove',
+    String(paneW + paneW / 2),
+    String(paneH / 2)
+  ])
   return proc
+}
+
+/** clicks one of the editor's controls, as a person does. */
+async function clickEditor(
+  control: keyof typeof editorAt,
+  label: string
+): Promise<void> {
+  const [l, top] = editorAt[control]
+  await click(paneW + l, top, 'editor', label)
+}
+
+/**
+ * stops everything on the editor's private bus, found by its runtime folder
+ * in their environments, should any outlive the bus.
+ */
+async function killEditorTree(): Promise<void> {
+  const marker = `XDG_RUNTIME_DIR=${work}run`
+  for (const pid of await Array.fromAsync(
+    new Bun.Glob('[0-9]*').scan({cwd: '/proc', onlyFiles: false})
+  )) {
+    const environ = await Bun.file(`/proc/${pid}/environ`)
+      .text()
+      .catch(() => '')
+    // a process gone since the scan throws, which is fine.
+    if (environ.split('\0').includes(marker))
+      await Bun.$`kill ${pid}`.nothrow().quiet()
+  }
 }
 
 /** closes a tab by clicking its X in the tab strip, as a person does. */
@@ -411,7 +504,7 @@ async function waitForTabs(
 }
 
 async function press(key: string, label: string, pane: Pane): Promise<void> {
-  keys.push({at: now(), label, pane, typed: false})
+  keys.push({at: now(), label, pane, typed: false, click: false})
   await x(['xdotool', 'key', key])
   await Bun.sleep(220)
 }
@@ -419,7 +512,13 @@ async function press(key: string, label: string, pane: Pane): Promise<void> {
 /** types at a human pace, a key at a time, each logged as it's sent. */
 async function type(text: string): Promise<void> {
   for (const char of text) {
-    keys.push({at: now(), label: char, pane: 'editor', typed: true})
+    keys.push({
+      at: now(),
+      label: char,
+      pane: 'editor',
+      typed: true,
+      click: false
+    })
     await x(['xdotool', 'type', '--', char])
     await Bun.sleep(35 + Math.random() * 40)
   }
@@ -456,7 +555,7 @@ async function click(
 
 /** clicks where the pointer is, labeled with what's clicked. */
 async function clickHere(pane: Pane, label: string): Promise<void> {
-  keys.push({at: now(), label, pane, typed: false})
+  keys.push({at: now(), label, pane, typed: false, click: true})
   await x(['xdotool', 'click', '1'])
 }
 
@@ -588,11 +687,17 @@ function ass(start: number): string {
       `Dialogue: 0,${time(cap.start)},${time(cap.end)},Caption,,0,0,0,,{\\pos(${screenW / 2},${screenH - 55})}${escape(cap.text)}`
     )
   // each key shows with the run of keys before it, like a keycast: a run
-  // ends at a pause or a change of pane.
+  // ends at a pause, a change of pane, or a click, which stands alone.
   let run: KeyEvent[] = []
   for (const [i, key] of keys.entries()) {
     const prev = run.at(-1)
-    if (!prev || key.at - prev.at > keyHoldSec || key.pane !== prev.pane)
+    if (
+      !prev ||
+      key.at - prev.at > keyHoldSec ||
+      key.pane !== prev.pane ||
+      key.click ||
+      prev.click
+    )
       run = []
     run.push(key)
     const next = keys[i + 1]
