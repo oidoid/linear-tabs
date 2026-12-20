@@ -196,7 +196,11 @@ try {
   await Bun.sleep(300)
   await clickEditor('file', 'Click File')
   await Bun.sleep(500)
-  await clickEditor('fileSave', 'Click Save')
+  // a beat on Save, highlighted, so the viewer sees what's chosen.
+  const [saveX, saveY] = editorAt.fileSave
+  await move(paneW + saveX, saveY, 600)
+  await Bun.sleep(500)
+  await clickHere('editor', 'Click Save')
   await waitFor(
     async () =>
       (await Bun.file(tabsPath).text()).includes('hotels') || undefined,
@@ -237,7 +241,7 @@ try {
   // the editor reloads a saved file by itself, after its file watcher fires.
   await Bun.sleep(1000)
   mark('4-closed')
-  await Bun.sleep(1000)
+  await Bun.sleep(2000) // time to take in the result before the card.
   endCaption()
   const end = now()
   console.info(await Bun.file(tabsPath).text())
