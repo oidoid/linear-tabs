@@ -105,5 +105,15 @@ export function hasPage(
   }[],
   url: string
 ): boolean {
-  return tabs.some(tab => (tab.url || tab.pendingUrl) === url)
+  return findPage(tabs, url) != null
+}
+
+/** the first tab showing the page at url, pending or not, as `hasPage()`. */
+export function findPage<
+  Tab extends {
+    readonly url?: string | undefined
+    readonly pendingUrl?: string | undefined
+  }
+>(tabs: readonly Tab[], url: string): Tab | undefined {
+  return tabs.find(tab => (tab.url || tab.pendingUrl) === url)
 }

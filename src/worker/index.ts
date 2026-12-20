@@ -15,7 +15,7 @@ import {Store} from './store.ts'
 import type {Status} from './store.ts'
 import type {SyncFile} from './sync.ts'
 import {Sync} from './sync.ts'
-import {hasPage, winTypes, WinWatch} from './windows.ts'
+import {findPage, hasPage, winTypes, WinWatch} from './windows.ts'
 
 /**
  * a worker woken for anything but browser start finishes earlier work after
@@ -219,7 +219,9 @@ async function promptPageOpen(): Promise<boolean> {
 async function openPrompt(): Promise<void> {
   openingPrompt ??= (async () => {
     const url = browser.runtime.getURL('prompt.html')
-    const [tab] = await browser.tabs.query({url})
+    // found as askConfirm() found it open, a just-opened one included, so a
+    // re-ask racing its load focuses it instead of opening a second.
+    const tab = findPage(await browser.tabs.query({}), url)
     if (tab) await browser.windows.update(tab.windowId, {focused: true})
     else
       await browser.windows.create({

@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import type {WinInfo} from './windows.ts'
-import {hasPage, winTypes, WinWatch} from './windows.ts'
+import {findPage, hasPage, winTypes, WinWatch} from './windows.ts'
 
 /**
  * a worker's window listeners over a recorded browser: open windows, a prompt
@@ -142,3 +142,10 @@ test(
     expect(calls).toStrictEqual([])
   }
 )
+
+test('windows: findPage() finds a just-opened tab by its pending URL', () => {
+  const url = 'chrome-extension://id/prompt.html'
+  const tabs = [{url: 'https://a/'}, {url: '', pendingUrl: url, id: 2}]
+  expect(findPage(tabs, url)?.id).toBe(2)
+  expect(findPage(tabs, 'https://b/')).toBeUndefined()
+})
