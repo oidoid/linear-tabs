@@ -64,7 +64,7 @@ export const manualSyncOffTip: string = 'Turn on manual sync to use.'
 
 /** the regrant advice. */
 const regrantTip: string =
-  'Enable "Allow on every visit" if prompted to skip future confirmations.'
+  'Enable "Allow on every visit" if prompted, or syncing stops when this page closes.'
 
 /**
  * hover text for each button whose effect isn't obvious, by element ID, or

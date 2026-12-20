@@ -639,7 +639,7 @@ test(
           `${id}${button.disabled ? ' (disabled)' : ''}: ${button.tip}`
       )
     const allow =
-      'Enable "Allow on every visit" if prompted to skip future confirmations.'
+      'Enable "Allow on every visit" if prompted, or syncing stops when this page closes.'
     const open =
       `open: Pick a .tabs file to sync; the browser updates if you confirm. ` +
       `${allow}`
