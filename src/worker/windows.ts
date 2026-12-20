@@ -26,7 +26,7 @@ export type WinWatchDeps = {
  */
 export class WinWatch {
   readonly #deps: WinWatchDeps
-  readonly #ignored = new Set<number>()
+  readonly #ignored: Set<number> = new Set()
   readonly #ready: Promise<void>
 
   constructor(deps: Readonly<WinWatchDeps>) {
@@ -75,10 +75,10 @@ function isIgnoredWin(win: Readonly<WinInfo>): boolean {
  * read racing the confirm opening would take it for closed.
  */
 export function hasPage(
-  tabs: readonly Readonly<{
-    url?: string | undefined
-    pendingUrl?: string | undefined
-  }>[],
+  tabs: readonly {
+    readonly url?: string | undefined
+    readonly pendingUrl?: string | undefined
+  }[],
   url: string
 ): boolean {
   return tabs.some(tab => (tab.url || tab.pendingUrl) === url)
