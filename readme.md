@@ -1,4 +1,4 @@
-# Linear Tabs
+# <img src="public/icon.svg" alt="" width="32" height="32"> Linear Tabs
 
 A Chrome extension to mirror every browser window, tab, and tab group to one plaintext `.tabs` file, both ways.
 

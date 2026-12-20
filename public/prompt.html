@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Linear Tabs: confirm</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="pages.css" />
+    <script type="module" src="dist/pages/prompt.js"></script>
+  </head>
+  <body class="confirm">
+    <h1>
+      <img class="logo" src="icon.svg" alt="" /><span id="question"
+        >Close tabs?</span
+      >
+    </h1>
+    <p id="intro"></p>
+    <section id="changes" class="change">
+      <h2>Changes</h2>
+      <div class="list"></div>
+    </section>
+    <section id="other" hidden>
+      <h2>Also</h2>
+      <ul></ul>
+    </section>
+    <p id="note" role="status"></p>
+    <p class="actions">
+      <button id="cancel" disabled>Cancel</button>
+      <button id="yes" class="primary" disabled>Apply</button>
+    </p>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- outlines are filled shapes, not strokes, so each slanted edge ends flat on the horizontal. -->
+  <path fill="#9a9a9a" d="M 8,3 8,0 14,0 15.5,3 Z" />
+  <path fill="#ffffd7" d="M 8.5,3 8.5,0.5 13.691,0.5 14.941,3 Z" />
+  <path fill="#9a9a9a" d="M 0,16 0,0 6,0 7.5,3 16,3 16,16 Z" />
+  <path fill="#ffffe6" d="M 0.5,15.5 0.5,0.5 5.691,0.5 7.191,3.5 15.5,3.5 15.5,15.5 Z" />
+  <path fill="#4d4d4d" d="M 3,6.2 13,6.2 13,6.8 3,6.8 Z" />
+  <path fill="#4d4d4d" d="M 3,9.2 10.5,9.2 10.5,9.8 3,9.8 Z" />
+  <path fill="#4d4d4d" d="M 3,12.2 13,12.2 13,12.8 3,12.8 Z" />
+</svg>
