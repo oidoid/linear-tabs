@@ -22,52 +22,19 @@ type FakeStore = {keyPath: string | undefined; rows: unknown[]}
 
 function fakeDB(stores: Map<string, FakeStore>): UpgradingDB {
   return {
-    objectStoreNames: {contains: name => stores.has(name)},
     createObjectStore: (name, opts) =>
-      void stores.set(name, {keyPath: opts?.keyPath, rows: []}),
-    deleteObjectStore: name => void stores.delete(name)
+      void stores.set(name, {keyPath: opts?.keyPath, rows: []})
   }
 }
 
-test(
-  'store: a new database gets local, session, and backups ' + 'keyed by id',
-  () => {
-    const stores = new Map<string, FakeStore>()
-    upgradeDB(fakeDB(stores), 0)
-    expect(Object.fromEntries(stores)).toStrictEqual({
-      local: {keyPath: undefined, rows: []},
-      session: {keyPath: undefined, rows: []},
-      backups: {keyPath: 'id', rows: []}
-    })
-  }
-)
-
-test(
-  'store: a version 1 database drops its backups for a store ' + 'keyed by id',
-  () => {
-    const stores = new Map<string, FakeStore>([
-      ['local', {keyPath: undefined, rows: ['handle']}],
-      ['session', {keyPath: undefined, rows: ['gaps']}],
-      ['backups', {keyPath: 'backupID', rows: [{backupID: 1, text: 'a'}]}]
-    ])
-    upgradeDB(fakeDB(stores), 1)
-    expect(Object.fromEntries(stores)).toStrictEqual({
-      local: {keyPath: undefined, rows: ['handle']},
-      session: {keyPath: undefined, rows: ['gaps']},
-      backups: {keyPath: 'id', rows: []}
-    })
-  }
-)
-
-test('store: a version 2 database keeps its backups', () => {
-  const backups: FakeStore = {keyPath: 'id', rows: [{id: 1, text: 'a'}]}
-  const stores = new Map<string, FakeStore>([
-    ['local', {keyPath: undefined, rows: []}],
-    ['session', {keyPath: undefined, rows: []}],
-    ['backups', backups]
-  ])
-  upgradeDB(fakeDB(stores), 2)
-  expect(stores.get('backups')).toBe(backups)
+test('store: a new database gets local, session, and backups by id', () => {
+  const stores = new Map<string, FakeStore>()
+  upgradeDB(fakeDB(stores))
+  expect(Object.fromEntries(stores)).toStrictEqual({
+    local: {keyPath: undefined, rows: []},
+    session: {keyPath: undefined, rows: []},
+    backups: {keyPath: 'id', rows: []}
+  })
 })
 
 test(
