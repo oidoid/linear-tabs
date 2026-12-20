@@ -26,78 +26,40 @@ export async function apply(
   doc: Readonly<Doc>,
   strip: Readonly<TabStrip>
 ): Promise<OpFailure[]> {
-  // later passes close only what the first meant to, or tabs this apply
-  // opened: a tab the user opens meanwhile, eg by Ctrl+T, was never asked
-  // about, so it stays, and the next write adds it to the file.
-  let closable: Set<number> | undefined
-  const recording = recordCreates(strip, created => closable?.add(created))
-  const plan = async (): Promise<Op[]> => {
-    const ops = diff(await strip.querySnap(), doc)
-    if (!closable) {
-      closable = new Set(
-        ops.flatMap(op =>
-          op.type === 'CloseTabs'
-            ? op.tabs.filter(tab => typeof tab === 'number')
-            : []
-        )
-      )
-      return ops
-    }
-    const allowed = closable
-    return ops.flatMap((op): Op[] => {
+  let ops = diff(await strip.querySnap(), doc)
+  // later passes close only tabs the first meant to: a tab the user opens
+  // meanwhile, eg by Ctrl+T, was never asked about, so it stays, and the
+  // next write adds it to the file.
+  const closable = new Set(
+    ops.flatMap(op =>
+      op.type === 'CloseTabs'
+        ? op.tabs.filter(tab => typeof tab === 'number')
+        : []
+    )
+  )
+  const plan = async (): Promise<Op[]> =>
+    diff(await strip.querySnap(), doc).flatMap((op): Op[] => {
       if (op.type !== 'CloseTabs') return [op]
       const tabs = op.tabs.filter(
-        tab => typeof tab !== 'number' || allowed.has(tab)
+        tab => typeof tab !== 'number' || closable.has(tab)
       )
       return tabs.length ? [{...op, tabs}] : []
     })
-  }
   let failures: OpFailure[] = []
   for (let pass = 0; pass < maxPasses; pass++) {
-    if (failures.length)
-      await new Promise(resolve => setTimeout(resolve, retryDelayMillis))
-    const ops = await plan()
+    if (pass) {
+      if (failures.length)
+        await new Promise(resolve => setTimeout(resolve, retryDelayMillis))
+      ops = await plan()
+    }
     if (!ops.length) return []
-    failures = await execute(ops, recording)
+    failures = await execute(ops, strip)
   }
   if (failures.length) return failures
   return (await plan()).map(op => ({
     op,
     msg: `still doesn't match the file after ${maxPasses} tries`
   }))
-}
-
-/** the strip, calling created with each tab it opens. */
-function recordCreates(
-  strip: Readonly<TabStrip>,
-  created: (tabID: number) => void
-): TabStrip {
-  return {
-    querySnap: async () => await strip.querySnap(),
-    queryTab: async tabID => await strip.queryTab(tabID),
-    queryGroup: async groupID => await strip.queryGroup(groupID),
-    createWin: async seed => {
-      const win = await strip.createWin(seed)
-      created(win.tabID)
-      return win
-    },
-    createTab: async (winID, url) => {
-      const tabID = await strip.createTab(winID, url)
-      created(tabID)
-      return tabID
-    },
-    setPinned: async (tabID, pinned) => await strip.setPinned(tabID, pinned),
-    ungroup: async tabIDs => await strip.ungroup(tabIDs),
-    moveGroup: async (groupID, winID, index) =>
-      await strip.moveGroup(groupID, winID, index),
-    moveTab: async (tabID, winID, index) =>
-      await strip.moveTab(tabID, winID, index),
-    group: async (tabIDs, groupID, winID) =>
-      await strip.group(tabIDs, groupID, winID),
-    setGroupTitle: async (groupID, title) =>
-      await strip.setGroupTitle(groupID, title),
-    closeTabs: async tabIDs => await strip.closeTabs(tabIDs)
-  }
 }
 
 /**

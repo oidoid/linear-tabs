@@ -195,14 +195,18 @@ export function upgradeDB(db: UpgradingDB): void {
 export class Store {
   /** opens without waiting, so the worker can register listeners first. */
   static open(): Store {
-    const req = indexedDB.open(dbName, dbVersion)
-    req.addEventListener('upgradeneeded', () => upgradeDB(req.result))
-    return new Store(done(req))
+    return new Store(
+      new Connection(async () => {
+        const req = indexedDB.open(dbName, dbVersion)
+        req.addEventListener('upgradeneeded', () => upgradeDB(req.result))
+        return await done(req)
+      })
+    )
   }
 
-  readonly #db: Promise<IDBDatabase>
+  readonly #db: Connection<IDBDatabase>
 
-  constructor(db: Promise<IDBDatabase>) {
+  constructor(db: Connection<IDBDatabase>) {
     this.#db = db
   }
 
@@ -278,7 +282,7 @@ export class Store {
     name: 'local' | 'session' | 'backups',
     mode: IDBTransactionMode
   ): Promise<IDBObjectStore> {
-    return (await this.#db).transaction(name, mode).objectStore(name)
+    return (await this.#db.get()).transaction(name, mode).objectStore(name)
   }
 }
 
@@ -321,4 +325,51 @@ function done<T>(req: IDBRequest): Promise<T> {
       reject(req.error ?? Error('IndexedDB request failed'))
     )
   })
+}
+
+/** what `Connection` needs of a database. */
+export type Closable = {
+  addEventListener(type: 'close' | 'versionchange', listener: () => void): void
+  close(): void
+}
+
+/**
+ * a database connection, opened on first use and again after it closes:
+ * the browser closes it when the extension's data is cleared, and it's
+ * closed here when another page or worker upgrades or deletes the database.
+ * otherwise every later call throws until the worker stops.
+ */
+export class Connection<DB extends Closable> {
+  readonly #open: () => Promise<DB>
+  #db: Promise<DB> | undefined
+
+  constructor(open: () => Promise<DB>) {
+    this.#open = open
+  }
+
+  async get(): Promise<DB> {
+    this.#db ??= this.#connect()
+    return await this.#db
+  }
+
+  async #connect(): Promise<DB> {
+    let db: DB
+    try {
+      db = await this.#open()
+    } catch (err) {
+      // a failed open is tried again on the next call.
+      this.#db = undefined
+      throw err
+    }
+    const opened = this.#db
+    const drop = (): void => {
+      if (this.#db === opened) this.#db = undefined
+    }
+    db.addEventListener('close', drop)
+    db.addEventListener('versionchange', () => {
+      db.close()
+      drop()
+    })
+    return db
+  }
 }

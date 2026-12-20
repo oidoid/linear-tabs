@@ -64,6 +64,8 @@ export class FakeFile implements SyncFile {
   text: string
   /** false once Chromium drops the grant, eg on a browser restart. */
   access: boolean = true
+  /** true once the file is moved or deleted: every read or write throws. */
+  gone: boolean = false
   lastModified: number = 0
   /** how many times Linear Tabs wrote the file. */
   writes: number = 0
@@ -98,6 +100,7 @@ export class FakeFile implements SyncFile {
   // fakes an async API.
   // eslint-disable-next-line @typescript-eslint/require-await
   async readChanged(stamp: Readonly<Stamp> | undefined): Promise<boolean> {
+    this.#throwIfGone()
     return (
       stamp?.lastModified !== this.lastModified ||
       stamp.size !== this.text.length
@@ -105,6 +108,7 @@ export class FakeFile implements SyncFile {
   }
 
   async readText(): Promise<{text: string; stamp: Stamp}> {
+    this.#throwIfGone()
     this.reads++
     const read = {text: this.text, stamp: await this.#stamp()}
     const next = this.#afterReads.shift()
@@ -113,9 +117,19 @@ export class FakeFile implements SyncFile {
   }
 
   async writeText(text: string): Promise<Stamp> {
+    this.#throwIfGone()
     this.writes++
     this.edit(text)
     return await this.#stamp()
+  }
+
+  /** as `getFile()` throws for a handle whose file is gone. */
+  #throwIfGone(): void {
+    if (this.gone)
+      throw new DOMException(
+        'A requested file could not be found.',
+        'NotFoundError'
+      )
   }
 
   async #stamp(): Promise<Stamp> {
