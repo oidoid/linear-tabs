@@ -159,7 +159,7 @@ browser.windows.onFocusChanged.addListener(
   winID => void sync.onFocusChanged(winID)
 )
 
-setTimeout(() => void sync.resume(undefined), resumeDelayMillis)
+setTimeout(() => void sync.resume(), resumeDelayMillis)
 
 async function openFile(): Promise<SyncFile | undefined> {
   const handle = await store.getLocal('handle')
