@@ -22,6 +22,7 @@ if (problem) {
 }
 // the full chain, then the build the zip takes.
 await Bun.$`bun run test`
+await Bun.$`bun run test:e2e`
 // set only once the tests pass, so a failed run leaves the version alone, and
 // committed before the build, so the zip's version name names that commit
 // instead of ending in -dirty.

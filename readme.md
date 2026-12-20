@@ -110,21 +110,24 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 
 ### Commands
 
-| Command           | Use                                               |
-| ----------------- | ------------------------------------------------- |
-| `bun run test`    | Check everything before a PR.                     |
-| `bun test`        | Run the unit tests.                               |
-| `bun lint`        | Lint.                                             |
-| `bun run build`   | Build the extension into `public/`.               |
-| `bun run release` | Release a new version, as in [Publish](#publish). |
-| `bun run start`   | Rebuild on every change.                          |
-| `bun fmt`         | Format everything.                                |
+| Command            | Use                                               |
+| ------------------ | ------------------------------------------------- |
+| `bun run test`     | Check everything before a PR.                     |
+| `bun test`         | Run the unit tests.                               |
+| `bun run test:e2e` | Run the end-to-end tests in a headless Chromium.  |
+| `bun lint`         | Lint.                                             |
+| `bun run build`    | Build the extension into `public/`.               |
+| `bun run release`  | Release a new version, as in [Publish](#publish). |
+| `bun run start`    | Rebuild on every change.                          |
+| `bun fmt`          | Format everything.                                |
+
+The [end-to-end tests](src/test/e2e/) drive Chromium over the DevTools protocol, with an origin-private file standing in for a picked one, since a test can't click a file picker. They check both sync directions, picking up edits on focus whether or not losing focus is reported, the parse-error pause, the first-apply, close, and open confirmations, clicking a listed tab to show it, Cancel and the X unsyncing the file, **View File**, the backups' **View**, **Diff**, and **Restore…**, **Disable backups.** and **Clear Backups…**, a tab opened just before a reload, the write lag, new tabs, long URLs, and how Chromium treats moves at group edges, pins, and group moves, each against the fake browser too. They're kept out of `bun run test` because they need Chromium and take longer.
 
 ### Publish
 
 Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads to the store automatically.
 
-1. `bun run release <version>`, with a version newer than the highest `v<version>` git tag, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test`, writes the version to `package.json` and commits it only once the tests pass, then builds and zips `public/` and the license. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
+1. `bun run release <version>`, with a version newer than the highest `v<version>` git tag, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test` and `bun run test:e2e`, writes the version to `package.json` and commits it only once they pass, then builds and zips `public/` and the license. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
 2. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under **Package**, and update the listing and screenshots if they changed.
 3. Submit for review.
 4. Publish the draft GitHub release once the store accepts it.
