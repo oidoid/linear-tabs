@@ -1,5 +1,8 @@
 import {expect, test} from 'bun:test'
+import type {Closing} from '../core/diff.ts'
 import {listText} from '../core/listing.ts'
+import {parse} from '../core/parse.ts'
+import {FakeBrowser} from '../test/fake-browser.ts'
 import {
   Env,
   expectUnlinked,
@@ -10,7 +13,16 @@ import {
   sides
 } from '../test/sync-env.ts'
 import {badgeText, notification} from './notify.ts'
-import {noWinID} from './sync.ts'
+import type {Confirmation} from './store.ts'
+import {
+  fileAskHash,
+  isApproved,
+  leavesForFocus,
+  Lock,
+  needsRecheck,
+  noWinID,
+  readsOnResume
+} from './sync.ts'
 
 test(
   'sync: reading the file opens ' + 'its tabs and writes back titles',
@@ -1124,7 +1136,7 @@ test(
     await env.reload()
     await env.sync.regranted()
     env.session.set('syncing', true)
-    await env.restartWorker().resume(undefined)
+    await env.restartWorker().resume()
     expect(env.urls()).toStrictEqual(['https://a/'])
     expect(env.file.text).toBe('https://b/ B\n')
     expect(env.file.writes).toBe(writes)
@@ -1688,31 +1700,11 @@ test(
     // the worker stopped inside flush(), before the write.
     env.session.set('syncing', true)
     const worker = env.restartWorker()
-    await worker.resume(undefined)
+    await worker.resume()
     // the write timer resume() set.
     await worker.flush()
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
-  }
-)
-
-test(
-  'resume: a worker woken in a new browser session with no start event, ' +
-    "as after re-enabling, clears the old session's store and reloads",
-  async () => {
-    const env = new Env('https://a/ A\n', 'https://a/ A\n')
-    await env.sync.readFromFile('Force')
-    // an old session's tab IDs, meaningless now.
-    env.session.set('pendingConfirm', {hash: 'old'})
-    let cleared = 0
-    await env.restartWorker().resume(async () => {
-      cleared++
-      env.session.clear()
-      await Promise.resolve()
-    })
-    expect(cleared).toBe(1)
-    expect(env.session.has('pendingConfirm')).toBe(false)
-    expect(env.problems()).toStrictEqual([])
   }
 )
 
@@ -1778,8 +1770,96 @@ test(
     env.session.set('syncing', true)
     const worker = env.restartWorker()
     const focused = worker.onFocusChanged(env.browser.wins[0]!.id)
-    await worker.resume(undefined)
+    await worker.resume()
     await focused
     expect(env.asked.length).toBe(2)
+  }
+)
+
+test('Lock: a failed run never skips the run queued after it', async () => {
+  const lock = new Lock()
+  const ran: string[] = []
+  const failed = lock.run(async () => {
+    await Promise.resolve()
+    throw Error('quota')
+  })
+  const next = lock.run(async () => {
+    await Promise.resolve()
+    ran.push('next')
+  })
+  expect(
+    await failed.then(
+      () => '',
+      (err: unknown) => String(err)
+    )
+  ).toBe('Error: quota')
+  await next
+  expect(ran).toStrictEqual(['next'])
+})
+
+test("fileAskHash(): only a file-side question holds the file's version", () => {
+  const ask = (type: 'Edit' | 'FirstApply' | 'Write'): Confirmation =>
+    ({hash: 'h', origin: {type}}) as Confirmation
+  expect(fileAskHash(ask('Edit'))).toBe('h')
+  expect(fileAskHash(ask('FirstApply'))).toBe('h')
+  expect(fileAskHash(ask('Write'))).toBeUndefined()
+  expect(fileAskHash(undefined)).toBeUndefined()
+})
+
+test(
+  'isApproved(): an answer covers the same text closing only the tabs it ' +
+    'listed',
+  () => {
+    const approval = {hash: 'h', closingTabIDs: [1, 2]}
+    const closing = (...ids: number[]): Closing =>
+      ({tabs: ids.map(id => ({id})), wins: []}) as unknown as Closing
+    expect(isApproved(approval, 'h', closing(1, 2))).toBe(true)
+    expect(isApproved(approval, 'h', closing(1))).toBe(true)
+    // a tab opened since the question.
+    expect(isApproved(approval, 'h', closing(1, 3))).toBe(false)
+    expect(isApproved(approval, 'other', closing(1))).toBe(false)
+    expect(isApproved(undefined, 'h', closing())).toBe(false)
+  }
+)
+
+test(
+  'needsRecheck(): a read that parses but would close tabs waits for the ' +
+    'file to hold still, as one that fails does',
+  async () => {
+    const snap = await FakeBrowser.of(
+      'https://a/ A\nhttps://b/ B\n'
+    ).querySnap()
+    // half-written: b's line hasn't landed yet.
+    expect(needsRecheck(parse('https://a/ A\n'), snap)).toBe(true)
+    expect(needsRecheck(parse('https://a/ A\nwork\n'), snap)).toBe(true)
+    expect(needsRecheck(parse('https://a/ A\nhttps://b/ B\n'), snap)).toBe(
+      false
+    )
+    expect(
+      needsRecheck(parse('https://a/ A\nhttps://b/ B\nhttps://c/\n'), snap)
+    ).toBe(false)
+  }
+)
+
+test(
+  'leavesForFocus(): a flush neither writes nor reads a newer save or one ' +
+    "that doesn't parse",
+  () => {
+    const doc = parse('https://a/ A\n')
+    const failed = parse('https://a/ A\nwork\n')
+    expect(leavesForFocus(true, doc, 'File')).toBe(true)
+    expect(leavesForFocus(true, failed, 'Browser')).toBe(true)
+    expect(leavesForFocus(true, doc, 'Browser')).toBe(false)
+    expect(leavesForFocus(false, doc, 'File')).toBe(false)
+  }
+)
+
+test(
+  'readsOnResume(): a stop mid-write is redone as a write, not reverted by ' +
+    'a read',
+  () => {
+    expect(readsOnResume(false, true)).toBe(false)
+    expect(readsOnResume(true, true)).toBe(true)
+    expect(readsOnResume(false, false)).toBe(true)
   }
 )
