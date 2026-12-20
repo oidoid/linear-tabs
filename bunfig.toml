@@ -20,3 +20,6 @@ rules."import/extensions" = [
 rules."import/no-cycle" = "error"
 rules."@typescript-eslint/no-unnecessary-condition" = "error"
 rules."@typescript-eslint/return-await" = ["error", "always"]
+rules."@typescript-eslint/switch-exhaustiveness-check" = "error"
+rules."@typescript-eslint/prefer-readonly" = "error"
+rules."@typescript-eslint/no-deprecated" = "error"
