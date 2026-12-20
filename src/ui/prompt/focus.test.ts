@@ -1,8 +1,8 @@
 import {expect, test} from 'bun:test'
-import type {ListLine} from '../core/listing.ts'
-import {listChanges} from '../core/listing.ts'
-import {parse} from '../core/parse.ts'
-import {FakeBrowser} from '../test/fake-browser.ts'
+import type {ListLine} from '../../core/listing.ts'
+import {listChanges} from '../../core/listing.ts'
+import {parse} from '../../core/parse.ts'
+import {FakeBrowser} from '../../test/fake-browser.ts'
 import type {Focuser} from './focus.ts'
 import {showLine} from './focus.ts'
 

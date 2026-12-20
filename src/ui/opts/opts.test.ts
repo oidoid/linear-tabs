@@ -1,8 +1,8 @@
 import {expect, test} from 'bun:test'
-import {fileButtonIDs, formatFileButtons} from './format.ts'
+import {fileButtonIDs, formatFileButtons} from '../format.ts'
 
 const options: string = await Bun.file(
-  new URL('../../public/opts.html', import.meta.url)
+  new URL('../../../public/opts.html', import.meta.url)
 ).text()
 
 test(
@@ -53,7 +53,7 @@ test(
     // nothing in the list is hidden: Read File… and Write File… show disabled.
     expect(list).not.toMatch(/\bhidden\b/)
     const css = await Bun.file(
-      new URL('../../public/pages.css', import.meta.url)
+      new URL('../../../public/pages.css', import.meta.url)
     ).text()
     expect(css).toMatch(
       /\.file-buttons\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*max-content 1fr;/
@@ -107,7 +107,7 @@ test(
         'Backups…</button> </p> <table id="backups-table" hidden>'
     )
     const css = await Bun.file(
-      new URL('../../public/pages.css', import.meta.url)
+      new URL('../../../public/pages.css', import.meta.url)
     ).text()
     expect(css).toMatch(
       /\.actions\.start\s*\{[^}]*justify-content:\s*flex-start/
@@ -131,7 +131,7 @@ test('options: user-facing text says "a window", not "a whole window"', () => {
 test('options: the errors list is an ol with no visible markers', async () => {
   expect(options).toMatch(/<ol id="errors"><\/ol>/)
   const css = await Bun.file(
-    new URL('../../public/pages.css', import.meta.url)
+    new URL('../../../public/pages.css', import.meta.url)
   ).text()
   const rule = /#errors\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
   expect(rule).toMatch(/list-style:\s*none/)
@@ -140,7 +140,7 @@ test('options: the errors list is an ol with no visible markers', async () => {
 /** each button-like label on a page, in order. */
 async function labels(page: string): Promise<string[]> {
   const html = await Bun.file(
-    new URL(`../../public/${page}`, import.meta.url)
+    new URL(`../../../public/${page}`, import.meta.url)
   ).text()
   return [...html.matchAll(/<(button|summary)\b[^>]*>([^<]*)<\/\1>/g)].map(
     match => match[2]!.replaceAll(/\s+/g, ' ').trim()
@@ -178,7 +178,7 @@ test(
   "options: buttons aren't selectable, " + 'but diff lines and text boxes are',
   async () => {
     const css = await Bun.file(
-      new URL('../../public/pages.css', import.meta.url)
+      new URL('../../../public/pages.css', import.meta.url)
     ).text()
     const rule = (selector: string): string =>
       new RegExp(`(?:^|\\n)${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
@@ -196,10 +196,10 @@ test(
   async () => {
     const html =
       (await Bun.file(
-        new URL('../../public/opts.html', import.meta.url)
+        new URL('../../../public/opts.html', import.meta.url)
       ).text()) +
       (await Bun.file(
-        new URL('../../public/prompt.html', import.meta.url)
+        new URL('../../../public/prompt.html', import.meta.url)
       ).text())
     for (const id of ['open', 'create', 'clear-backups', 'yes', 'cancel'])
       expect(html).toInclude(`<button id="${id}"`)
@@ -212,7 +212,7 @@ test(
 
 test('options: headings are in Title Case', async () => {
   const html = await Bun.file(
-    new URL('../../public/opts.html', import.meta.url)
+    new URL('../../../public/opts.html', import.meta.url)
   ).text()
   expect(html).toInclude('<h2><code>.tabs</code> File</h2>')
   for (const [, heading] of html.matchAll(/<h[1-3][^>]*>([^<]*)<\/h[1-3]>/g))
@@ -272,9 +272,10 @@ test(
       })
     ).toStrictEqual([
       "dont-ask-big-applies: Don't ask before a text edit closes or opens " +
-        'more than 10 tabs or a window. | Only for automatic syncs.',
-      'manual-sync-only: Manual syncs only. | When enabled, Read File updates ' +
-        'the browser and Write File updates the tabs file.',
+        'more than 10 tabs or a window. | Only for automatic syncs. Buttons ' +
+        'always ask.',
+      'manual-sync-only: Manual syncs only. | Nothing syncs on its own. Read ' +
+        'File… updates the browser, and Write File… updates the tabs file.',
       'disable-backups: Disable backups. | Write changes without saving ' +
         'prior state.'
     ])
@@ -286,7 +287,7 @@ test(
     'labels, and clickable diff lines; disabled buttons do not',
   async () => {
     const css = await Bun.file(
-      new URL('../../public/pages.css', import.meta.url)
+      new URL('../../../public/pages.css', import.meta.url)
     ).text()
     const rule = (selector: string): string =>
       new RegExp(`(?:^|\\n)${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
@@ -306,7 +307,7 @@ test(
     'keyboard ring goes around all of it, not the box alone',
   async () => {
     const css = await Bun.file(
-      new URL('../../public/pages.css', import.meta.url)
+      new URL('../../../public/pages.css', import.meta.url)
     ).text()
     const rule = (selector: string): string =>
       new RegExp(`(?:^|\\n)${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
@@ -349,7 +350,7 @@ test(
     'ring shows, in light and dark',
   async () => {
     const css = await Bun.file(
-      new URL('../../public/pages.css', import.meta.url)
+      new URL('../../../public/pages.css', import.meta.url)
     ).text()
     const color = (name: string, scheme: 'Light' | 'Dark'): string => {
       const block =
@@ -398,7 +399,7 @@ function contrast(fg: string, bg: string): number {
 
 test("confirm: the Also list shows no markers, as Errors doesn't", async () => {
   const css = await Bun.file(
-    new URL('../../public/pages.css', import.meta.url)
+    new URL('../../../public/pages.css', import.meta.url)
   ).text()
   const rule = /#other ul\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
   expect(rule).toMatch(/list-style:\s*none/)
@@ -408,7 +409,7 @@ test(
   'options: every image in the pages and readme has alt text, empty only ' +
     'beside the name it decorates',
   async () => {
-    const rootDir = `${import.meta.dirname}/../../`
+    const rootDir = `${import.meta.dirname}/../../../`
     const texts = await Promise.all(
       ['public/opts.html', 'public/prompt.html', 'readme.md'].map(
         async path => await Bun.file(rootDir + path).text()
@@ -450,7 +451,7 @@ test(
     ].map(([, cell]) => cell!.trim())
     expect(headers.at(-1)).toBe('<span class="visually-hidden">Actions</span>')
     const css = await Bun.file(
-      new URL('../../public/pages.css', import.meta.url)
+      new URL('../../../public/pages.css', import.meta.url)
     ).text()
     const rule = /\.visually-hidden\s*\{([^}]*)\}/.exec(css)?.[1]
     for (const decl of [

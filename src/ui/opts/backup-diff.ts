@@ -1,6 +1,6 @@
-import {ctxLines} from '../core/listing.ts'
-import type {DiffLine} from '../core/text-diff.ts'
-import {collapseDiff, diffLines, lineEndingsNote} from '../core/text-diff.ts'
+import {ctxLines} from '../../core/listing.ts'
+import type {DiffLine} from '../../core/text-diff.ts'
+import {collapseDiff, diffLines, lineEndingsNote} from '../../core/text-diff.ts'
 
 /**
  * a backup's Diff: how its text differs from the backup before it, collapsed

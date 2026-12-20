@@ -21,8 +21,8 @@ async function writeBuild(): Promise<void> {
   const build = await Bun.build({
     entrypoints: [
       'src/worker/index.ts',
-      'src/pages/opts.ts',
-      'src/pages/prompt.ts'
+      'src/ui/opts/opts.ts',
+      'src/ui/prompt/prompt.ts'
     ],
     root: 'src/',
     outdir: 'public/dist/',

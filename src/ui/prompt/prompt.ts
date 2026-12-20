@@ -1,11 +1,10 @@
-import {readBackupChange} from '../core/backup-change.ts'
-import type {ListLine} from '../core/listing.ts'
-import {formatTime} from '../core/time.ts'
-import {fire} from '../worker/fire.ts'
-import {isMsg, sendMsg} from '../worker/msgs.ts'
-import type {Backup, Confirmation} from '../worker/store.ts'
-import {Store} from '../worker/store.ts'
-import {chromeFocuser, showLine} from './focus.ts'
+import {readBackupChange} from '../../core/backup-change.ts'
+import type {ListLine} from '../../core/listing.ts'
+import {formatTime} from '../../core/time.ts'
+import {fire} from '../../worker/fire.ts'
+import {isMsg, sendMsg} from '../../worker/msgs.ts'
+import type {Backup, Confirmation} from '../../worker/store.ts'
+import {Store} from '../../worker/store.ts'
 import {
   formatBackupChange,
   formatChangesLabel,
@@ -16,7 +15,8 @@ import {
   formatOtherItems,
   statusNodes,
   statusText
-} from './format.ts'
+} from '../format.ts'
+import {chromeFocuser, showLine} from './focus.ts'
 import {activatesButton, readPromptPage} from './prompt-state.ts'
 
 const store: Store = Store.open()

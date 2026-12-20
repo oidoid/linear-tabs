@@ -1,13 +1,11 @@
-import {readBackupChange} from '../core/backup-change.ts'
-import type {DiffLine} from '../core/text-diff.ts'
-import {formatTime} from '../core/time.ts'
-import {fire} from '../worker/fire.ts'
-import type {Msg} from '../worker/msgs.ts'
-import {isMsg, sendMsg} from '../worker/msgs.ts'
-import type {Backup, Problem, Status} from '../worker/store.ts'
-import {Store} from '../worker/store.ts'
-import {backupDiffLines} from './backup-diff.ts'
-import {unlessCancelled} from './cancel.ts'
+import {readBackupChange} from '../../core/backup-change.ts'
+import type {DiffLine} from '../../core/text-diff.ts'
+import {formatTime} from '../../core/time.ts'
+import {fire} from '../../worker/fire.ts'
+import type {Msg} from '../../worker/msgs.ts'
+import {isMsg, sendMsg} from '../../worker/msgs.ts'
+import type {Backup, Problem, Status} from '../../worker/store.ts'
+import {Store} from '../../worker/store.ts'
 import {
   buttonTitles,
   fileButtonIDs,
@@ -19,7 +17,9 @@ import {
   formatRestoreButton,
   formatSize,
   statusNodes
-} from './format.ts'
+} from '../format.ts'
+import {backupDiffLines} from './backup-diff.ts'
+import {unlessCancelled} from './cancel.ts'
 import {linkPicked, pickerOpts, regrant} from './picker.ts'
 
 const store: Store = Store.open()

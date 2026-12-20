@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {fire} from '../worker/fire.ts'
+import {fire} from '../../worker/fire.ts'
 import {unlessCancelled} from './cancel.ts'
 
 /** runs a click handler as the page does, collecting what it reports. */

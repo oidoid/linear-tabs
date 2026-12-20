@@ -2,8 +2,8 @@ import {expect, test} from 'bun:test'
 
 /** a page's script and HTML, as built into public/. */
 const pages: readonly {script: string; html: string}[] = [
-  {script: 'opts.ts', html: 'opts.html'},
-  {script: 'prompt.ts', html: 'prompt.html'}
+  {script: 'opts/opts.ts', html: 'opts.html'},
+  {script: 'prompt/prompt.ts', html: 'prompt.html'}
 ]
 
 /**

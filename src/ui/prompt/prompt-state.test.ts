@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import type {Confirmation, ConfirmOrigin} from '../worker/store.ts'
+import type {Confirmation, ConfirmOrigin} from '../../worker/store.ts'
 import {activatesButton, readPromptPage} from './prompt-state.ts'
 
 function ask(hash: string, origin: ConfirmOrigin): Confirmation {

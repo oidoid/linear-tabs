@@ -1,4 +1,4 @@
-import type {ListLine} from '../core/listing.ts'
+import type {ListLine} from '../../core/listing.ts'
 
 /** what showing a closing line needs from the browser; false when it's gone. */
 export type Focuser = {
