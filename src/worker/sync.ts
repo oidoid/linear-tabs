@@ -100,6 +100,8 @@ export class Sync {
   readonly #parseRecheckMillis: number
   readonly #settleMillis: number
   #lock: Promise<void> = Promise.resolve()
+  /** the hashes of answers being claimed, see `answerConfirm()`. */
+  readonly #answering: Set<string> = new Set()
   #timer: ReturnType<typeof setTimeout> | undefined
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
@@ -345,12 +347,21 @@ export class Sync {
    * Restore's or Clear Backups…' changes nothing and keeps it (readme: Safety).
    */
   async answerConfirm(hash: string, ok: boolean): Promise<void> {
-    const pending = await this.#store.getSession('pendingConfirm')
-    // a prompt page left from an earlier question, or answered already, eg
-    // by a second click before its window closed: a second Cancel would
-    // otherwise unlink the file.
-    if (pending?.hash !== hash) return
-    await this.#store.setSession('pendingConfirm', undefined)
+    // claimed before any await, so a second answer racing this one, eg
+    // Cancel or the X just after Apply, finds it taken.
+    if (this.#answering.has(hash)) return
+    this.#answering.add(hash)
+    let pending: Confirmation | undefined
+    try {
+      pending = await this.#store.getSession('pendingConfirm')
+      // a prompt page left from an earlier question, or answered already,
+      // eg by a second click before its window closed: a second Cancel
+      // would otherwise unlink the file.
+      if (pending?.hash !== hash) return
+      await this.#store.setSession('pendingConfirm', undefined)
+    } finally {
+      this.#answering.delete(hash)
+    }
     const origin = pending.origin
     const approval: Approval = {hash, closingTabIDs: pending.closingTabIDs}
     // in manual sync, Cancel changes nothing and keeps the file linked.
@@ -516,11 +527,20 @@ export class Sync {
     // onStartup can fire beside an onInstalled chrome_update, also a Startup.
     if (kind === 'Startup' && this.#browserStarted) return
     if (kind === 'Startup') this.#browserStarted = true
-    await cleared
-    const manualSync = await this.#manualSync()
+    // settling from the first moment, before any await: a focus change while
+    // the session store clears would otherwise write the half-restored
+    // browser.
+    this.#settling++
+    let manualSync: boolean
+    try {
+      await cleared
+      manualSync = await this.#manualSync()
+      if (kind !== 'Install' || manualSync) await this.#settle()
+    } finally {
+      this.#settling--
+    }
     if (kind === 'Install' && !manualSync)
       return await this.readFromFile('Force')
-    await this.#settle()
     if (kind === 'Reload' && this.#browserStarted) return
     if (manualSync)
       return await this.#locked(async () => await this.#matchFile(undefined))
@@ -559,11 +579,15 @@ export class Sync {
       await this.#store.setSession('applying', false)
       return
     }
+    const dirty = (await this.#store.getSession('dirty')) === true
     if (!this.#worked && (await this.#store.getSession('syncing'))) {
+      const applying = (await this.#store.getSession('applying')) === true
       await this.#store.setSession('applying', false)
-      return await this.readFromFile('Force')
+      // a half-applied file is read again; a stop with a browser change
+      // pending was likely a write, which is redone, not reverted.
+      if (applying || !dirty) return await this.readFromFile('Force')
     }
-    if (await this.#store.getSession('dirty')) await this.#schedule('Kept')
+    if (dirty) await this.#schedule('Kept')
   }
 
   /**
@@ -575,6 +599,8 @@ export class Sync {
     // the startup read writes whatever changed meanwhile.
     if (this.#settling > 0) return
     await this.#locked(async () => {
+      // a start began while this waited on the lock.
+      if (this.#settling > 0) return
       if (await this.#manualSync()) return
       if (!(await this.#store.getSession('dirty'))) return
       const file = await this.#accessFile()
@@ -588,14 +614,16 @@ export class Sync {
       if (await this.#holds(current.stamp.hash)) return
       const changedAt = await this.#store.getSession('changedAt')
       const parsed = parse(current.text)
-      // a changed file that doesn't parse is never overwritten (readme:
-      // Safety): it's read, which pauses and reports.
+      // a newer save, or one that doesn't parse, is never overwritten
+      // (readme: Safety), nor read here: an edit takes effect when you return
+      // to the browser, not on any browser event, eg a title change, while
+      // you're still editing.
       if (
         changed &&
         (parsed.type === 'Failed' ||
           readWinner(current.stamp.lastModified, changedAt) === 'File')
       )
-        return await this.#fromFile(file, current)
+        return
       // paused by a parse error: the fix will be newer, so it wins.
       if (!changed && (await this.#store.getSession('paused'))) return
       await this.#toFile(
@@ -607,6 +635,17 @@ export class Sync {
       )
       await this.#report('Synced', [])
     })
+  }
+
+  /** forgets a file-side question about a version other than this one. */
+  async #dropOlderAsk(hash: string): Promise<void> {
+    const pending = await this.#store.getSession('pendingConfirm')
+    if (
+      pending &&
+      fileSideOrigins.has(pending.origin.type) &&
+      pending.hash !== hash
+    )
+      await this.#store.setSession('pendingConfirm', undefined)
   }
 
   /** whether a file-side question about this file version waits. */
@@ -659,7 +698,9 @@ export class Sync {
         await this.#store.setSession('syncing', false)
       }
     })
-    this.#lock = run
+    // the chain always settles, so one failure, eg a report that can't be
+    // saved, never skips the work queued after it; this caller still sees it.
+    this.#lock = run.catch(() => {})
     await run
   }
 
@@ -786,6 +827,9 @@ export class Sync {
       current = await file.readText()
       result = parse(current.text)
     }
+    // an older version's question is moot once this one applies or pauses,
+    // and its Cancel would unlink the file just synced.
+    await this.#dropOlderAsk(current.stamp.hash)
     if (result.type === 'Failed') {
       await this.#store.setLocal('stamp', current.stamp)
       await this.#store.setSession('paused', true)
