@@ -43,11 +43,11 @@ export type LocalValues = {
   handle: FileSystemFileHandle
   stamp: Stamp
   /**
-   * the text Linear Tabs last wrote or read, which the file and browser
+   * the raw text Linear Tabs last wrote or read, which the file and browser
    * agreed on: each side's changes since are merged (readme: Which Side
    * Wins).
    */
-  base: string
+  rawBase: string
   /**
    * the options page's don't ask before a file edit closes or opens more than
    * 10 tabs or a window (readme: Safety); off unless true.

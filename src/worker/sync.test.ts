@@ -1860,7 +1860,7 @@ test(
     const text = 'https://a/ A\nhttps://b/ B\n'
     const env = new Env(text, text)
     await env.sync.readFromFile('Force')
-    expect(env.local.get('base')).toBe(text)
+    expect(env.local.get('rawBase')).toBe(text)
     await env.browser.closeTabs([env.browser.wins[0]!.tabs[1]!.id])
     await env.sync.onBrowserEvent()
     env.file.edit('https://a/ A\nhttps://b/ B\n  ask Jill.\n', Date.now() + 1)
@@ -1868,7 +1868,7 @@ test(
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     expect(env.file.text).toBe('https://a/ A\nhttps://b/\n  ask Jill.\n')
     expect(env.backups).toContain('https://a/ A\n')
-    expect(env.local.get('base')).toBe(env.file.text)
+    expect(env.local.get('rawBase')).toBe(env.file.text)
   }
 )
 
@@ -1905,7 +1905,7 @@ test("merge: switching files forgets the last file's base", async () => {
   await env.sync.readFromFile('Force')
   env.file.edit('https://b/ B\n', Date.now() + 1)
   await env.sync.switchFile()
-  expect(env.local.get('base')).not.toBe('https://a/ A\n')
+  expect(env.local.get('rawBase')).not.toBe('https://a/ A\n')
 })
 
 test(

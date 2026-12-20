@@ -232,7 +232,7 @@ export class Sync {
       ] as const)
         await this.#store.setSession(key, undefined)
       // the last file's text is no base for this one's.
-      await this.#store.setLocal('base', undefined)
+      await this.#store.setLocal('rawBase', undefined)
       const file = await this.#accessFile()
       if (!file) return
       const current = await file.readText()
@@ -768,7 +768,7 @@ export class Sync {
   ): Promise<void> {
     // so a later read, eg the answer to this one's question, takes the file
     // whole too, until a sync sets a new base.
-    if (sides === 'FileWins') await this.#store.setLocal('base', undefined)
+    if (sides === 'FileWins') await this.#store.setLocal('rawBase', undefined)
     let result = parse(current.text)
     // a parse error, or a read that would close tabs, counts only once the
     // file holds still: an editor that truncates, then writes, may be caught
@@ -945,11 +945,11 @@ export class Sync {
 
   /**
    * the file and browser agree on text: its stamp, so an unchanged file
-   * isn't read again, and the text, as the next merge's base.
+   * isn't read again, and the raw text, as the next merge's base.
    */
-  async #synced(stamp: Readonly<Stamp>, text: string): Promise<void> {
+  async #synced(stamp: Readonly<Stamp>, rawText: string): Promise<void> {
     await this.#store.setLocal('stamp', stamp)
-    await this.#store.setLocal('base', text)
+    await this.#store.setLocal('rawBase', rawText)
   }
 
   /**
@@ -961,8 +961,8 @@ export class Sync {
     fileDoc: Readonly<Doc>,
     snap: Readonly<Snap>
   ): Promise<{doc: Doc; lost: string | undefined}> {
-    const base = await this.#store.getLocal('base')
-    const baseDoc = base == null ? undefined : parse(base)
+    const rawBase = await this.#store.getLocal('rawBase')
+    const baseDoc = rawBase == null ? undefined : parse(rawBase)
     if (baseDoc?.type !== 'Doc') return {doc: fileDoc, lost: undefined}
     const browserDoc = merge(
       baseDoc,
@@ -990,7 +990,7 @@ export class Sync {
     for (const key of [
       'handle',
       'stamp',
-      'base',
+      'rawBase',
       'firstApplyPending',
       'approval'
     ] as const)

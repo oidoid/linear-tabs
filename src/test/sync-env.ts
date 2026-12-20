@@ -178,7 +178,7 @@ export async function expectUnlinked(
   await env.sync.onBrowserEvent()
   await env.sync.flush()
   expect(env.local.has('handle')).toBe(false)
-  expect(env.local.has('base')).toBe(false)
+  expect(env.local.has('rawBase')).toBe(false)
   expect(env.asked.length).toBe(1)
   expect(env.file.text).toBe(fileText)
   expect(env.urls().length).toBe(tabCount)
