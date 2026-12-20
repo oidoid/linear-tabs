@@ -3,6 +3,7 @@ import type {Closing} from '../core/diff.ts'
 import {listText} from '../core/listing.ts'
 import {parse} from '../core/parse.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
+import {rejection} from '../test/rejection.ts'
 import {
   Env,
   expectUnlinked,
@@ -179,7 +180,7 @@ test('sync: a failed status report never stops later syncs', async () => {
     await setLocal(key, val)
   }
   env.file.edit('nope\n', Date.now() + 1_000)
-  await env.sync.readFromFile('IfChanged').catch(() => {})
+  await rejection(env.sync.readFromFile('IfChanged'))
   env.file.edit('https://b/ B\n', Date.now() + 2_000)
   await env.sync.readFromFile('IfChanged')
   expect(env.urls()).toStrictEqual(['https://b/'])
@@ -1743,7 +1744,7 @@ test(
     env.file.gone = true
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://x/')
     await env.sync.onBrowserEvent('Structure')
-    await env.sync.flush().catch(() => {})
+    await rejection(env.sync.flush())
     await env.sync.onFocusChanged(env.browser.wins[0]!.id)
     expect(env.file.writes).toBe(0)
     expect(env.local.has('handle')).toBe(true)
@@ -1787,12 +1788,7 @@ test('Lock: a failed run never skips the run queued after it', async () => {
     await Promise.resolve()
     ran.push('next')
   })
-  expect(
-    await failed.then(
-      () => '',
-      (err: unknown) => String(err)
-    )
-  ).toBe('Error: quota')
+  expect(await rejection(failed)).toStrictEqual(Error('quota'))
   await next
   expect(ran).toStrictEqual(['next'])
 })

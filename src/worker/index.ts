@@ -93,6 +93,7 @@ const winWatch: WinWatch = new WinWatch({
   confirmPending: async () =>
     (await store.getSession('pendingConfirm')) != null,
   onBrowserEvent: async kind => await sync.onBrowserEvent(kind),
+  onTabCreated: () => sync.onTabCreated(),
   onPromptClosed: async () => await sync.onPromptClosed()
 })
 
@@ -105,27 +106,20 @@ browser.windows.onRemoved.addListener(
   {windowTypes: winTypes}
 )
 browser.tabs.onCreated.addListener(tab =>
-  fire(async () => {
-    if (await winWatch.isIgnored(tab.windowId)) return
-    sync.onTabCreated()
-    await sync.onBrowserEvent('Structure')
-  })()
+  fire(async () => await winWatch.onWinEvent(tab.windowId, 'TabCreated'))()
 )
 // fire() runs each handler at once; the inner function keeps Chrome's argument
 // types.
 browser.tabs.onUpdated.addListener((_tabID, change, tab) =>
   fire(async () => {
-    if (await winWatch.isIgnored(tab.windowId)) return
     if (change.url != null || change.pinned != null || change.groupId != null)
-      await sync.onBrowserEvent('Structure')
-    else if (change.title != null) await sync.onBrowserEvent('Title')
+      await winWatch.onWinEvent(tab.windowId, 'Structure')
+    else if (change.title != null)
+      await winWatch.onWinEvent(tab.windowId, 'Title')
   })()
 )
 browser.tabs.onRemoved.addListener((_tabID, info) =>
-  fire(async () => {
-    if (await winWatch.isIgnored(info.windowId)) return
-    await sync.onBrowserEvent('Structure')
-  })()
+  fire(async () => await winWatch.onWinEvent(info.windowId, 'Structure'))()
 )
 browser.tabs.onMoved.addListener((_tabID, info) =>
   fire(async () => await winWatch.onWinEvent(info.windowId, 'Structure'))()
@@ -218,20 +212,22 @@ async function promptPageOpen(): Promise<boolean> {
 
 async function openPrompt(): Promise<void> {
   openingPrompt ??= (async () => {
-    const url = browser.runtime.getURL('prompt.html')
-    // found as askConfirm() found it open, a just-opened one included, so a
-    // re-ask racing its load focuses it instead of opening a second.
-    const tab = findPage(await browser.tabs.query({}), url)
-    if (tab) await browser.windows.update(tab.windowId, {focused: true})
-    else
-      await browser.windows.create({
-        url,
-        type: 'popup',
-        width: 520,
-        height: 560
-      })
-  })().finally(() => {
-    openingPrompt = undefined
-  })
+    try {
+      const url = browser.runtime.getURL('prompt.html')
+      // found as askConfirm() found it open, a just-opened one included, so a
+      // re-ask racing its load focuses it instead of opening a second.
+      const tab = findPage(await browser.tabs.query({}), url)
+      if (tab) await browser.windows.update(tab.windowId, {focused: true})
+      else
+        await browser.windows.create({
+          url,
+          type: 'popup',
+          width: 520,
+          height: 560
+        })
+    } finally {
+      openingPrompt = undefined
+    }
+  })()
   await openingPrompt
 }

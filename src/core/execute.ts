@@ -169,12 +169,11 @@ async function readAnchorIndex(
   id: (ref: TabRef) => number
 ): Promise<number> {
   if (anchor.type === 'Start') return 0
-  const found =
-    anchor.type === 'AfterTab'
-      ? await strip
-          .queryTab(id(anchor.tab))
-          .then(tab => ({winID: tab.winID, last: tab.index}))
-      : await strip.queryGroup(anchor.groupID)
+  let found: {winID: number; last: number}
+  if (anchor.type === 'AfterTab') {
+    const tab = await strip.queryTab(id(anchor.tab))
+    found = {winID: tab.winID, last: tab.index}
+  } else found = await strip.queryGroup(anchor.groupID)
   if (found.winID !== winID)
     throw Error(`anchor for window ${winID} is in window ${found.winID}`)
   return found.last + 1

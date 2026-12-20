@@ -7,5 +7,12 @@
 export function fire<Args extends unknown[]>(
   work: (...args: Args) => Promise<unknown>
 ): (...args: Args) => void {
-  return (...args) => void work(...args).catch(reportError)
+  return (...args) =>
+    void (async () => {
+      try {
+        await work(...args)
+      } catch (err) {
+        reportError(err)
+      }
+    })()
 }

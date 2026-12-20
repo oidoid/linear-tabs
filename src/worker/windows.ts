@@ -4,14 +4,14 @@
 export type WinInfo = {
   /** Chrome's own optional, though a live window always has one. */
   id?: number | undefined
-  /** `normal`, `popup`, `app`, `devtools`, or `panel`; only normal syncs. */
+  /** normal, popup, app, DevTools, or panel; only normal syncs. */
   type?: string | undefined
   incognito: boolean
 }
 
 /**
  * every window type, for windows.getAll() and its events, which otherwise
- * report only normal and popup windows: an app or devtools window never
+ * report only normal and popup windows: an app or DevTools window never
  * reported is never ignored, so its tab changes would count.
  */
 export const winTypes: `${chrome.windows.WindowType}`[] = [
@@ -29,11 +29,13 @@ export type WinWatchDeps = {
   /** whether a confirmation waits for an answer, from the session store. */
   confirmPending(): Promise<boolean>
   onBrowserEvent(kind: 'Structure' | 'Title'): Promise<void>
+  /** a tab opened, before its browser change, so a later sync can tell. */
+  onTabCreated(): void
   onPromptClosed(): Promise<void>
 }
 
 /**
- * tracks the popup, app, devtools, and incognito windows Linear Tabs ignores
+ * tracks the popup, app, DevTools, and incognito windows Linear Tabs ignores
  * (readme: Use), so the prompt window opening isn't a browser change. the
  * worker stops when idle and forgets them, so a new worker rebuilds the set
  * from the open windows, and a confirm closed meanwhile is caught by its
@@ -52,18 +54,17 @@ export class WinWatch {
     })()
   }
 
-  async isIgnored(winID: number): Promise<boolean> {
-    await this.#ready
-    return this.#ignored.has(winID)
-  }
-
   /**
    * a tab or group change in a window, unless the window is ignored: changing
    * an incognito window never writes the file (readme: Use).
    */
-  async onWinEvent(winID: number, kind: 'Structure' | 'Title'): Promise<void> {
-    if (await this.isIgnored(winID)) return
-    await this.#deps.onBrowserEvent(kind)
+  async onWinEvent(
+    winID: number,
+    kind: 'Structure' | 'Title' | 'TabCreated'
+  ): Promise<void> {
+    if (await this.#isIgnored(winID)) return
+    if (kind === 'TabCreated') this.#deps.onTabCreated()
+    await this.#deps.onBrowserEvent(kind === 'Title' ? 'Title' : 'Structure')
   }
 
   async onCreated(win: Readonly<WinInfo>): Promise<void> {
@@ -86,6 +87,11 @@ export class WinWatch {
     )
       return await this.#deps.onPromptClosed()
     if (!ignored) await this.#deps.onBrowserEvent('Structure')
+  }
+
+  async #isIgnored(winID: number): Promise<boolean> {
+    await this.#ready
+    return this.#ignored.has(winID)
   }
 }
 

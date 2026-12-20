@@ -20,6 +20,7 @@ function newWatch(opts: {
       calls.push(kind)
       await Promise.resolve()
     },
+    onTabCreated: () => calls.push('TabCreated'),
     onPromptClosed: async () => {
       calls.push('PromptClosed')
       await Promise.resolve()
@@ -87,9 +88,14 @@ test(
       promptPage: true,
       pending: true
     })
-    expect(await watch.isIgnored(popup.id)).toBe(true)
-    expect(await watch.isIgnored(3)).toBe(true)
-    expect(await watch.isIgnored(normal.id)).toBe(false)
+    // the popup and incognito windows' changes are ignored; the normal one's
+    // count.
+    await watch.onWinEvent(popup.id, 'Structure')
+    await watch.onWinEvent(3, 'Structure')
+    expect(calls).toStrictEqual([])
+    await watch.onWinEvent(normal.id, 'Title')
+    expect(calls).toStrictEqual(['Title'])
+    calls.length = 0
     // with the confirm still open, a normal window closing is a browser change.
     await watch.onRemoved(normal.id)
     expect(calls).toStrictEqual(['Structure'])
@@ -127,7 +133,7 @@ test(
 )
 
 test(
-  'windows: app and devtools windows are asked for, so their tab changes ' +
+  'windows: app and DevTools windows are asked for, so their tab changes ' +
     'are ignored, not counted',
   async () => {
     expect(winTypes).toContain('app')
@@ -149,3 +155,19 @@ test('windows: findPage() finds a just-opened tab by its pending URL', () => {
   expect(findPage(tabs, url)?.id).toBe(2)
   expect(findPage(tabs, 'https://b/')).toBeUndefined()
 })
+
+test(
+  "windows: a tab opening marks when, then counts as a change, unless it's " +
+    'in an ignored window',
+  async () => {
+    const {watch, calls} = newWatch({
+      open: [normal, popup],
+      promptPage: false,
+      pending: false
+    })
+    await watch.onWinEvent(popup.id, 'TabCreated')
+    expect(calls).toStrictEqual([])
+    await watch.onWinEvent(normal.id, 'TabCreated')
+    expect(calls).toStrictEqual(['TabCreated', 'Structure'])
+  }
+)

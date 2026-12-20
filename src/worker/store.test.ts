@@ -1,4 +1,5 @@
 import {expect, test} from 'bun:test'
+import {rejection} from '../test/rejection.ts'
 import {
   type Closable,
   committed,
@@ -52,11 +53,9 @@ test(
       const failed = transaction()
       const lost = committed(failed)
       failed.dispatchEvent(new Event(type))
-      const msg = await lost.then(
-        () => 'saved',
-        (err: unknown) => (err instanceof Error ? err.message : String(err))
+      expect(await rejection(lost)).toStrictEqual(
+        Error('IndexedDB write failed')
       )
-      expect(msg).toBe('IndexedDB write failed')
     }
   }
 )
@@ -115,10 +114,6 @@ test('store: a failed open is tried again on the next use', async () => {
     if (fails-- > 0) throw Error('UnknownError')
     return await Promise.resolve(new FakeConnDB())
   })
-  const err = await conn.get().then(
-    () => undefined,
-    (err: unknown) => err
-  )
-  expect(err).toStrictEqual(Error('UnknownError'))
+  expect(await rejection(conn.get())).toStrictEqual(Error('UnknownError'))
   expect(await conn.get()).toBeInstanceOf(FakeConnDB)
 })
