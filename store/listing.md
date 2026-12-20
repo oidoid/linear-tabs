@@ -8,7 +8,7 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 
 **Summary** (132 characters at most):
 
-> Mirrors every window, tab, and tab group to one plaintext .tabs file, both ways: edit the file, and the browser follows.
+> Your tabs, as one plaintext file. Edit the file, and the browser follows; change the browser, and the file follows.
 
 **Category:** Productivity, Tools.
 
@@ -16,7 +16,7 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 
 **Description:**
 
-> Linear Tabs mirrors every browser window, tab, and tab group to one plaintext .tabs file, both ways.
+> Your tabs, as one plaintext file. Linear Tabs mirrors every browser window, tab, and tab group to a .tabs file, both ways.
 >
 > - Edit the file in any editor, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
 > - Change tabs in the browser, and Linear Tabs rewrites the file.

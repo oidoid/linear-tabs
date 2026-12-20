@@ -85,3 +85,20 @@ test(
     expect(found).toStrictEqual([])
   }
 )
+
+test('name: the manifest, readme, and store listing open with the tagline, the store fields within 132 characters', async () => {
+  const tagline = 'Your tabs, as one plaintext file. '
+  const read = async (path: string): Promise<string> =>
+    await Bun.file(rootDir + path).text()
+  const {description} = JSON.parse(await read('src/manifest.json')) as {
+    description: string
+  }
+  const listing = await read('store/listing.md')
+  const summary = /\*\*Summary\*\*.*\n\n> (.*)\n/.exec(listing)?.[1] ?? ''
+  const descriptionLn = /\*\*Description:\*\*\n\n> (.*)\n/.exec(listing)?.[1]
+  const readmeLn = (await read('readme.md')).split('\n')[2]
+  for (const text of [description, summary, descriptionLn, readmeLn])
+    expect(text).toStartWith(tagline)
+  for (const text of [description, summary])
+    expect([...text].length).toBeLessThanOrEqual(132)
+})
