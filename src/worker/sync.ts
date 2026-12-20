@@ -1,0 +1,1171 @@
+import type {AskSettings, ChangeOrigin} from '../core/ask.ts'
+import {asksFirst} from '../core/ask.ts'
+import type {Closing, Opening} from '../core/diff.ts'
+import {diff, readClosing, readOpening, readOtherChanges} from '../core/diff.ts'
+import type {OpFailure} from '../core/execute.ts'
+import {apply} from '../core/execute.ts'
+import {listChanges, listTextChanges} from '../core/listing.ts'
+import {merge, readSession} from '../core/merge.ts'
+import type {Doc, ParseResult, Snap, TabStrip} from '../core/model.ts'
+import {parse} from '../core/parse.ts'
+import type {Focus} from '../core/schedule.ts'
+import {nextFlushAt, readWinner} from '../core/schedule.ts'
+import {serialize} from '../core/serialize.ts'
+import type {FileText} from './file.ts'
+import {hash as hashText} from './file.ts'
+import type {
+  Approval,
+  Change,
+  Confirmation,
+  ConfirmOrigin,
+  Problem,
+  Stamp,
+  Status,
+  Store
+} from './store.ts'
+
+/** the synced file, over a `FileSystemFileHandle` at runtime. */
+export type SyncFile = {
+  name: string
+  hasAccess(): Promise<boolean>
+  /** a cheap stat: whether the file may differ from the stamp. */
+  readChanged(stamp: Stamp | undefined): Promise<boolean>
+  readText(): Promise<FileText>
+  writeText(text: string): Promise<Stamp>
+}
+
+export type SyncStore = Pick<
+  Store,
+  | 'getLocal'
+  | 'setLocal'
+  | 'getSession'
+  | 'setSession'
+  | 'addBackup'
+  | 'getBackup'
+  | 'newestBackup'
+  | 'queryBackups'
+  | 'clearBackups'
+>
+
+/** badge, notification, open pages, and the prompt window. */
+export type SyncUI = {
+  showStatus(stat: Status, changed: boolean): Promise<void>
+  /**
+   * shows the prompt window, or focuses it. a Reask is the same file version
+   * read again while its question is pending, and a Check is one that leaves
+   * focus alone: either is Closed when no prompt window is open or opening,
+   * ie it was closed unanswered.
+   */
+  askConfirm(
+    confirmation: Confirmation,
+    kind: ConfirmKind
+  ): Promise<'Shown' | 'Closed'>
+}
+
+export type ConfirmKind = 'Ask' | 'Reask' | 'Check'
+
+/**
+ * whether a read of a file version already asked about focuses its confirm
+ * window again, or leaves focus where it is.
+ */
+type Reask = 'Focus' | 'Check'
+
+/**
+ * what started a read: sync on its own, or manually, by Read File… or turning the
+ * setting off, with the hash of the file version whose ask was answered.
+ */
+type ReadBy =
+  | 'Auto'
+  | {
+      origin: 'Read' | 'EndManualSync'
+      approved: Approval | undefined
+    }
+
+/** how long after restore's last new tab to sync; ten times that at most. */
+export const settleMillis: number = 1_000
+/**
+ * how long to wait before re-reading a file that doesn't parse: many editors
+ * save by truncating and then writing, so a read between sees a broken file.
+ */
+export const parseRecheckMillis: number = 300
+/** re-reads of a file still changing, before believing its parse error. */
+const maxParseRechecks: number = 3
+
+/** the sync loop: file to browser and browser to file, one at a time. */
+export class Sync {
+  readonly #store: SyncStore
+  readonly #strip: TabStrip
+  readonly #ui: SyncUI
+  readonly #openFile: () => Promise<SyncFile | undefined>
+  readonly #parseRecheckMillis: number
+  readonly #settleMillis: number
+  readonly #lock: Lock = new Lock()
+  /** the hashes of answers being claimed, see `answerConfirm()`. */
+  readonly #answering: Set<string> = new Set()
+  #timer: ReturnType<typeof setTimeout> | undefined
+  /** the focused window, or -1 for none; undefined until an event says. */
+  #focusedWinID: number | undefined
+  #lastCreatedAt: number = 0
+  /** start() ran, so resume() has nothing to finish. */
+  #started: boolean = false
+  /**
+   * this worker ran sync work, which redoes any sync a stopped worker left:
+   * a file never marked read is read again.
+   */
+  #worked: boolean = false
+  /**
+   * how many starts are waiting for session restore to settle: until none
+   * is, nothing reads or writes, so a half-restored browser never
+   * overwrites the file (readme: Which Side Wins).
+   */
+  #settling: number = 0
+  /** runtime.onStartup fired: this worker came up with the browser. */
+  #browserStarted: boolean = false
+
+  constructor(
+    store: SyncStore,
+    strip: Readonly<TabStrip>,
+    ui: Readonly<SyncUI>,
+    openFile: () => Promise<SyncFile | undefined>,
+    recheckMillis: number = parseRecheckMillis,
+    /** short in tests, so they don't wait for a real restore. */
+    restoreSettleMillis: number = settleMillis
+  ) {
+    this.#store = store
+    this.#strip = strip
+    this.#ui = ui
+    this.#openFile = openFile
+    this.#parseRecheckMillis = recheckMillis
+    this.#settleMillis = restoreSettleMillis
+  }
+
+  /** file to browser if the file changed, or always when forced. */
+  async readFromFile(
+    force: 'Force' | 'IfChanged',
+    reask: Reask = 'Focus',
+    by: Readonly<ReadBy> = 'Auto'
+  ): Promise<void> {
+    await this.#locked(async () => {
+      const file = await this.#accessFile()
+      if (!file) return
+      if (
+        force === 'IfChanged' &&
+        !(await file.readChanged(await this.#store.getLocal('stamp')))
+      )
+        return
+      await this.#fromFile(file, await file.readText(), reask, by)
+    })
+  }
+
+  /**
+   * Read File…, in manual sync: makes the browser match the file, always
+   * asking first, even when nothing would change (readme: Manual Sync).
+   */
+  async read(): Promise<void> {
+    if (!(await this.#manualSync())) return
+    await this.readFromFile('Force', 'Focus', {
+      origin: 'Read',
+      approved: undefined
+    })
+  }
+
+  /**
+   * Write File…, in manual sync: writes the browser to the file, after a
+   * backup, always asking first with the lines it would add and drop.
+   */
+  async write(): Promise<void> {
+    if (!(await this.#manualSync())) return
+    await this.#locked(async () => await this.#write(undefined))
+  }
+
+  /**
+   * turning off manual sync: the file wins, as at a browser start, so
+   * this asks when the browser would change, and the setting turns off only
+   * once it's applied; Cancel keeps manual sync on. with no file linked, it
+   * just turns off.
+   */
+  async endManualSync(): Promise<void> {
+    if (!(await this.#manualSync())) return
+    const file = await this.#openFile()
+    if (!file || !(await file.hasAccess()))
+      return await this.#store.setLocal('manualSyncOnly', false)
+    await this.readFromFile('Force', 'Focus', {
+      origin: 'EndManualSync',
+      approved: undefined
+    })
+  }
+
+  /**
+   * Open File…'s regained access: syncs as a reload does, so browser changes
+   * since startup aren't reverted by a stale file; a file changed meanwhile
+   * asks first, as a button's change does (readme: Safety). in manual sync, only
+   * matches comments again.
+   */
+  async regranted(): Promise<void> {
+    if (await this.#manualSync())
+      return await this.#locked(async () => await this.#matchFile(undefined))
+    await this.#locked(async () => await this.#reload('FirstApply'))
+  }
+
+  /**
+   * a file was picked or created: copy the browser into it if it's blank.
+   * in manual sync, a file that isn't blank is only linked, and nothing
+   * syncs until Read File… or Write File… (readme: Manual Sync).
+   */
+  async switchFile(): Promise<void> {
+    await this.#locked(async () => {
+      // the last file's pause and question don't carry over: a pause would
+      // keep browser changes from ever reaching the new file, and Cancel on
+      // the old question would unlink the new one.
+      for (const key of [
+        'commentsByTabID',
+        'gapsByWinID',
+        'paused',
+        'pendingConfirm'
+      ] as const)
+        await this.#store.setSession(key, undefined)
+      const file = await this.#accessFile()
+      if (!file) return
+      const current = await file.readText()
+      // a new file starts its own asks: an old answer can't apply to it.
+      await this.#store.setLocal('approval', undefined)
+      const blank = /^\s*$/.test(current.text)
+      // a blank file, as Create File… makes, has nothing to lose, so it's
+      // filled even in manual sync.
+      if (!blank && (await this.#manualSync())) {
+        await this.#store.setLocal('firstApplyPending', false)
+        await this.#store.setLocal('stamp', undefined)
+        await this.#matchFile(current)
+        return await this.#report('Linked', [])
+      }
+      await this.#store.setLocal('firstApplyPending', !blank)
+      if (!blank) return await this.#fromFile(file, current)
+      await this.#toFile(file, undefined, current, new Map(), new Map())
+      // the last file's errors, if any, are gone with it.
+      await this.#report('Synced', [])
+    })
+  }
+
+  /**
+   * a backup's Restore always asks first, whatever its size, since it's a
+   * deliberate rollback; nothing is written until it's approved (readme:
+   * Safety).
+   */
+  async restore(backupID: number): Promise<void> {
+    await this.#locked(async () => {
+      const backup = await this.#store.getBackup(backupID)
+      const file = await this.#accessFile()
+      if (!backup || !file) return
+      const parsed = parse(backup.text)
+      const doc = parsed.type === 'Doc' ? parsed : undefined
+      const snap = await this.#strip.querySnap()
+      const closing = doc && readClosing(snap, doc)
+      const opening = doc && readOpening(snap, doc)
+      if (
+        !asksFirst(
+          'Restore',
+          {
+            closing: countChange(closing),
+            opening: countChange(opening),
+            ops: doc ? diff(snap, doc).length : 0
+          },
+          await this.#askSettings()
+        )
+      )
+        return await this.#writeBackup(backupID, readTabIDs(closing))
+      const confirmation: Confirmation = {
+        hash: await hashText(backup.text),
+        closing: closing && toChange(closing),
+        opening: opening && toChange(opening),
+        lines: doc ? listChanges(snap, doc) : [],
+        firstApply: undefined,
+        origin: {
+          type: 'Restore',
+          backupID,
+          savedAt: backup.savedAt,
+          filename: file.name,
+          parses: doc != null,
+          backsUp: (await this.#store.getLocal('disableBackups')) !== true
+        },
+        closingTabIDs: readTabIDs(closing)
+      }
+      const pending = await this.#store.getSession('pendingConfirm')
+      const kind =
+        pending?.origin.type === 'Restore' && pending.hash === confirmation.hash
+          ? 'Reask'
+          : 'Ask'
+      await this.#store.setSession('pendingConfirm', confirmation)
+      // gone unanswered, as by its X: a cancel, which keeps the file.
+      if ((await this.#ui.askConfirm(confirmation, kind)) === 'Closed')
+        await this.#store.setSession('pendingConfirm', undefined)
+    })
+  }
+
+  /**
+   * Clear Backups… always asks first, since deleting can't be undone; Cancel
+   * or the X deletes nothing and keeps the file linked (readme: Safety).
+   */
+  async clearBackups(): Promise<void> {
+    await this.#locked(async () => await this.#askClear(undefined))
+  }
+
+  /**
+   * asks to delete every backup, or deletes them when the answer to that
+   * same list is in: a backup saved since the question was never listed, so
+   * the answer asks again instead.
+   */
+  async #askClear(answeredHash: string | undefined): Promise<void> {
+    const backups = await this.#store.queryBackups()
+    if (!backups.length) return
+    const none = {tabs: 0, wins: 0}
+    if (
+      !asksFirst(
+        'ClearBackups',
+        {closing: none, opening: none, ops: 0},
+        await this.#askSettings()
+      )
+    )
+      return await this.#store.clearBackups()
+    // by the backups' IDs, so an answer to an older list is ignored.
+    const hash = await hashText(
+      `ClearBackups ${backups.map(backup => backup.id).join(' ')}`
+    )
+    if (hash === answeredHash) return await this.#store.clearBackups()
+    const confirmation: Confirmation = {
+      hash,
+      closing: undefined,
+      opening: undefined,
+      lines: [],
+      firstApply: undefined,
+      origin: {type: 'ClearBackups', count: backups.length},
+      closingTabIDs: []
+    }
+    const pending = await this.#store.getSession('pendingConfirm')
+    const kind =
+      pending?.origin.type === 'ClearBackups' &&
+      pending.hash === confirmation.hash
+        ? 'Reask'
+        : 'Ask'
+    await this.#store.setSession('pendingConfirm', confirmation)
+    if ((await this.#ui.askConfirm(confirmation, kind)) === 'Closed')
+      await this.#store.setSession('pendingConfirm', undefined)
+  }
+
+  /**
+   * a file edit's Cancel forgets the file, so nothing is applied or written; a
+   * Restore's or Clear Backups…' changes nothing and keeps it (readme: Safety).
+   */
+  async answerConfirm(hash: string, ok: boolean): Promise<void> {
+    // claimed before any await, so a second answer racing this one, eg
+    // Cancel or the X just after Apply, finds it taken.
+    if (this.#answering.has(hash)) return
+    this.#answering.add(hash)
+    let pending: Confirmation | undefined
+    try {
+      pending = await this.#store.getSession('pendingConfirm')
+      // a prompt page left from an earlier question, or answered already,
+      // eg by a second click before its window closed: a second Cancel
+      // would otherwise unlink the file.
+      if (pending?.hash !== hash) return
+      await this.#store.setSession('pendingConfirm', undefined)
+    } finally {
+      this.#answering.delete(hash)
+    }
+    const origin = pending.origin
+    const approval: Approval = {hash, closingTabIDs: pending.closingTabIDs}
+    // in manual sync, Cancel changes nothing and keeps the file linked.
+    if (origin.type === 'Read' || origin.type === 'EndManualSync') {
+      if (ok)
+        await this.readFromFile('Force', 'Focus', {
+          origin: origin.type,
+          approved: approval
+        })
+      return
+    }
+    if (origin.type === 'Write') {
+      if (ok) await this.#locked(async () => await this.#write(hash))
+      return
+    }
+    if (origin.type === 'Restore') {
+      if (ok)
+        await this.#locked(
+          async () =>
+            await this.#writeBackup(origin.backupID, pending.closingTabIDs)
+        )
+      return
+    }
+    if (origin.type === 'ClearBackups') {
+      if (ok) await this.#locked(async () => await this.#askClear(hash))
+      return
+    }
+    if (!ok) return await this.#locked(async () => await this.#unlink())
+    await this.#store.setLocal('approval', approval)
+    await this.readFromFile('Force')
+  }
+
+  /**
+   * after a reload, the file wins only if it changed since Linear Tabs last
+   * read or wrote it, by its modified time and size; otherwise the browser
+   * may hold a change from just before the reload, within the write gap, so
+   * the browser is written. a file still waiting on its first apply, or one
+   * with parse errors, reads as usual. a regrant asks before applying a
+   * changed file, as a first apply.
+   */
+  async #reload(
+    changedFileOrigin: 'Edit' | 'FirstApply' = 'Edit'
+  ): Promise<void> {
+    const file = await this.#accessFile()
+    if (!file) return
+    const current = await file.readText()
+    const stamp = await this.#store.getLocal('stamp')
+    const parsed = parse(current.text)
+    if (
+      stamp?.lastModified !== current.stamp.lastModified ||
+      stamp.size !== current.stamp.size ||
+      parsed.type === 'Failed' ||
+      (await this.#store.getLocal('firstApplyPending')) === true
+    ) {
+      if (changedFileOrigin === 'FirstApply' && parsed.type === 'Doc')
+        await this.#store.setLocal('firstApplyPending', true)
+      return await this.#fromFile(file, current)
+    }
+    // the session's comments and gaps were cleared; tab IDs outlive a reload,
+    // so the file's are matched to the browser again.
+    const session = readSession(parsed, await this.#strip.querySnap())
+    await this.#toFile(
+      file,
+      parsed,
+      current,
+      session.commentsByTabID,
+      session.gapsByWinID
+    )
+    await this.#report('Synced', [])
+  }
+
+  /**
+   * an approved Restore: backs up the file's text, then writes the backup's and
+   * applies it.
+   */
+  async #writeBackup(
+    backupID: number,
+    closingTabIDs: readonly number[]
+  ): Promise<void> {
+    const backup = await this.#store.getBackup(backupID)
+    const file = await this.#accessFile()
+    if (!backup || !file) return
+    await this.#backup(file.name, (await file.readText()).text)
+    await file.writeText(backup.text)
+    const current = await file.readText()
+    // already approved, so applying it doesn't ask again.
+    await this.#store.setLocal('approval', {
+      hash: current.stamp.hash,
+      closingTabIDs: [...closingTabIDs]
+    })
+    await this.#fromFile(file, current)
+  }
+
+  async #askSettings(): Promise<AskSettings> {
+    return {
+      dontAskBigApplies:
+        (await this.#store.getLocal('dontAskBigApplies')) === true
+    }
+  }
+
+  /** the prompt window closed unanswered, as by its X: a cancel. */
+  async onPromptClosed(): Promise<void> {
+    const pending = await this.#store.getSession('pendingConfirm')
+    if (pending) await this.answerConfirm(pending.hash, false)
+  }
+
+  /**
+   * a browser change; titles only get written, never win (readme: Which Side
+   * Wins). in manual sync, nothing is written until Write File….
+   */
+  async onBrowserEvent(kind: 'Structure' | 'Title'): Promise<void> {
+    if (await this.#store.getSession('applying')) return
+    if (await this.#manualSync()) return
+    const now = Date.now()
+    await this.#store.setSession('dirty', true)
+    await this.#store.setSession('lastEventAt', now)
+    if (
+      kind === 'Structure' &&
+      (await this.#store.getSession('changedAt')) == null
+    )
+      await this.#store.setSession('changedAt', now)
+    await this.#schedule('Kept')
+  }
+
+  onTabCreated(): void {
+    this.#lastCreatedAt = Date.now()
+  }
+
+  /**
+   * losing focus writes now; any window gaining it checks the file, even one
+   * focused already or another Chromium window's, since some window managers,
+   * eg GNOME on Wayland, never report losing focus to another app. the check
+   * is a stat unless the file changed (readme: File Access).
+   */
+  async onFocusChanged(winID: number): Promise<void> {
+    const prev = this.#focusedWinID
+    this.#focusedWinID = winID
+    // in manual sync, focus neither reads nor writes (readme: Manual Sync).
+    if (this.#settling > 0 || (await this.#manualSync())) return
+    if (winID === noWinID) return await this.#schedule('Lost')
+    // a pending confirm is brought back on returning from another app, but
+    // not on moving between Chromium windows, as showing a closing line does.
+    await this.readFromFile(
+      'IfChanged',
+      prev == null || prev === noWinID ? 'Focus' : 'Check'
+    )
+  }
+
+  /**
+   * the worker's first run: at browser startup the file wins, once session
+   * restore settles, since a nearly empty browser must never overwrite it. at
+   * a reload the newer side wins (readme: Which Side Wins). a browser start
+   * may also report an update, so a reload waits the same settle, and the
+   * start wins if it's reported too. in manual sync, nothing syncs: the
+   * file's comments are only matched to the browser again, so a later Write
+   * File… keeps them.
+   */
+  async start(
+    kind: 'Startup' | 'Reload' | 'Install',
+    cleared: Promise<void>
+  ): Promise<void> {
+    this.#started = true
+    // onStartup can fire beside an onInstalled chrome_update, also a Startup.
+    if (kind === 'Startup' && this.#browserStarted) return
+    if (kind === 'Startup') this.#browserStarted = true
+    // settling from the first moment, before any await: a focus change while
+    // the session store clears would otherwise write the half-restored
+    // browser.
+    this.#settling++
+    let manualSync: boolean
+    try {
+      await cleared
+      manualSync = await this.#manualSync()
+      if (kind !== 'Install' || manualSync) await this.#settle()
+    } finally {
+      this.#settling--
+    }
+    if (kind === 'Install' && !manualSync)
+      return await this.readFromFile('Force')
+    if (kind === 'Reload' && this.#browserStarted) return
+    if (manualSync)
+      return await this.#locked(async () => await this.#matchFile(undefined))
+    if (kind === 'Reload')
+      return await this.#locked(async () => await this.#reload())
+    await this.readFromFile('Force')
+  }
+
+  /** waits until session restore stops opening tabs, or the most to wait. */
+  async #settle(): Promise<void> {
+    const startedAt = Date.now()
+    this.#lastCreatedAt = startedAt
+    this.#settling++
+    try {
+      for (;;) {
+        const now = Date.now()
+        if (
+          now - this.#lastCreatedAt >= this.#settleMillis ||
+          now - startedAt >= this.#settleMillis * 10
+        )
+          break
+        await new Promise(resolve => setTimeout(resolve, this.#settleMillis))
+      }
+    } finally {
+      this.#settling--
+    }
+  }
+
+  /**
+   * finishes work a stopped worker left: a sync or a write. in manual sync, an
+   * interrupted Read File… or Write File… is left for the user to press again.
+   */
+  async resume(): Promise<void> {
+    if (this.#started) return
+    if (await this.#manualSync()) {
+      await this.#store.setSession('applying', false)
+      return
+    }
+    const dirty = (await this.#store.getSession('dirty')) === true
+    if (!this.#worked && (await this.#store.getSession('syncing'))) {
+      const applying = (await this.#store.getSession('applying')) === true
+      await this.#store.setSession('applying', false)
+      if (readsOnResume(applying, dirty))
+        return await this.readFromFile('Force')
+    }
+    if (dirty) await this.#schedule('Kept')
+  }
+
+  /**
+   * browser to file, unless the file changed later (readme: Which Side Wins).
+   */
+  async flush(): Promise<void> {
+    clearTimeout(this.#timer)
+    this.#timer = undefined
+    // the startup read writes whatever changed meanwhile.
+    if (this.#settling > 0) return
+    await this.#locked(async () => {
+      // a start began while this waited on the lock.
+      if (this.#settling > 0) return
+      if (await this.#manualSync()) return
+      if (!(await this.#store.getSession('dirty'))) return
+      const file = await this.#accessFile()
+      if (!file) return
+      const current = await file.readText()
+      const stamp = await this.#store.getLocal('stamp')
+      const changed = current.stamp.hash !== stamp?.hash
+      // a file version waiting on the prompt window stays until it's
+      // answered (readme: Safety), whatever the browser did, even one
+      // unchanged since the last write, as at a browser start.
+      if (await this.#holds(current.stamp.hash)) return
+      const changedAt = await this.#store.getSession('changedAt')
+      const parsed = parse(current.text)
+      // a newer save, or one that doesn't parse, is never overwritten
+      // (readme: Safety), nor read here: an edit takes effect when you return
+      // to the browser, not on any browser event, eg a title change, while
+      // you're still editing.
+      if (
+        leavesForFocus(
+          changed,
+          parsed,
+          readWinner(current.stamp.lastModified, changedAt)
+        )
+      )
+        return
+      // paused by a parse error: the fix will be newer, so it wins.
+      if (!changed && (await this.#store.getSession('paused'))) return
+      await this.#toFile(
+        file,
+        parsed.type === 'Doc' ? parsed : undefined,
+        current,
+        (await this.#store.getSession('commentsByTabID')) ?? new Map(),
+        (await this.#store.getSession('gapsByWinID')) ?? new Map()
+      )
+      await this.#report('Synced', [])
+    })
+  }
+
+  /** forgets a file-side question about a version other than this one. */
+  async #dropOlderAsk(hash: string): Promise<void> {
+    const asked = fileAskHash(await this.#store.getSession('pendingConfirm'))
+    if (asked != null && asked !== hash)
+      await this.#store.setSession('pendingConfirm', undefined)
+  }
+
+  /** whether a file-side question about this file version waits. */
+  async #holds(hash: string): Promise<boolean> {
+    return fileAskHash(await this.#store.getSession('pendingConfirm')) === hash
+  }
+
+  /**
+   * writes a pending browser change when nextFlushAt() says: now, or on a
+   * timer that replaces any earlier one. Chromium losing focus writes at
+   * once (readme: The Focus Loop).
+   */
+  async #schedule(focus: Focus): Promise<void> {
+    const now = Date.now()
+    const at = nextFlushAt(
+      now,
+      await this.#store.getSession('lastWriteAt'),
+      (await this.#store.getSession('dirty'))
+        ? await this.#store.getSession('lastEventAt')
+        : undefined,
+      focus
+    )
+    if (at == null) return
+    if (at <= now) return await this.flush()
+    clearTimeout(this.#timer)
+    this.#timer = setTimeout(() => void this.flush(), at - now)
+  }
+
+  /** runs work one at a time, recording it so a restarted worker can finish. */
+  async #locked(work: () => Promise<void>): Promise<void> {
+    this.#worked = true
+    await this.#lock.run(async () => {
+      await this.#store.setSession('syncing', true)
+      try {
+        await work()
+      } catch (err) {
+        await this.#report('NotSynced', [
+          {
+            type: 'Failure',
+            msg: err instanceof Error ? err.message : String(err)
+          }
+        ])
+      } finally {
+        await this.#store.setSession('applying', false)
+        await this.#store.setSession('syncing', false)
+      }
+    })
+  }
+
+  async #accessFile(): Promise<SyncFile | undefined> {
+    const file = await this.#openFile()
+    if (!file) return
+    if (await file.hasAccess()) return file
+    // Chromium dropped the grant, eg on a restart: show no file, but keep the
+    // handle, so Open File… can ask to allow it again in one click.
+    const prev = await this.#store.getLocal('status')
+    const stat: Status = {
+      filename: undefined,
+      lastSyncAt: prev?.lastSyncAt,
+      problems: []
+    }
+    await this.#store.setLocal('status', stat)
+    await this.#ui.showStatus(stat, true)
+    return undefined
+  }
+
+  async #manualSync(): Promise<boolean> {
+    return (await this.#store.getLocal('manualSyncOnly')) === true
+  }
+
+  /**
+   * matches the file's comments and gaps to the browser without changing
+   * either, as manual sync does at start and on linking a file, so the
+   * next Write File… keeps them even for a tab that has since changed URL.
+   * read is the file as just read, or undefined to read it here.
+   */
+  async #matchFile(read: Readonly<FileText> | undefined): Promise<void> {
+    const file = await this.#accessFile()
+    if (!file) return
+    const parsed = parse((read ?? (await file.readText())).text)
+    if (parsed.type === 'Failed') return
+    const session = readSession(parsed, await this.#strip.querySnap())
+    await this.#store.setSession('commentsByTabID', session.commentsByTabID)
+    await this.#store.setSession('gapsByWinID', session.gapsByWinID)
+  }
+
+  /**
+   * Write File…: asks with the file lines the write would drop and add, then on
+   * approval of the same file text and browser, approved being that ask's
+   * hash, backs up the file and writes it; anything changed since asks again.
+   */
+  async #write(approved: string | undefined): Promise<void> {
+    const file = await this.#accessFile()
+    if (!file) return
+    const current = await file.readText()
+    const parsed = parse(current.text)
+    const snap = await this.#strip.querySnap()
+    const doc = merge(
+      parsed.type === 'Doc' ? parsed : undefined,
+      snap,
+      (await this.#store.getSession('commentsByTabID')) ?? new Map(),
+      (await this.#store.getSession('gapsByWinID')) ?? new Map()
+    )
+    const text = serialize(doc)
+    const hash = await hashText(`Write\n${current.stamp.hash}\n${text}`)
+    const none = {tabs: 0, wins: 0}
+    if (
+      asksFirst(
+        'Write',
+        {closing: none, opening: none, ops: 0},
+        await this.#askSettings()
+      ) &&
+      approved !== hash
+    ) {
+      const confirmation: Confirmation = {
+        hash,
+        closing: undefined,
+        opening: undefined,
+        lines: listTextChanges(current.text, text),
+        firstApply: undefined,
+        origin: {
+          type: 'Write',
+          filename: file.name,
+          backsUp: (await this.#store.getLocal('disableBackups')) !== true
+        },
+        closingTabIDs: []
+      }
+      const pending = await this.#store.getSession('pendingConfirm')
+      const kind =
+        pending?.origin.type === 'Write' && pending.hash === hash
+          ? 'Reask'
+          : 'Ask'
+      await this.#store.setSession('pendingConfirm', confirmation)
+      if ((await this.#ui.askConfirm(confirmation, kind)) === 'Closed')
+        await this.#store.setSession('pendingConfirm', undefined)
+      return
+    }
+    if (text === current.text)
+      await this.#store.setLocal('stamp', current.stamp)
+    else {
+      await this.#backup(file.name, current.text)
+      await this.#store.setLocal('stamp', await file.writeText(text))
+      await this.#store.setSession('lastWriteAt', Date.now())
+    }
+    await this.#store.setSession('paused', false)
+    await this.#wrote(doc, snap)
+    await this.#report('Synced', [])
+  }
+
+  /** file to browser (readme: .tabs ↔ Browser Sync). */
+  async #fromFile(
+    file: Readonly<SyncFile>,
+    current: Readonly<FileText>,
+    reask: Reask = 'Focus',
+    by: Readonly<ReadBy> = 'Auto'
+  ): Promise<void> {
+    let result = parse(current.text)
+    // a parse error, or a read that would close tabs, counts only once the
+    // file holds still: an editor that truncates, then writes, may be caught
+    // between, and an empty or half-written file often parses.
+    for (let i = 0; i < maxParseRechecks; i++) {
+      if (!needsRecheck(result, await this.#strip.querySnap())) break
+      await new Promise(resolve =>
+        setTimeout(resolve, this.#parseRecheckMillis)
+      )
+      if (!(await file.readChanged(current.stamp))) break
+      current = await file.readText()
+      result = parse(current.text)
+    }
+    // an older version's question is moot once this one applies or pauses,
+    // and its Cancel would unlink the file just synced.
+    await this.#dropOlderAsk(current.stamp.hash)
+    if (result.type === 'Failed') {
+      await this.#store.setLocal('stamp', current.stamp)
+      await this.#store.setSession('paused', true)
+      const lines = current.text.split(/\r?\n/)
+      return await this.#report(
+        'NotSynced',
+        result.errors.map(err => ({
+          type: 'Parse',
+          ...err,
+          text: lines[err.line - 1] ?? ''
+        }))
+      )
+    }
+    await this.#store.setSession('paused', false)
+    const doc = result
+    const snap = await this.#strip.querySnap()
+    const closing = readClosing(snap, doc)
+    const opening = readOpening(snap, doc)
+    const ops = diff(snap, doc)
+    // a newly loaded file's first change came from Open File…, a button.
+    const origin: ChangeOrigin =
+      by !== 'Auto'
+        ? by.origin
+        : (await this.#store.getLocal('firstApplyPending')) === true
+          ? 'FirstApply'
+          : 'Edit'
+    // in manual sync, an answer counts only for the read it answered.
+    const approval =
+      by === 'Auto' ? await this.#store.getLocal('approval') : by.approved
+    // an answer covers only the tabs it listed closing, not one opened since.
+    const approved = isApproved(approval, current.stamp.hash, closing)
+    if (
+      asksFirst(
+        origin,
+        {
+          closing: countChange(closing),
+          opening: countChange(opening),
+          ops: ops.length
+        },
+        await this.#askSettings()
+      ) &&
+      !approved
+    ) {
+      // the stamp isn't saved, so nothing else reads the file as done.
+      const confirmation: Confirmation = {
+        hash: current.stamp.hash,
+        // the question names every side that changes, not just the big one.
+        closing: toChange(closing),
+        opening: toChange(opening),
+        lines: listChanges(snap, doc),
+        firstApply:
+          origin === 'Edit'
+            ? undefined
+            : {filename: file.name, ...readOtherChanges(snap, doc, ops)},
+        origin: {type: origin, filename: file.name},
+        closingTabIDs: readTabIDs(closing)
+      }
+      // a read racing the prompt window's X, eg on refocus, finds it still
+      // pending; with no window left, that's the cancel the X meant.
+      const pending = await this.#store.getSession('pendingConfirm')
+      const kind: ConfirmKind =
+        pending?.origin.type === origin && pending.hash === confirmation.hash
+          ? reask === 'Focus'
+            ? 'Reask'
+            : 'Check'
+          : 'Ask'
+      await this.#store.setSession('pendingConfirm', confirmation)
+      if ((await this.#ui.askConfirm(confirmation, kind)) !== 'Closed') return
+      // in manual sync, an unanswered ask changes nothing and keeps the file.
+      if (by === 'Auto') await this.#unlink()
+      else await this.#store.setSession('pendingConfirm', undefined)
+      return
+    }
+    if (origin === 'EndManualSync')
+      await this.#store.setLocal('manualSyncOnly', false)
+    await this.#store.setLocal('firstApplyPending', false)
+    // used up: the same text later, eg by undo, is a new edit, so it asks.
+    await this.#store.setLocal('approval', undefined)
+    await this.#store.setSession('applying', true)
+    let failures: OpFailure[]
+    try {
+      failures = await apply(doc, this.#strip)
+    } finally {
+      await this.#store.setSession('applying', false)
+    }
+    if (failures.length) {
+      // the browser doesn't match the file, so writing the browser would
+      // undo the edit: the file stays as written, and read.
+      await this.#store.setLocal('stamp', current.stamp)
+      await this.#wrote(doc, await this.#strip.querySnap())
+    } else {
+      const session = readSession(doc, await this.#strip.querySnap())
+      await this.#toFile(
+        file,
+        doc,
+        current,
+        session.commentsByTabID,
+        session.gapsByWinID,
+        by
+      )
+    }
+    await this.#report(
+      'Synced',
+      failures.map(failure => ({
+        type: 'Failure',
+        msg: describeFailure(failure)
+      }))
+    )
+  }
+
+  /**
+   * writes the browser into the file if the text changed since the read
+   * (readme: .tabs ↔ Browser Sync). an editor's save landing after the read is
+   * newer, so it's read and applied instead of overwritten.
+   */
+  async #toFile(
+    file: Readonly<SyncFile>,
+    prev: Readonly<Doc> | undefined,
+    read: Readonly<FileText>,
+    commentsByTabID: Parameters<typeof merge>[2],
+    gapsByWinID: Parameters<typeof merge>[3],
+    /**
+     * a manual read that a newer save interrupts asks again about the save.
+     */
+    by: ReadBy = 'Auto'
+  ): Promise<void> {
+    const snap = await this.#strip.querySnap()
+    const doc = merge(prev, snap, commentsByTabID, gapsByWinID)
+    const text = serialize(doc)
+    // a save since the read is seen by the next check, never marked read here.
+    if (text === read.text) await this.#store.setLocal('stamp', read.stamp)
+    else {
+      // a stat, just before the write, narrows the gap a save can land in.
+      if (await file.readChanged(read.stamp))
+        return await this.#fromFile(file, await file.readText(), 'Focus', by)
+      await this.#backup(file.name, read.text)
+      await this.#store.setLocal('stamp', await file.writeText(text))
+      await this.#store.setSession('lastWriteAt', Date.now())
+    }
+    await this.#wrote(doc, snap)
+  }
+
+  /**
+   * after a write: remembers comments and gaps by browser ID, and nothing is
+   * left to write.
+   */
+  async #wrote(doc: Readonly<Doc>, snap: Readonly<Snap>): Promise<void> {
+    const session = readSession(doc, snap)
+    await this.#store.setSession('commentsByTabID', session.commentsByTabID)
+    await this.#store.setSession('gapsByWinID', session.gapsByWinID)
+    await this.#store.setSession('dirty', false)
+    await this.#store.setSession('changedAt', undefined)
+    await this.#store.setSession('lastEventAt', undefined)
+  }
+
+  /** forgets the file and its state; the options page shows no file. */
+  async #unlink(): Promise<void> {
+    for (const key of [
+      'handle',
+      'stamp',
+      'firstApplyPending',
+      'approval'
+    ] as const)
+      await this.#store.setLocal(key, undefined)
+    for (const key of [
+      'pendingConfirm',
+      'dirty',
+      'paused',
+      'commentsByTabID',
+      'gapsByWinID'
+    ] as const)
+      await this.#store.setSession(key, undefined)
+    const stat: Status = {
+      filename: undefined,
+      lastSyncAt: undefined,
+      problems: []
+    }
+    await this.#store.setLocal('status', stat)
+    await this.#ui.showStatus(stat, true)
+  }
+
+  /**
+   * keeps the file's text before a write, unless backups are disabled or the
+   * newest backup already holds the same text.
+   */
+  async #backup(filename: string, text: string): Promise<void> {
+    if ((await this.#store.getLocal('disableBackups')) === true) return
+    if ((await this.#store.newestBackup())?.text === text) return
+    await this.#store.addBackup(filename, text)
+  }
+
+  /**
+   * records the outcome for the options page and badge. the last sync time
+   * moves only when a sync happened, not when a pause or error stopped it,
+   * and a file only linked, in manual sync, has none yet.
+   */
+  async #report(
+    outcome: 'Synced' | 'NotSynced' | 'Linked',
+    problems: readonly Problem[]
+  ): Promise<void> {
+    const prev = await this.#store.getLocal('status')
+    const file = await this.#openFile()
+    const stat: Status = {
+      filename: file?.name,
+      lastSyncAt:
+        outcome === 'Synced'
+          ? Date.now()
+          : outcome === 'Linked'
+            ? undefined
+            : prev?.lastSyncAt,
+      problems: [...problems]
+    }
+    await this.#store.setLocal('status', stat)
+    await this.#ui.showStatus(
+      stat,
+      JSON.stringify(prev?.problems ?? []) !== JSON.stringify(problems)
+    )
+  }
+}
+
+/** asks about applying the file to the browser, rather than a button's. */
+const fileSideOrigins: ReadonlySet<ConfirmOrigin['type']> = new Set([
+  'Edit',
+  'FirstApply',
+  'Read',
+  'EndManualSync'
+])
+
+export const noWinID: typeof chrome.windows.WINDOW_ID_NONE = -1
+
+function readTabIDs(closing: Readonly<Closing> | undefined): number[] {
+  return closing?.tabs.map(tab => tab.id) ?? []
+}
+
+/** a side's counts, or undefined when it changes nothing. */
+function toChange(
+  change: Readonly<Closing> | Readonly<Opening>
+): Change | undefined {
+  const {length: tabs} = change.tabs
+  const {length: wins} = change.wins
+  return tabs || wins ? {tabs, wins} : undefined
+}
+
+function describeFailure(failure: Readonly<OpFailure>): string {
+  const op = failure.op
+  const url =
+    op.type === 'CreateTab'
+      ? op.url
+      : op.type === 'CreateWin' && op.seed.type === 'Open'
+        ? op.seed.url
+        : undefined
+  if (url?.startsWith('file:'))
+    return (
+      `couldn't open ${url}: turn on "Allow access to file URLs" in Linear ` +
+      `Tabs' extension settings (${failure.msg})`
+    )
+  return `${op.type}${url ? ` ${url}` : ''}: ${failure.msg}`
+}
+
+/**
+ * a change's size for asking: a blank window alone doesn't ask (core/ask.ts),
+ * and a backup that doesn't parse changes nothing.
+ */
+function countChange(
+  change: Readonly<Closing> | Readonly<Opening> | undefined
+): Change {
+  return {
+    tabs: change?.tabs.length ?? 0,
+    wins: change?.wins.filter(win => !win.blank).length ?? 0
+  }
+}
+
+/** runs work one at a time, in call order. */
+export class Lock {
+  #tail: Promise<void> = Promise.resolve()
+
+  /**
+   * the tail always settles, so one failure, eg a report that can't be
+   * saved, never skips the work queued after it; this caller still sees it.
+   */
+  async run(work: () => Promise<void>): Promise<void> {
+    const run = this.#tail.then(work)
+    this.#tail = run.catch(() => {})
+    await run
+  }
+}
+
+/** the file version a pending file-side question asks about, if any. */
+export function fileAskHash(
+  pending: Readonly<Confirmation> | undefined
+): string | undefined {
+  return pending && fileSideOrigins.has(pending.origin.type)
+    ? pending.hash
+    : undefined
+}
+
+/**
+ * whether an answer covers this read: the same file text, and only the tabs
+ * it listed closing, not one opened since.
+ */
+export function isApproved(
+  approval: Readonly<Approval> | undefined,
+  hash: string,
+  closing: Readonly<Closing>
+): boolean {
+  return (
+    approval?.hash === hash &&
+    closing.tabs.every(tab => approval.closingTabIDs.includes(tab.id))
+  )
+}
+
+/**
+ * whether a read waits for the file to hold still before counting: a parse
+ * error, or one that would close tabs, since an editor that truncates, then
+ * writes, may be caught between, and a half-written file often parses.
+ */
+export function needsRecheck(
+  result: Readonly<ParseResult>,
+  snap: Readonly<Snap>
+): boolean {
+  return result.type === 'Failed' || readClosing(snap, result).tabs.length > 0
+}
+
+/**
+ * whether a flush leaves the file for the next focus read, neither writing
+ * nor reading it: a newer save, or one that doesn't parse, is never
+ * overwritten (readme: Safety), and an edit takes effect when you return to
+ * the browser, not on any browser event, eg a title change mid-edit.
+ */
+export function leavesForFocus(
+  changed: boolean,
+  parsed: Readonly<ParseResult>,
+  winner: ReturnType<typeof readWinner>
+): boolean {
+  return changed && (parsed.type === 'Failed' || winner === 'File')
+}
+
+/**
+ * whether a worker stopped mid-sync reads the file again on resume: a
+ * half-applied file is, but a stop with a browser change pending was likely
+ * a write, which is redone, not reverted.
+ */
+export function readsOnResume(applying: boolean, dirty: boolean): boolean {
+  return applying || !dirty
+}

@@ -31,6 +31,20 @@ export function isURL(text: string): boolean {
 }
 
 /**
+ * Chromium's own schemes, which it treats as standard, so it adds a slash
+ * after the host; `URL` treats them as opaque and doesn't.
+ */
+const chromiumSchemes: ReadonlySet<string> = new Set([
+  'brave:',
+  'chrome:',
+  'chrome-extension:',
+  'chrome-untrusted:',
+  'devtools:',
+  'edge:',
+  'isolated-app:'
+])
+
+/**
  * normalized form, with whitespace percent-encoded so the URL fits on a tab
  * line, or undefined if it doesn't parse.
  */
@@ -40,7 +54,13 @@ export function parseURL(text: string): string | undefined {
     /\s/g,
     char => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
   )
-  return URL.canParse(encoded) ? new URL(encoded).href : undefined
+  if (!URL.canParse(encoded)) return
+  const url = new URL(encoded)
+  // so a typed chrome://settings matches the chrome://settings/ Chromium
+  // reports.
+  if (chromiumSchemes.has(url.protocol) && url.host && !url.pathname)
+    url.pathname = '/'
+  return url.href
 }
 
 /** host heuristic for E1 and E2: a first word with a dot between characters. */

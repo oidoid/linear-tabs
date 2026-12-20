@@ -34,6 +34,27 @@ test(
   }
 )
 
+test(
+  "execute: a tab the user opens during an apply isn't closed by a later " +
+    'pass, and a tab the apply opened still can be',
+  async () => {
+    const browser = FakeBrowser.of('https://a/\nhttps://b/\n')
+    const createTab = browser.createTab.bind(browser)
+    let opened = false
+    // eg Ctrl+T while the first pass opens c.
+    browser.createTab = async (winID, url) => {
+      const tabID = await createTab(winID, url)
+      if (!opened) {
+        opened = true
+        await createTab(winID, 'https://user/')
+      }
+      return tabID
+    }
+    expect(await apply(read('https://c/\n'), browser)).toStrictEqual([])
+    expect(await urls(browser)).toStrictEqual(['https://c/', 'https://user/'])
+  }
+)
+
 /** makes the browser's next count moves throw; returns the moves tried. */
 function refuseMoves(browser: FakeBrowser, count: number): () => number {
   const moveTab = browser.moveTab.bind(browser)

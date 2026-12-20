@@ -26,16 +26,37 @@ export async function apply(
   doc: Readonly<Doc>,
   strip: Readonly<TabStrip>
 ): Promise<OpFailure[]> {
+  let ops = diff(await strip.querySnap(), doc)
+  // later passes close only tabs the first meant to: a tab the user opens
+  // meanwhile, eg by Ctrl+T, was never asked about, so it stays, and the
+  // next write adds it to the file.
+  const closable = new Set(
+    ops.flatMap(op =>
+      op.type === 'CloseTabs'
+        ? op.tabs.filter(tab => typeof tab === 'number')
+        : []
+    )
+  )
+  const plan = async (): Promise<Op[]> =>
+    diff(await strip.querySnap(), doc).flatMap((op): Op[] => {
+      if (op.type !== 'CloseTabs') return [op]
+      const tabs = op.tabs.filter(
+        tab => typeof tab !== 'number' || closable.has(tab)
+      )
+      return tabs.length ? [{...op, tabs}] : []
+    })
   let failures: OpFailure[] = []
   for (let pass = 0; pass < maxPasses; pass++) {
-    if (failures.length)
-      await new Promise(resolve => setTimeout(resolve, retryDelayMillis))
-    const ops = diff(await strip.querySnap(), doc)
+    if (pass) {
+      if (failures.length)
+        await new Promise(resolve => setTimeout(resolve, retryDelayMillis))
+      ops = await plan()
+    }
     if (!ops.length) return []
     failures = await execute(ops, strip)
   }
   if (failures.length) return failures
-  return diff(await strip.querySnap(), doc).map(op => ({
+  return (await plan()).map(op => ({
     op,
     msg: `still doesn't match the file after ${maxPasses} tries`
   }))

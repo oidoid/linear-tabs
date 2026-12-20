@@ -12,7 +12,7 @@ window
   tab "any word and a colon" todo:later
   group "example.com"
     tab "file" file:///tmp/a
-    tab "chrome" chrome://settings
+    tab "chrome" chrome://settings/
   group "http://"
     tab "extension" chrome-extension://abc/page.html
     tab "devtools" devtools://devtools/x

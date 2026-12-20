@@ -27,3 +27,14 @@ for (const text of [
     expect(URL.canParse(text)).toBe(true)
     expect(isURL(text)).toBe(false)
   })
+
+for (const [text, want] of [
+  ['chrome://settings', 'chrome://settings/'],
+  ['chrome://settings?a=1', 'chrome://settings/?a=1'],
+  ['edge://settings', 'edge://settings/'],
+  ['chrome://settings/a', 'chrome://settings/a'],
+  ['custom://a', 'custom://a']
+] as const)
+  test(`url: ${text} reads as Chromium reports it`, () => {
+    expect(parseURL(text)).toBe(want)
+  })

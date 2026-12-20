@@ -1,7 +1,9 @@
 import {expect, test} from 'bun:test'
 import {
+  type Closable,
   committed,
   type Committing,
+  Connection,
   keysToPrune,
   maxBackups,
   upgradeDB,
@@ -58,3 +60,65 @@ test(
     }
   }
 )
+
+/** a database that only records its listeners and whether it's closed. */
+class FakeConnDB implements Closable {
+  readonly listeners: Map<string, () => void> = new Map()
+  closed: boolean = false
+
+  addEventListener(
+    type: 'close' | 'versionchange',
+    listener: () => void
+  ): void {
+    this.listeners.set(type, listener)
+  }
+
+  close(): void {
+    this.closed = true
+  }
+}
+
+test(
+  "store: a connection the browser closes, eg on clearing the extension's " +
+    'data, opens again on next use',
+  async () => {
+    const opened: FakeConnDB[] = []
+    const conn = new Connection(async () => {
+      opened.push(new FakeConnDB())
+      return await Promise.resolve(opened.at(-1)!)
+    })
+    const first = await conn.get()
+    expect(await conn.get()).toBe(first)
+    first.listeners.get('close')!()
+    expect(await conn.get()).not.toBe(first)
+    expect(opened).toHaveLength(2)
+  }
+)
+
+test(
+  'store: a connection closes itself for another context deleting or ' +
+    'upgrading the database, then opens again',
+  async () => {
+    const conn = new Connection(
+      async () => await Promise.resolve(new FakeConnDB())
+    )
+    const first = await conn.get()
+    first.listeners.get('versionchange')!()
+    expect(first.closed).toBe(true)
+    expect(await conn.get()).not.toBe(first)
+  }
+)
+
+test('store: a failed open is tried again on the next use', async () => {
+  let fails = 1
+  const conn = new Connection(async () => {
+    if (fails-- > 0) throw Error('UnknownError')
+    return await Promise.resolve(new FakeConnDB())
+  })
+  const err = await conn.get().then(
+    () => undefined,
+    (err: unknown) => err
+  )
+  expect(err).toStrictEqual(Error('UnknownError'))
+  expect(await conn.get()).toBeInstanceOf(FakeConnDB)
+})
