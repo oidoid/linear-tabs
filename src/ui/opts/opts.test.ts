@@ -287,7 +287,7 @@ test(
         )
       })
     ).toStrictEqual([
-      "dont-ask-big-applies: Don't ask before a text edit closes or opens " +
+      "dont-ask-big-applies: Don't ask before a text edit opens or closes " +
         'more than 10 tabs or a window. | Only for automatic syncs. Buttons ' +
         'always ask.',
       'manual-sync-only: Manual syncs only. | Nothing syncs on its own. Read ' +

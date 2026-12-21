@@ -48,7 +48,7 @@ export type LocalValues = {
    */
   rawBase: string
   /**
-   * the options page's don't ask before a file edit closes or opens more than
+   * the options page's don't ask before a file edit opens or closes more than
    * 10 tabs or a window (readme: Safety); off unless true.
    */
   dontAskBigApplies: boolean
@@ -98,7 +98,7 @@ export type SessionValues = {
   urlsByTabID: ReadonlyMap<number, string>
 }
 
-/** tabs and windows a file edit would close or open, as counts and a list. */
+/** tabs and windows a file edit would open or close, as counts and a list. */
 export type Change = {tabs: number; wins: number}
 
 /**
