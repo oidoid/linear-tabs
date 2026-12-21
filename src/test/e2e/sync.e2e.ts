@@ -356,6 +356,20 @@ async function waitForTabs(want: string[][]): Promise<true> {
   }
 }
 
+/**
+ * waits for every web tab's title, which headless sets to the host once the
+ * tab loads, since a confirm lists the browser's titles.
+ */
+async function waitForTitles(): Promise<void> {
+  await waitFor(
+    async () =>
+      ((await chromium.evalWorker(
+        `chrome.tabs.query({url: 'https://*/*'}).then(tabs => tabs.every(tab => tab.title === new URL(tab.url).host))`
+      )) as boolean) || undefined,
+    'the tab titles'
+  )
+}
+
 /** each file line's indent and first word, since headless titles vary. */
 async function waitForFile(done: (text: string) => boolean): Promise<string[]> {
   let text: string
@@ -427,6 +441,7 @@ test(
   async () => {
     await pick('https://t0.test/ T\n')
     await waitForTabs([['https://t0.test/']])
+    await waitForTitles()
     const urls = Array.from({length: 12}, (_, i) => `https://t${i}.test/`)
     await chromium.writeFile(urls.map(url => `${url} T\n`).join(''))
     await chromium.resume()
@@ -465,6 +480,7 @@ test(
     await allowBigOpens()
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
+    await waitForTitles()
     await chromium.setLocal('dontAskBigApplies', false)
     await chromium.writeFile('https://t0.test/ T\n\nhttps://w.test/ W\n')
     await chromium.resume()
@@ -629,6 +645,7 @@ test(
     await allowBigOpens()
     await pick('https://a.test/ A\n\nhttps://b.test/ B\n')
     await waitForTabs([['https://a.test/'], ['https://b.test/']])
+    await waitForTitles()
     await askBigApplies()
     await chromium.writeFile('https://a.test/ A\n')
     await chromium.resume()
@@ -1093,15 +1110,23 @@ async function pick(text: string): Promise<void> {
   await chromium.pick(text)
   // a blank file is written from the browser, and never asks.
   if (/^\s*$/.test(text)) return
-  await waitFor(async () => {
+  const answered = await waitFor(async () => {
     if (await chromium.hasPage('prompt.html')) {
       const confirm = await attachPrompt()
-      if ((await confirmText(confirm)).question.startsWith('Apply '))
-        await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
-      return true
+      if (!(await confirmText(confirm)).question.startsWith('Apply '))
+        return 'Asked'
+      await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+      return 'Answered'
     }
-    return (await chromium.status())?.lastSyncAt != null || undefined
+    return (await chromium.status())?.lastSyncAt != null ? 'Synced' : undefined
   }, 'the picked file to apply or ask')
+  // the window closes a moment after the click; until then, a test's next
+  // attachPrompt() can attach to it instead of the prompt it waits for.
+  if (answered === 'Answered')
+    await waitFor(
+      async () => !(await chromium.hasPage('prompt.html')) || undefined,
+      'the apply prompt to close'
+    )
 }
 
 /** for tests about other things, whose files open a window or many tabs. */
