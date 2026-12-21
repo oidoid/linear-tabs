@@ -4,6 +4,8 @@ import type {Closing} from '../core/diff.ts'
 import {listText} from '../core/listing.ts'
 import {parse} from '../core/parse.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
+import type {FocusReport} from '../test/focus-report.ts'
+import {focusReports} from '../test/focus-report.ts'
 import {rejection} from '../test/rejection.ts'
 import {
   Env,
@@ -1386,10 +1388,9 @@ test(
 )
 
 // the owner's repro (readme: File Access): add a group, add a tab to it, and
-
 // delete it, each saved in an editor and picked up on returning to Chromium.
-for (const report of ['Reported', 'NeverReported'] as const)
-  test(`focus: the owner's 8 steps, losing focus ${report}`, async () => {
+for (const report of Object.keys(focusReports) as FocusReport[])
+  test(`focus: the owner's 8 steps, ${focusReports[report]}`, async () => {
     const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     const editor = newEditor(env, report)
@@ -1477,6 +1478,250 @@ test(
     expect(env.urls().length).toBe(13)
   }
 )
+
+test(
+  'focus: with neither change reported, the save made while away applies ' +
+    'on return, and a move after reaches the file',
+  async () => {
+    const text = 'https://a/ A\nhttps://b/ B\n'
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    const editor = newEditor(env, 'Unreported')
+    await editor.focus()
+    editor.save('https://a/ A\nhttps://b/ B\nhttps://c/ C\n')
+    await editor.returnToChromium()
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/', 'https://c/'])
+    // the owner's report: moves after returning never reached the file
+    // either, since a write never overwrites an unread save.
+    const win = env.browser.wins[0]!
+    await env.browser.moveTab(win.tabs[0]!.id, win.id, 2)
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    // c's title is the browser's, and it hasn't loaded.
+    expect(env.file.text).toBe('https://b/ B\nhttps://c/\nhttps://a/ A\n')
+  }
+)
+
+test(
+  'focus: a browser change is written once a poll sees Chromium lose focus, ' +
+    'unreported',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+    await env.sync.onBrowserEvent()
+    await newEditor(env, 'Unreported').focus()
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+  }
+)
+
+test(
+  'focus: a save landing just after the return, eg an editor saving as it ' +
+    'loses focus, applies on the next poll',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    const editor = newEditor(env, 'Reported')
+    await editor.focus()
+    await editor.returnToChromium()
+    editor.save('https://a/ A\nhttps://b/ B\n')
+    await env.poll.tick()
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  }
+)
+
+test("focus: a save made while Chromium is away isn't read until the return", async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const editor = newEditor(env, 'Unreported')
+  await editor.focus()
+  const {reads} = env.file
+  editor.save('https://a/ A\nhttps://b/ B\n')
+  for (let i = 0; i < 3; i++) await env.poll.tick()
+  expect(env.file.reads).toBe(reads)
+  expect(env.urls()).toStrictEqual(['https://a/'])
+  await editor.returnToChromium()
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+})
+
+test(
+  'focus: a poll of an unchanged file only stats it, and writes nothing to ' +
+    'the store',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    await env.poll.tick()
+    const {reads, writes} = env.file
+    const {sets} = env.store
+    for (let i = 0; i < 3; i++) await env.poll.tick()
+    expect([env.file.reads, env.file.writes, env.store.sets]).toStrictEqual([
+      reads,
+      writes,
+      sets
+    ])
+  }
+)
+
+test(
+  "focus: a version waiting on the prompt window isn't read again each " +
+    'poll, but a newer save is',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const text = `${tabs}\nhttps://w/ W\n`
+    const env = new Env(text, text, 'Confirm')
+    await env.sync.readFromFile('Force')
+    env.file.edit('https://t0/ T\n\nhttps://w/ W\n', Date.now() + 1_000)
+    await env.poll.tick()
+    const {reads} = env.file
+    for (let i = 0; i < 3; i++) await env.poll.tick()
+    expect(env.askKinds).toStrictEqual(['Ask'])
+    expect(env.file.reads).toBe(reads)
+    // closing 10 tabs, too few to ask, so it applies, and the question goes.
+    env.file.edit(
+      'https://t0/ T\nhttps://t1/ T\n\nhttps://w/ W\n',
+      Date.now() + 2_000
+    )
+    await env.poll.tick()
+    expect(env.urls()).toStrictEqual([
+      'https://t0/',
+      'https://t1/',
+      'https://w/'
+    ])
+    expect(env.askKinds).toStrictEqual(['Ask'])
+    expect(env.session.has('pendingConfirm')).toBe(false)
+  }
+)
+
+for (const row of [
+  {
+    name: 'runs with a file linked and allowed',
+    setup: () => {},
+    want: 'linear.tabs'
+  },
+  {
+    name: 'stops with no file linked',
+    setup: (env: Env) => env.local.delete('handle'),
+    want: undefined
+  },
+  {
+    name: 'stops in manual sync',
+    setup: (env: Env) => env.local.set('manualSyncOnly', true),
+    want: undefined
+  },
+  {
+    name: 'stops once Chromium drops access',
+    setup: (env: Env) => (env.file.access = false),
+    want: undefined
+  }
+])
+  test(`focus: polling ${row.name}`, async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    row.setup(env)
+    expect((await env.sync.autoSyncFile())?.name).toBe(row.want)
+  })
+
+test(
+  'focus: a check reads no save once manual sync began, eg since the poll ' +
+    'found the file',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    const file = await env.sync.autoSyncFile()
+    if (!file) throw Error('autoSyncFile() found no file')
+    env.local.set('manualSyncOnly', true)
+    env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
+    await env.sync.checkFile(file)
+    expect(env.urls()).toStrictEqual(['https://a/'])
+  }
+)
+
+test(
+  'focus: polling stopped by lost access reports it, as a read would, since ' +
+    'nothing may read again before Open File…',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    env.file.access = false
+    await env.poll.run()
+    expect(env.problems()).toStrictEqual([
+      'Failure Chromium dropped access to linear.tabs. Open File… to allow it ' +
+        'again.'
+    ])
+  }
+)
+
+for (const order of ['EventFirst', 'PollFirst'] as const)
+  test(
+    'focus: a return both reported and polled reads the save once, ' +
+      (order === 'EventFirst' ? 'the event first' : 'the poll first'),
+    async () => {
+      const env = new Env('https://a/ A\n', 'https://a/ A\n')
+      await env.sync.readFromFile('Force')
+      const editor = newEditor(env, 'Unreported')
+      await editor.focus()
+      editor.save('https://a/ A\nhttps://b/ B\n')
+      const {reads} = env.file
+      const winID = env.browser.wins[0]!.id
+      env.focusedWinID = winID
+      if (order === 'EventFirst') {
+        await env.poll.onFocusEvent(winID)
+        await env.poll.tick()
+      } else {
+        await env.poll.tick()
+        await env.poll.onFocusEvent(winID)
+      }
+      expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+      expect(env.file.reads).toBe(reads + 1)
+    }
+  )
+
+test(
+  'focus: a -1 while Chromium keeps focus, as on clicking from the address ' +
+    'bar into the page, writes nothing early',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    await env.poll.tick()
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+    await env.sync.onBrowserEvent()
+    const {writes} = env.file
+    await env.poll.onFocusEvent(-1)
+    expect(env.file.writes).toBe(writes)
+    // as its timer would.
+    await env.sync.flush()
+    expect(env.file.writes).toBe(writes + 1)
+  }
+)
+
+test('focus: a poll passes over a file gone, eg moved, and reads it once back', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  env.file.gone = true
+  await env.poll.tick()
+  expect(env.problems()).toStrictEqual([])
+  env.file.gone = false
+  env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
+  await env.poll.tick()
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+})
+
+for (const row of [
+  {
+    name: 'in manual sync',
+    setup: (env: Env) => env.local.set('manualSyncOnly', true)
+  },
+  {name: 'without access', setup: (env: Env) => (env.file.access = false)}
+])
+  test(`focus: a poll reads no save ${row.name}`, async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    row.setup(env)
+    env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
+    await env.poll.tick()
+    expect(env.urls()).toStrictEqual(['https://a/'])
+  })
 
 test(
   'incognito: a private window never ' +

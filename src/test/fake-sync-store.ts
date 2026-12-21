@@ -9,6 +9,8 @@ export class FakeSyncStore implements SyncStore {
   readonly session: Map<string, unknown> = new Map()
   /** each backup's text, oldest first; its index is its ID. */
   readonly backups: string[] = []
+  /** how many times a value was set, local or session. */
+  sets: number = 0
 
   constructor(local: ReadonlyMap<string, unknown>) {
     this.local = new Map(local)
@@ -28,6 +30,7 @@ export class FakeSyncStore implements SyncStore {
     key: K,
     val: LocalValues[K] | undefined
   ): Promise<void> {
+    this.sets++
     if (val === undefined) this.local.delete(key)
     else this.local.set(key, val)
   }
@@ -46,6 +49,7 @@ export class FakeSyncStore implements SyncStore {
     key: K,
     val: SessionValues[K] | undefined
   ): Promise<void> {
+    this.sets++
     if (val === undefined) this.session.delete(key)
     else this.session.set(key, val)
   }

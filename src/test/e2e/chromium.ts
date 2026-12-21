@@ -122,6 +122,11 @@ export class Chromium {
   #worker: string = ''
   #workerTarget: string = ''
   #page: string = ''
+  /**
+   * the window the worker's `windows.getLastFocused()` reports focused, or -1
+   * for another app; undefined for the first normal window.
+   */
+  #focusedWinID: number | undefined
 
   constructor(proc: Bun.Subprocess, profile: string, ws: WebSocket) {
     this.#proc = proc
@@ -403,13 +408,25 @@ export class Chromium {
   }
 
   /**
-   * reports a window gaining focus, or -1 for none, to the worker's
-   * windows.onFocusChanged listeners; headless Chromium reports none itself.
+   * moves focus to a window, or -1 for another app, and reports it to the
+   * worker's windows.onFocusChanged listeners; headless Chromium reports focus
+   * only as a window opens.
    */
   async focus(winID: number): Promise<void> {
+    await this.focusUnreported(winID)
     await this.evalWorker(
       `chrome.windows.onFocusChanged.dispatch(${winID}), undefined`
     )
+  }
+
+  /**
+   * moves focus without the event, as Chromium does with a page focused
+   * (https://issues.chromium.org/issues/41116352): only the worker's
+   * `windows.getLastFocused()`, which it polls, says so.
+   */
+  async focusUnreported(winID: number): Promise<void> {
+    this.#focusedWinID = winID
+    await this.#fakeFocus()
   }
 
   /** the first normal window, the one the tests' tabs are in. */
@@ -647,6 +664,21 @@ export class Chromium {
       async () =>
         (await this.evalWorker('typeof chrome')) === 'object' || undefined,
       'the worker to start'
+    )
+    // a new worker has the real one again.
+    await this.#fakeFocus()
+  }
+
+  /**
+   * replaces the worker's `windows.getLastFocused()` with one reporting the
+   * harness's focus, since headless Chromium reports a window focused always.
+   */
+  async #fakeFocus(): Promise<void> {
+    const winID = this.#focusedWinID ?? (await this.normalWinID())
+    const win =
+      winID === -1 ? '{focused: false}' : `{id: ${winID}, focused: true}`
+    await this.evalWorker(
+      `chrome.windows.getLastFocused = async () => (${win}), undefined`
     )
   }
 

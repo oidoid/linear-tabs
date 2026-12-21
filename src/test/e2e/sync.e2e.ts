@@ -2,11 +2,14 @@
 import {afterEach, beforeEach, expect, test} from 'bun:test'
 import {debounceMillis, minWriteGapMillis} from '../../core/schedule.ts'
 import {isNewTab} from '../../core/url.ts'
+import type {FocusReport} from '../focus-report.ts'
+import {focusReports} from '../focus-report.ts'
 import {Chromium, waitFor} from './chromium.ts'
 
 // a write waits up to 1 s after the last one (readme: File Access).
-// headless Chromium reports no focus changes, so chromium.focus() dispatches
-// them.
+// headless Chromium reports focus only as a window opens, and always calls a
+// window focused, so chromium.focus() fakes both, and
+// chromium.focusUnreported() only what the worker polls.
 const writeTimeoutMillis: number = 15_000
 const testTimeoutMillis: number = 60_000
 
@@ -86,11 +89,11 @@ test(
 )
 
 // the owner's repro (readme: File Access): add a group, add a tab to it, and
-// delete it, each saved in an editor and picked up on returning to Chromium.
-// GNOME on Wayland never reports Chromium losing focus to the editor.
-for (const report of ['Reported', 'NeverReported'] as const)
+// delete it, each saved in an editor and picked up on returning to Chromium,
+// which reports neither change while a page has focus.
+for (const report of Object.keys(focusReports) as FocusReport[])
   test(
-    `focus: the owner's 8 steps, losing focus ${report}`,
+    `focus: the owner's 8 steps, ${focusReports[report]}`,
     async () => {
       await pick('https://a.test/ A\n')
       await waitForTabs([['https://a.test/']])
@@ -98,11 +101,13 @@ for (const report of ['Reported', 'NeverReported'] as const)
       const editor = {
         async focus(): Promise<void> {
           if (report === 'Reported') await chromium.focus(-1)
+          else await chromium.focusUnreported(-1)
           // losing focus writes the file now; a person saves seconds later.
           await settle()
         },
         async returnToChromium(): Promise<void> {
-          await chromium.focus(winID)
+          if (report === 'Unreported') await chromium.focusUnreported(winID)
+          else await chromium.focus(winID)
         }
       }
       // 1. open the file in the editor.
@@ -142,6 +147,24 @@ for (const report of ['Reported', 'NeverReported'] as const)
     },
     testTimeoutMillis
   )
+
+test(
+  'focus: a save landing just after the return, eg an editor saving as it ' +
+    'loses focus, applies with no further focus change',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    const winID = await chromium.normalWinID()
+    await chromium.focus(-1)
+    await settle()
+    await chromium.focus(winID)
+    await chromium.writeFile('https://a.test/ A\nhttps://b.test/ B\n')
+    expect(await waitForTabs([['https://a.test/', 'https://b.test/']])).toBe(
+      true
+    )
+  },
+  testTimeoutMillis
+)
 
 test(
   'sync: a parse error pauses syncing until the file is fixed',
@@ -423,6 +446,8 @@ test(
     await pick('https://a.test/ A\n')
     await waitForTabs([['https://a.test/']])
     expect((await viewButton()).disabled).toBe(false)
+    // away in the editor, so no poll syncs the file, which would rewrite it.
+    await chromium.focusUnreported(-1)
     // shown even with parse errors, read fresh rather than from the last sync.
     const broken = 'https://a.test/ A\nlater\n'
     await chromium.writeFile(broken)
