@@ -1837,12 +1837,13 @@ async function linkPicked(handle, setHandle, announce) {
   await announce();
   return true;
 }
-async function regrant(handle) {
-  if (!handle)
-    return false;
-  if (await handle.queryPermission({ mode: "readwrite" }) === "granted")
-    return false;
-  return await handle.requestPermission({ mode: "readwrite" }) === "granted";
+async function openFile(showPicker, readLinked, setHandle, send) {
+  const handle = await showPicker();
+  const linked = await readLinked();
+  const msg = {
+    type: linked && await handle.isSameEntry(linked) ? "Regranted" : "Picked"
+  };
+  return await linkPicked(handle, setHandle, async () => await send(msg));
 }
 
 // src/ui/opts/opts.ts
@@ -1851,13 +1852,14 @@ var held = new HeldHandle(async () => await store.getLocal("handle"));
 var fileView = byID("view");
 byID("open").addEventListener("click", fire(async () => {
   await unlessCancelled(async () => {
-    if (await regrant(await held.read())) {
+    await openFile(async () => {
+      const [handle] = await globalThis.showOpenFilePicker(pickerOpts);
+      return handle;
+    }, async () => await held.read(), async (picked) => await store.setLocal("handle", picked), async (msg) => {
       await render();
-      await sendMsg({ type: "Regranted" });
-      return await render();
-    }
-    const [handle] = await globalThis.showOpenFilePicker(pickerOpts);
-    await pick(handle);
+      await sendMsg(msg);
+    });
+    await render();
   });
 }));
 byID("create").addEventListener("click", fire(async () => {
@@ -2127,5 +2129,5 @@ function byID(id) {
   return el;
 }
 
-//# debugId=6854CE5A98AD5A6A64756E2164756E21
+//# debugId=685F50E3BC14183B64756E2164756E21
 //# sourceMappingURL=opts.js.map
