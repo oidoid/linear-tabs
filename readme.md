@@ -124,8 +124,6 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 1. Build it: `bun install`, then `bun run build`.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick [`public/`](public/).
 
-Every generated file goes under `dist/`, which git ignores: the build in `dist/out/`, release zips in `dist/zips/`, and type check state at the top. `public/` holds only source, plus two committed links into the build, `js/` and `manifest.json`, so it loads unpacked as is.
-
 ### Commands
 
 | Command               | Use                                               |
@@ -134,7 +132,7 @@ Every generated file goes under `dist/`, which git ignores: the build in `dist/o
 | `bun test`            | Run the unit tests.                               |
 | `bun run test:e2e`    | Run the end-to-end tests in a headless Chromium.  |
 | `bun lint`            | Lint.                                             |
-| `bun run build`       | Build the extension into `dist/out/`.             |
+| `bun run build`       | Build the extension into `public/`.               |
 | `bun run screenshots` | Capture the readme and store screenshots.         |
 | `bun run release`     | Release a new version, as in [Publish](#publish). |
 | `bun run start`       | Rebuild on every change.                          |
