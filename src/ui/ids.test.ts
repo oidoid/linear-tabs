@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 
-/** a page's script and HTML, as built into public/. */
+/** a page's script and HTML, as public/ loads them. */
 const pages: readonly {script: string; html: string}[] = [
   {script: 'opts/opts.ts', html: 'opts.html'},
   {script: 'prompt/prompt.ts', html: 'prompt.html'}

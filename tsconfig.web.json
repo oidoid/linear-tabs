@@ -1,7 +1,10 @@
 // browser code.
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": {"types": ["chrome-types"]},
+  "compilerOptions": {
+    "types": ["chrome-types"],
+    "tsBuildInfoFile": "dist/tsconfig.web.tsbuildinfo"
+  },
   "include": ["src/"],
   "exclude": ["src/**/*.test.ts", "src/**/test/"]
 }

@@ -1,6 +1,3 @@
 /node_modules/
-/public/dist/
-/public/manifest.json
 /dist/
-/*.tsbuildinfo
 /.claude/

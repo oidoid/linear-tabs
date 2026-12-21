@@ -1,7 +1,10 @@
 // tests, test utils, and scripts.
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": {"types": ["bun", "chrome-types"]},
+  "compilerOptions": {
+    "types": ["bun", "chrome-types"],
+    "tsBuildInfoFile": "dist/tsconfig.bun.tsbuildinfo"
+  },
   "include": ["src/**/*.test.ts", "src/**/test/", "bin/"],
   "references": [{"path": "./tsconfig.web.json"}]
 }
