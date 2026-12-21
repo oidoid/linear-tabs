@@ -691,10 +691,16 @@ export async function waitFor<T>(
   timeoutMillis = 10_000
 ): Promise<T> {
   const until = performance.now() + timeoutMillis
+  let last: unknown
   for (;;) {
-    const val = await check().catch(() => undefined)
+    const val = await check().catch((err: unknown) => {
+      last = err
+      return undefined
+    })
     if (val !== undefined && val !== false) return val
-    if (performance.now() > until) throw Error(`timed out waiting for ${what}`)
+    if (val !== undefined) last = val
+    if (performance.now() > until)
+      throw Error(`timed out waiting for ${what}; last: ${String(last)}`)
     await Bun.sleep(pollMillis)
   }
 }
