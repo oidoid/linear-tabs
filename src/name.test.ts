@@ -96,7 +96,10 @@ test('name: the manifest, readme, and store listing open with the tagline, the s
   const listing = await read('store/listing.md')
   const summary = /\*\*Summary\*\*.*\n\n> (.*)\n/.exec(listing)?.[1] ?? ''
   const descriptionLn = /\*\*Description:\*\*\n\n> (.*)\n/.exec(listing)?.[1]
-  const readmeLn = (await read('readme.md')).split('\n')[2]
+  // the intro's first line, past the title and the demo video's poster.
+  const readmeLn = (await read('readme.md'))
+    .split('\n')
+    .find(ln => ln && !ln.startsWith('#') && !ln.startsWith('[!['))
   for (const text of [description, summary, descriptionLn, readmeLn])
     expect(text).toStartWith(tagline)
   for (const text of [description, summary])

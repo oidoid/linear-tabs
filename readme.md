@@ -1,5 +1,7 @@
 # <img src="public/icon.svg" alt="" width="32" height="32"> Linear Tabs
 
+[![The demo video: a browser on the left and the .tabs file in a text editor on the right. Adding a group to the file opens its tabs in the browser, and closing a tab removes its line.](docs/linear-tabs-demo-poster.jpg)](docs/linear-tabs-demo.mp4)
+
 Your tabs, as one plaintext file. A Chromium extension to mirror every browser window, tab, and tab group to a `.tabs` file, both ways.
 
 - Edit the file, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
