@@ -30,7 +30,11 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 >
 > Linear Tabs is free and open source. If it helps you, consider sponsoring oidoid: https://github.com/sponsors/oidoid.
 
-**Homepage URL:** <https://github.com/oidoid/linear-tabs/>. **Support URL:** <https://github.com/oidoid/linear-tabs/issues>.
+**Official URL:** oidoid.com, picked from the list once it's verified in Search Console under the publishing account.
+
+**Homepage URL:** <https://github.com/oidoid/linear-tabs/>.
+
+**Support URL:** <https://github.com/oidoid/linear-tabs/issues>.
 
 **Icon:** [`public/icon-128.png`](../public/icon-128.png).
 
@@ -42,7 +46,7 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 4. [`screenshots/4-opts-parse-error.jpg`](screenshots/4-opts-parse-error.jpg): a file with errors pauses syncing and lists them.
 5. [`screenshots/5-opts-backups-dark.jpg`](screenshots/5-opts-backups-dark.jpg): dark mode.
 
-**Promo video:** upload [`docs/linear-tabs-demo.mp4`](../docs/linear-tabs-demo.mp4) to YouTube (the store only takes a YouTube URL), and paste the URL in the listing's video field. Re-record it with `bun run demo-video`; the plan is in [Demo Video](#demo-video), below.
+**Promo video:** upload [`docs/linear-tabs-demo.mp4`](../docs/linear-tabs-demo.mp4) to YouTube under the publishing account (the store only takes a YouTube URL), and paste the URL in the listing's video field. On YouTube: title "Linear Tabs: your tabs, as one plaintext file", description "A Chromium extension that mirrors every window, tab, and tab group to a .tabs file, both ways. Install: https://chromewebstore.google.com/detail/<item ID> Source: https://github.com/oidoid/linear-tabs", not made for kids, Standard YouTube License, and Public. The item ID is the 32-letter ID the developer dashboard shows for the item once its zip is uploaded; the store link works once the item is published. Once it is, edit the video's description on YouTube to fill in the real install link. Re-record it with `bun run demo-video`; the plan is in [Demo Video](#demo-video), below.
 
 ## Demo Video
 
@@ -75,4 +79,4 @@ Each caption is one short line at the bottom, and every key and click shows as a
 
 **Data usage:** check **Web history**: Linear Tabs reads tab URLs and titles, though only on the user's computer, to write their file; nothing is collected or sent anywhere. It's a disclosure in the form, not a manifest permission. Then certify all three statements: the data isn't sold or transferred to third parties beyond the approved use cases, isn't used for anything unrelated to the single purpose, and isn't used for creditworthiness or lending.
 
-**Privacy policy URL:** <https://github.com/oidoid/linear-tabs/blob/main/store/privacy.md>, which works once [`privacy.md`](privacy.md) is committed and pushed.
+**Privacy policy URL:** <https://github.com/oidoid/linear-tabs/blob/main/store/privacy.md>, from [`privacy.md`](privacy.md).
