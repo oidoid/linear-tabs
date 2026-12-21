@@ -9,7 +9,9 @@ test(
   'release: tag, push the commit and tag together, then a draft GitHub ' +
     'release with the zip',
   () => {
-    expect(releaseCmds('0.1.0', 'dist/linear-tabs-0.1.0.zip')).toStrictEqual([
+    expect(
+      releaseCmds('0.1.0', 'dist/zips/linear-tabs-0.1.0.zip')
+    ).toStrictEqual([
       ['git', 'tag', '--annotate', 'v0.1.0', '--message=Linear Tabs 0.1.0'],
       ['git', 'push', '--atomic', 'origin', 'HEAD', 'refs/tags/v0.1.0'],
       [
@@ -17,7 +19,7 @@ test(
         'release',
         'create',
         'v0.1.0',
-        'dist/linear-tabs-0.1.0.zip',
+        'dist/zips/linear-tabs-0.1.0.zip',
         '--draft',
         '--verify-tag',
         '--generate-notes',

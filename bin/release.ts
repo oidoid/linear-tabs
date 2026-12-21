@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // everything before a Chrome Web Store upload: checks the version is newer
 // than every earlier release tag, runs every test, builds, zips public/ and the
-// license into dist/linear-tabs-<version>.zip, copies the same files into
+// license into dist/zips/linear-tabs-<version>.zip, copies the same files into
 // release/ and commits them, then tags and pushes that commit and makes a
 // draft GitHub release with the zip. `bun run release 0.2.0`
 // sets the version in package.json and commits it first. it uploads nothing to
@@ -41,9 +41,9 @@ if (version !== pkg.version && parseVersion(version)) {
   console.info(`package.json version: ${version}, committed.`)
 }
 await Bun.$`./bin/build.ts`
-await mkdir('dist/', {recursive: true})
+await mkdir('dist/zips/', {recursive: true})
 
-const out: string = `dist/linear-tabs-${version}.zip`
+const out: string = `dist/zips/linear-tabs-${version}.zip`
 const files = await readReleaseFiles()
 await Bun.write(out, zip(files))
 // a commit of its own, after the build: the version name names the commit

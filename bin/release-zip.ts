@@ -11,16 +11,22 @@ export type ZipFile = {
 /** where the license is kept; the AGPL asks that every copy carry it. */
 export const licensePath: string = 'license.text'
 
+/** the unpacked extension: source, plus links to the build in dist/. */
+export const publicDir: string = 'public/'
+
 /**
- * public/, as Chromium loads it, plus the license at the zip's top, sorted by
- * name.
+ * dir, as Chromium loads it, plus the license at the zip's top, sorted by
+ * name. follows dir's links, so the zip holds the built files they point to.
  */
-export async function readReleaseFiles(): Promise<ZipFile[]> {
+export async function readReleaseFiles(
+  dir: string = publicDir
+): Promise<ZipFile[]> {
   const files: ZipFile[] = [
     {name: 'license.text', bin: await Bun.file(licensePath).bytes()}
   ]
-  for await (const name of new Bun.Glob('**').scan({cwd: 'public/'}))
-    files.push({name, bin: await Bun.file(`public/${name}`).bytes()})
+  const glob = new Bun.Glob('**')
+  for await (const name of glob.scan({cwd: dir, followSymlinks: true}))
+    files.push({name, bin: await Bun.file(`${dir}${name}`).bytes()})
   return files.sort((l, r) => l.name.localeCompare(r.name))
 }
 
