@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {linkPicked, pickerOpts, regrant} from './picker.ts'
+import {linkPicked, openFile, pickerOpts} from './picker.ts'
 
 test(
   'picker: .tabs files are named Linear ' + 'Tabs, and All Files stays offered',
@@ -36,22 +36,72 @@ test(
 )
 
 test(
-  'picker: Open File… after a restart ' + 'asks to allow the stored file again',
+  'picker: Open File… asks only for the picked file, never the stored one, ' +
+    'so Chromium can offer Allow on every visit',
   async () => {
-    const handle = (now: PermissionState, answer: PermissionState) =>
+    const steps: string[] = []
+    const handle = (name: string, grant: PermissionState = 'granted') =>
       ({
+        name,
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
-        queryPermission: async () => now,
+        isSameEntry: async (other: FileSystemHandle) => other.name === name,
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
-        requestPermission: async () => answer
+        queryPermission: async () => (steps.push(`query ${name}`), 'prompt'),
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        requestPermission: async () => (steps.push(`ask ${name}`), grant)
       }) as unknown as FileSystemFileHandle
-    expect(await regrant(handle('prompt', 'granted'))).toBe(true)
-    // refused: Open File… goes on to the picker.
-    expect(await regrant(handle('prompt', 'denied'))).toBe(false)
-    // already allowed, or nothing stored: just the picker.
-    expect(await regrant(handle('granted', 'granted'))).toBe(false)
-    expect(await regrant(undefined)).toBe(false)
+    const open = async (
+      picked: FileSystemFileHandle,
+      linked: FileSystemFileHandle | undefined
+    ): Promise<boolean> =>
+      await openFile(
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async () => (steps.push('pick'), picked),
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async () => linked,
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async stored => void steps.push(`store ${stored.name}`),
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async msg => void steps.push(msg.type)
+      )
+
+    // the linked file again, eg after a restart: resumes its sync.
+    expect(await open(handle('a.tabs'), handle('a.tabs'))).toBe(true)
+    expect(steps).toStrictEqual([
+      'pick',
+      'ask a.tabs',
+      'store a.tabs',
+      'Regranted'
+    ])
+
+    steps.length = 0
+    expect(await open(handle('b.tabs'), handle('a.tabs'))).toBe(true)
+    expect(steps).toStrictEqual([
+      'pick',
+      'ask b.tabs',
+      'store b.tabs',
+      'Picked'
+    ])
+
+    steps.length = 0
+    expect(await open(handle('a.tabs'), undefined)).toBe(true)
+    expect(steps).toStrictEqual([
+      'pick',
+      'ask a.tabs',
+      'store a.tabs',
+      'Picked'
+    ])
+
+    // refused: nothing stored or sent.
+    steps.length = 0
+    expect(await open(handle('a.tabs', 'denied'), handle('a.tabs'))).toBe(false)
+    expect(steps).toStrictEqual(['pick', 'ask a.tabs'])
   }
 )

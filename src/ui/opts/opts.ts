@@ -22,7 +22,7 @@ import {
 import {backupDiffLines} from './backup-diff.ts'
 import {unlessCancelled} from './cancel.ts'
 import {HeldHandle} from './held-handle.ts'
-import {linkPicked, pickerOpts, regrant} from './picker.ts'
+import {linkPicked, openFile, pickerOpts} from './picker.ts'
 
 const store: Store = Store.open()
 // the page reads the handle only through this, on load and in every render,
@@ -37,15 +37,21 @@ byID('open').addEventListener(
   'click',
   fire(async () => {
     await unlessCancelled(async () => {
-      if (await regrant(await held.read())) {
-        // show the file now; the sync can take a while, eg waiting on a
-        // confirm, and the page would read "No file picked." until it ends.
-        await render()
-        await sendMsg({type: 'Regranted'})
-        return await render()
-      }
-      const [handle] = await globalThis.showOpenFilePicker(pickerOpts)
-      await pick(handle)
+      await openFile(
+        async () => {
+          const [handle] = await globalThis.showOpenFilePicker(pickerOpts)
+          return handle
+        },
+        async () => await held.read(),
+        async picked => await store.setLocal('handle', picked),
+        async msg => {
+          // show the file now; the sync can take a while, eg waiting on a
+          // confirm, and the page would read "No file picked." until it ends.
+          await render()
+          await sendMsg(msg)
+        }
+      )
+      await render()
     })
   })
 )
