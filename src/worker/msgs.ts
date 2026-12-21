@@ -4,7 +4,7 @@ import type {Status} from './store.ts'
 export type Msg =
   /** the options page stored a new file handle. */
   | {type: 'Picked'}
-  /** Open File… regained access to the stored file. */
+  /** Open File… picked the linked file again, regaining access. */
   | {type: 'Regranted'}
   /** Unlink File, which forgets the file without asking. */
   | {type: 'Unlink'}

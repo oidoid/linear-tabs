@@ -1,3 +1,5 @@
+import type {Msg} from '../../worker/msgs.ts'
+
 /**
  * Open File… and Create File…'s picker: .tabs files by default, under the
  * extension's name, with All Files still offered. the MIME type is made up:
@@ -37,16 +39,28 @@ export async function linkPicked(
 }
 
 /**
- * Open File…'s first step after Chromium drops access, eg on a restart: asks
- * to allow the stored file again, one click with no picker, where Chromium
- * also offers Allow on every visit. returns whether access came back; false
- * means pick a file instead.
+ * Open File…: picks a file and links it, announcing the linked file picked
+ * again as `Regranted`, so its sync picks up where it stopped, and any other
+ * as `Picked`. it never asks for the stored handle without a picker. after the
+ * open picker and the write prompt, Chromium remembers only write, so on a
+ * later visit asking the stored handle for read and write shows a plain read
+ * prompt, whose answer wipes what Chromium remembered and voids the "Allow on
+ * every visit" prompt queued behind it. picking the file again remembers read
+ * too, so Chromium asks with "Allow on every visit" instead
+ * (chrome/browser/file_system_access/
+ * chrome_file_system_access_permission_context.cc,
+ * UpdateGrantsOnPermissionRequestResult()). returns whether it linked.
  */
-export async function regrant(
-  handle: FileSystemFileHandle | undefined
+export async function openFile(
+  showPicker: () => Promise<FileSystemFileHandle>,
+  readLinked: () => Promise<FileSystemFileHandle | undefined>,
+  setHandle: (handle: FileSystemFileHandle) => Promise<void>,
+  send: (msg: Msg) => Promise<void>
 ): Promise<boolean> {
-  if (!handle) return false
-  if ((await handle.queryPermission({mode: 'readwrite'})) === 'granted')
-    return false
-  return (await handle.requestPermission({mode: 'readwrite'})) === 'granted'
+  const handle = await showPicker()
+  const linked = await readLinked()
+  const msg: Msg = {
+    type: linked && (await handle.isSameEntry(linked)) ? 'Regranted' : 'Picked'
+  }
+  return await linkPicked(handle, setHandle, async () => await send(msg))
 }
