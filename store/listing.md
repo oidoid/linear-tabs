@@ -49,12 +49,12 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 **Promo video:** the store only takes a YouTube URL. Upload [`docs/linear-tabs-demo.mp4`](../docs/linear-tabs-demo.mp4) to YouTube under the publishing account, with:
 
 - **Title:** Linear Tabs: your tabs, as one plaintext file
-- **Description:** A Chromium extension that mirrors every window, tab, and tab group to a .tabs file, both ways. Install: https://chromewebstore.google.com/detail/<item ID> Source: https://github.com/oidoid/linear-tabs
+- **Description:** A Chromium extension that mirrors every window, tab, and tab group to a .tabs file, both ways. Install: https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm Source: https://github.com/oidoid/linear-tabs
 - **Audience:** not made for kids.
 - **License:** Standard YouTube License.
 - **Visibility:** Public.
 
-Then paste the video's URL in the listing's video field. The item ID is the 32-letter ID the developer dashboard shows once the zip is uploaded, and the install link works once the item is published; then edit the video's description on YouTube to fill it in.
+Then paste the video's URL in the listing's video field.
 
 Re-record the video with `bun run demo-video`; the plan is in [Demo Video](#demo-video), below.
 

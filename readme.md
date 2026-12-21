@@ -1,10 +1,10 @@
 # <img src="public/icon.svg" alt="" width="32" height="32"> Linear Tabs
 
-[![Sponsor oidoid](https://img.shields.io/badge/Sponsor-oidoid-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/oidoid)
+[![Linear Tabs on the Chrome Web Store](https://img.shields.io/chrome-web-store/v/ooceenghpgkcgpgaahjnmphfdpcpkkgm?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm) [![Sponsor oidoid](https://img.shields.io/badge/Sponsor-oidoid-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/oidoid)
 
 [![The demo video: a browser on the left and the .tabs file in a text editor on the right. Adding a group to the file opens its tabs in the browser, and closing a tab removes its line.](docs/linear-tabs-demo-poster.jpg)](docs/linear-tabs-demo.mp4)
 
-Your tabs, as one plaintext file. A Chromium extension to mirror every browser window, tab, and tab group to a `.tabs` file, both ways.
+Your tabs, as one plaintext file. A Chromium extension to mirror every browser window, tab, and tab group to a `.tabs` file, both ways. Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm).
 
 - Edit the file, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
 - Change tabs in the browser, and Linear Tabs rewrites the file.
