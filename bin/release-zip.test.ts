@@ -47,11 +47,11 @@ test(
     const dir = `${await mkdtemp(join(tmpdir(), 'linear-tabs-release-'))}/`
     try {
       // public/'s shape: links into a build beside it.
-      await Bun.write(`${dir}out/js/worker/index.js`, 'w\n')
-      await Bun.write(`${dir}out/manifest.json`, '{}\n')
+      await Bun.write(`${dir}dist/js/worker/index.js`, 'w\n')
+      await Bun.write(`${dir}dist/manifest.json`, '{}\n')
       await Bun.write(`${dir}public/opts.html`, 'o\n')
-      await symlink('../out/js', `${dir}public/js`)
-      await symlink('../out/manifest.json', `${dir}public/manifest.json`)
+      await symlink('../dist/js', `${dir}public/js`)
+      await symlink('../dist/manifest.json', `${dir}public/manifest.json`)
       const files = await readReleaseFiles(`${dir}public/`)
       expect(readZip(new Uint8Array(zip(files)))).toStrictEqual({
         'js/worker/index.js': 'w\n',

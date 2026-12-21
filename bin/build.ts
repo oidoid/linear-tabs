@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// bundles the extension's TypeScript into dist/out/js/ and writes
-// dist/out/manifest.json, which public/ links to as js/ and manifest.json.
+// bundles the extension's TypeScript into dist/js/ and writes
+// dist/manifest.json, which public/ links to as js/ and manifest.json.
 import {watch} from 'node:fs/promises'
 import {readVersionName} from './version-name.ts'
 
@@ -25,7 +25,7 @@ async function writeBuild(): Promise<void> {
       'src/ui/prompt/prompt.ts'
     ],
     root: 'src/',
-    outdir: 'dist/out/js/',
+    outdir: 'dist/js/',
     target: 'browser',
     format: 'esm',
     sourcemap: 'linked'
@@ -41,7 +41,7 @@ async function writeBuild(): Promise<void> {
     version_name: await readVersionName(version)
   }
   await Bun.write(
-    'dist/out/manifest.json',
+    'dist/manifest.json',
     `${JSON.stringify(stamped, undefined, 2)}\n`
   )
 }

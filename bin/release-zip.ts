@@ -11,7 +11,7 @@ export type ZipFile = {
 /** where the license is kept; the AGPL asks that every copy carry it. */
 export const licensePath: string = 'license.text'
 
-/** the unpacked extension: source, plus links to the build in dist/out/. */
+/** the unpacked extension: source, plus links to the build in dist/. */
 export const publicDir: string = 'public/'
 
 /**
