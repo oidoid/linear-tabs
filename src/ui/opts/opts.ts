@@ -21,9 +21,15 @@ import {
 } from '../format.ts'
 import {backupDiffLines} from './backup-diff.ts'
 import {unlessCancelled} from './cancel.ts'
+import {HeldHandle} from './held-handle.ts'
 import {linkPicked, pickerOpts, regrant} from './picker.ts'
 
 const store: Store = Store.open()
+// the page reads the handle only through this, on load and in every render,
+// eg after a link or unlink, so it always holds the linked file's.
+const held: HeldHandle = new HeldHandle(
+  async () => await store.getLocal('handle')
+)
 
 const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
 
@@ -31,7 +37,7 @@ byID('open').addEventListener(
   'click',
   fire(async () => {
     await unlessCancelled(async () => {
-      if (await regrant(await store.getLocal('handle'))) {
+      if (await regrant(await held.read())) {
         // show the file now; the sync can take a while, eg waiting on a
         // confirm, and the page would read "No file picked." until it ends.
         await render()
@@ -151,7 +157,7 @@ function setViewOpen(open: boolean): void {
  */
 async function readFileText(): Promise<void> {
   if (!isViewOpen()) return
-  const handle = await store.getLocal('handle')
+  const handle = await held.read()
   if (!handle) return
   let text: string
   try {
@@ -191,7 +197,7 @@ async function render(): Promise<void> {
     backupsDisabled,
     manualSyncSetting
   ] = await Promise.all([
-    store.getLocal('handle'),
+    held.read(),
     store.getLocal('status'),
     store.getLocal('dontAskBigApplies'),
     store.queryBackups(),
