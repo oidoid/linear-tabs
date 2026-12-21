@@ -486,3 +486,22 @@ test('options: each page loads the shared stylesheet, then its own', async () =>
     ).toStrictEqual(['pages.css', `${page}.css`])
   }
 })
+
+test(
+  "options: the page reads the file's handle only through its HeldHandle, " +
+    'so it holds the handle from load and every link on',
+  async () => {
+    const script = await Bun.file(new URL('opts.ts', import.meta.url)).text()
+    // the store's handle is read once, by the HeldHandle.
+    expect(script.split("store.getLocal('handle')").length - 1).toBe(1)
+    expect(
+      /new HeldHandle\(\s*async \(\) => await store\.getLocal\('handle'\)/.test(
+        script
+      )
+    ).toBe(true)
+    // render() runs on load and after each link and unlink.
+    expect(script).toMatch(
+      /async function render\(\)[^]*?Promise\.all\(\[\s*held\.read\(\),/
+    )
+  }
+)
