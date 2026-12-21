@@ -189,6 +189,8 @@ From the browser to the file, the [merge](src/core/merge.ts) builds a new docume
 
 Bug reports and feature requests are welcome. Linear Tabs is mostly closed to code contributions due to time constraints, so please open an issue for the bug or feature you'd like to contribute before starting work on it.
 
+Linear Tabs is free. If it helps you, consider [sponsoring oidoid](https://github.com/sponsors/oidoid).
+
 ## Copyright and License
 
 © oidoid.
