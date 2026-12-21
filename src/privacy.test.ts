@@ -89,9 +89,29 @@ test('privacy: the pages load only their own files', async () => {
       new URL(`../public/${page}`, import.meta.url)
     ).text()
     const refs = [
-      ...text.matchAll(/(?:src|href)="([^"]*)"|url\(['"]?([^'")]*)/g)
+      // a link's href loads nothing until it's clicked, so only src, a
+      // stylesheet's href, and CSS url() count.
+      ...text.matchAll(
+        /(?:src|<link[^>]*\shref)="([^"]*)"|url\(['"]?([^'")]*)/g
+      )
     ].map(match => match[1] ?? match[2] ?? '')
     if (page.endsWith('.html')) expect(refs.length).toBeGreaterThan(0)
     for (const ref of refs) expect(ref).not.toMatch(/^([a-z]+:)?\/\//)
   }
+})
+
+test('privacy: the options page links out only to the repo and sponsor page, with the badge kept local', async () => {
+  const text = await Bun.file(
+    new URL('../public/opts.html', import.meta.url)
+  ).text()
+  expect(
+    [...text.matchAll(/<a[^>]*\shref="([^"]*)"/g)].map(match => match[1])
+  ).toStrictEqual([
+    'https://github.com/oidoid/linear-tabs',
+    'https://github.com/sponsors/oidoid'
+  ])
+  expect(text).toContain('src="sponsor.svg"')
+  expect(
+    await Bun.file(new URL('../public/sponsor.svg', import.meta.url)).text()
+  ).not.toMatch(/(?:src|href)="(?!data:)[a-z]+:/)
 })

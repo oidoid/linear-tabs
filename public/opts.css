@@ -148,3 +148,13 @@ td {
   min-height: 0;
   resize: vertical;
 }
+
+/* an empty line above, setting it apart from the file buttons. */
+.sponsor {
+  margin-top: 2lh;
+}
+
+/* the sponsor badge, centered on its line of text. */
+.sponsor img {
+  vertical-align: middle;
+}
