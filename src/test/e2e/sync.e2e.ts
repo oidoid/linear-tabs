@@ -573,14 +573,10 @@ test(
       async () => !(await chromium.hasPage('prompt.html')) || undefined,
       'the prompt window to close'
     )
-    // the worker unlinks a moment after the window closes; a focus before
-    // then reads the edit below and asks again.
-    await waitFor(
-      async () => !(await chromium.isLinked()) || undefined,
-      'the file to unlink'
-    )
-    // later reads and edits, as on focus, find no file to ask about.
-    await save(`${urls[1]} T\n`)
+    // the worker unlinks a moment after the window closes; an edit and focus
+    // before then ask nothing, and after, find no file to ask about. not
+    // save(), whose wait for a quiet worker would wait out the unlink.
+    await chromium.writeFile(`${urls[1]} T\n`)
     for (let i = 0; i < 3; i++) {
       await chromium.resume()
       await Bun.sleep(700)
