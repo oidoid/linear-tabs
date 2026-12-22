@@ -642,6 +642,54 @@ for (const [session, restoreSession] of [
   )
 
 test(
+  "restart: a start's question stays up on returning to Chromium once a tab " +
+    "it didn't list would close, though too few would now to ask",
+  async () => {
+    await chromium[Symbol.asyncDispose]()
+    chromium = await Chromium.launch({restoreSession: true})
+    using server = new RedirectServer()
+    const paths = Array.from({length: 12}, (_, i) => `/${i}`)
+    const text = server.toURLs(paths.map(path => `${path} T\n`).join(''))
+    await allowBigOpens()
+    await pick(text)
+    await waitForFile(now => now === text)
+    await chromium.waitForQuiet()
+    await askBigApplies()
+    await chromium.quit()
+    await chromium.editClosed(text, server.toURLs('/0 T\n'))
+    await chromium.restart()
+    const confirm = await attachPrompt()
+    expect((await confirmText(confirm)).label).toBe('Changes · Closes 11 tabs')
+    await chromium.evalWorker(`(async () => {
+      const tabs = await chrome.tabs.query({windowType: 'normal'})
+      await chrome.tabs.remove(tabs.slice(1, 4).map(tab => tab.id))
+      await chrome.tabs.create({windowId: tabs[0].windowId, url: ${JSON.stringify(server.toURLs('/new'))}, active: false})
+    })()`)
+    // twice, since the second read finds the tab already listed.
+    for (let i = 0; i < 2; i++) {
+      await chromium.resume()
+      await waitFor(
+        async () =>
+          (await confirmText(confirm)).label === 'Changes · Closes 9 tabs' ||
+          undefined,
+        'the question to list the new tab'
+      )
+      await Bun.sleep(1_000)
+    }
+    expect(server.toPaths(await chromium.tabs())[0]).toContain('/new')
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitFor(
+      async () =>
+        Bun.deepEquals(server.toPaths(await chromium.tabs()), [['/0']]) ||
+        undefined,
+      'the tabs to close',
+      writeTimeoutMillis
+    )
+  },
+  testTimeoutMillis
+)
+
+test(
   "restart: a restored tab keeps its file's title until its page has one",
   async () => {
     await chromium[Symbol.asyncDispose]()
