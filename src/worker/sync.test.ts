@@ -2717,22 +2717,20 @@ test("merge: a title the file edited wins without a backup of the browser's", as
   expect(env.backups).not.toContain('https://a/ A\nhttps://b/ B, Renamed\n')
 })
 
-test(
-  "merge: a merge that doesn't parse takes the file whole, and the " +
-    "browser's side goes to a backup",
-  async () => {
-    const text = 'G\n  https://a/ A\n  https://b/ B\n'
-    const env = new Env(text, text)
-    await env.sync.readFromFile('Force')
-    // each side closes the other tab, which would leave G empty.
-    await env.browser.closeTabs([env.browser.wins[0]!.tabs[1]!.id])
-    await env.sync.onBrowserEvent()
-    env.file.edit('G\n  https://b/ B\n', Date.now() + 1)
-    await env.sync.onFocusChanged(env.browser.wins[0]!.id)
-    expect(env.tabs()).toStrictEqual(['[G] https://b/'])
-    expect(env.backups).toContain('G\n  https://a/ A\n')
-  }
-)
+test('merge: each side closing the other tab of a group closes both', async () => {
+  const text = 'G\n  https://a/ A\n  https://b/ B\nhttps://c/ C\n'
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  const win = env.browser.wins[0]!
+  await env.browser.closeTabs([win.tabs[1]!.id])
+  await env.browser.createTab(win.id, 'https://new/')
+  await env.sync.onBrowserEvent()
+  env.file.edit('G\n  https://b/ B\nhttps://c/ C\n', Date.now() + 1)
+  await env.sync.onFocusChanged(win.id)
+  // G has no tabs left, which wouldn't parse.
+  expect(env.tabs()).toStrictEqual(['https://c/', 'https://new/'])
+  expect(env.problems()).toStrictEqual([])
+})
 
 test("merge: switching files forgets the last file's base", async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
