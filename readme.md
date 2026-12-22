@@ -89,12 +89,12 @@ Incognito windows, tabs, and tab groups are never synced.
 
 Linear Tabs requires two permissions, plus access to the one file you pick. A third is optional and never requested:
 
-| Permission                      | Why                                                                                                                                                                                                           | How it's granted                                                               |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `tabs`                          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. Chromium warns it can read your browsing history.                                                            | At install, from the manifest. Chromium shows the warning and you accept it.   |
-| `tabGroups`                     | Reading, creating, renaming, and moving tab groups. Chromium warns it can view and manage them.                                                                                                               | At install, from the manifest. Chromium shows the warning and you accept it.   |
-| File access, granted on picking | Reading and writing the one file you pick. Linear Tabs asks for no other file or folder.                                                                                                                      | When you pick or create the file.                                              |
-| `file:///*`, optional           | Never requested, and it lets Linear Tabs read nothing. Listing it only makes Chromium show **Allow access to file URLs**, without which Chromium won't let Linear Tabs open the `file:` tabs your file lists. | Never. You can turn the setting on under **Details** in `chrome://extensions`. |
+| Permission                      | Why                                                                                                                                                                                                       | How it's granted                                                             |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `tabs`                          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. Chromium warns it can read your browsing history.                                                        | At install, from the manifest. Chromium shows the warning and you accept it. |
+| `tabGroups`                     | Reading, creating, renaming, and moving tab groups. Chromium warns it can view and manage them.                                                                                                           | At install, from the manifest. Chromium shows the warning and you accept it. |
+| File access, granted on picking | Reading and writing the one file you pick. Linear Tabs asks for no other file or folder.                                                                                                                  | When you pick or create the file.                                            |
+| `file:///*`, optional           | Never requested, and it lets Linear Tabs read nothing. Listing it only makes Chromium show Allow access to file URLs, without which Chromium won't let Linear Tabs open the `file:` tabs your file lists. | Never. You can turn the setting on under Details in `chrome://extensions`.   |
 
 ## File Access
 
@@ -102,7 +102,7 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 
 - Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: an extension's worker has no file watcher, since Chromium's `FileSystemObserver` runs only in pages. Instead, Linear Tabs checks the file's modified time and size when Chromium gains focus, and every second while it keeps focus, and reads the file only if either changed. It never reads while you're in another app, so an edit your editor saves halfway, eg by autosave, waits until you return. A change from elsewhere, eg a sync tool, applies within a second while you browse.
-- Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it on every visit. A one-time grant lasts only while one of the extension's pages is open, such as the options page: Chromium drops it once the last one closes, and the worker isn't a page, even while it polls focus. Granting it again needs a click, so syncing waits for **Open File…**. Picking the same file there resumes its sync, and Chromium offers **Allow on every visit**. Asking for the stored file with no picker would get only a plain prompt: Chromium remembers just the write grant from linking, and that prompt's answer forgets it.
+- Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it on every visit. A one-time grant lasts only while one of the extension's pages is open, such as the options page: Chromium drops it once the last one closes, and the worker isn't a page, even while it polls focus. Granting it again needs a click, so syncing waits for Open File…. Picking the same file there resumes its sync, and Chromium offers Allow on every visit. Asking for the stored file with no picker would get only a plain prompt: Chromium remembers just the write grant from linking, and that prompt's answer forgets it.
 - Losing the handle: clearing the extension's data deletes the handle with everything else, so syncing stops and the options page shows no file.
 
 ### The Focus Loop
@@ -116,7 +116,7 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 | Then, only if Chromium has focus                    | Checks the file the same way, so a save landing just after you return still applies.       |
 | Browser startup, extension reload, or a file picked | Reads the file.                                                                            |
 
-None of these happen while **Manual syncs only.** is checked.
+None of these happen while "Manual syncs only" is checked.
 
 ## Develop
 
@@ -125,7 +125,7 @@ None of these happen while **Manual syncs only.** is checked.
 Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 
 1. Build it: `bun install`, then `bun run build`.
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick [`public/`](public/).
+2. Open `chrome://extensions`, turn on Developer mode, click Load unpacked, and pick [`public/`](public/).
 
 ### Commands
 

@@ -88,6 +88,6 @@ Each caption is one short line at the bottom, and every key and click shows as a
 
 **Remote code:** No remote code used. All code is self-contained.
 
-**Data usage:** check **Web history**: Linear Tabs reads tab URLs and titles, though only on the user's computer, to write their file; nothing is collected or sent anywhere. It's a disclosure in the form, not a manifest permission. Then certify all three statements: the data isn't sold or transferred to third parties beyond the approved use cases, isn't used for anything unrelated to the single purpose, and isn't used for creditworthiness or lending.
+**Data usage:** check Web history: Linear Tabs reads tab URLs and titles, though only on the user's computer, to write their file; nothing is collected or sent anywhere. It's a disclosure in the form, not a manifest permission. Then certify all three statements: the data isn't sold or transferred to third parties beyond the approved use cases, isn't used for anything unrelated to the single purpose, and isn't used for creditworthiness or lending.
 
 **Privacy policy URL:** <https://github.com/oidoid/linear-tabs/blob/main/store/privacy.md>, from [`privacy.md`](privacy.md).
