@@ -811,10 +811,10 @@ export class Sync {
     if (allowed) return await this.readFromFile('Force')
     const dirty = await this.#throttle.isDirty()
     if (!this.#worked && (await this.#store.getSession('syncing'))) {
-      const applying = (await this.#store.getSession('applying')) === true
       await this.#store.setSession('applying', false)
-      if (readsOnResume(applying, dirty))
-        return await this.readFromFile('Force')
+      // a change pending was likely a write, which is redone, not reverted. a
+      // half-applied file has no base, so it was read above.
+      if (!dirty) return await this.readFromFile('Force')
     }
     if (dirty) await this.#throttle.schedule()
   }
@@ -1218,8 +1218,13 @@ export class Sync {
     if (origin === 'EndManualSync')
       await this.#store.setLocal('manualSyncOnly', false)
     await this.#store.setLocal('firstApplyPending', false)
-    // used up: the same text later, eg by undo, is a new edit, so it asks.
-    await this.#store.setLocal('approval', undefined)
+    // cut short, eg by a reload, the tabs opened so far would merge as the
+    // browser's own changes and open twice. with no base or synced hash, the
+    // next read takes the file whole instead, and only the rest open.
+    if (ops.length) {
+      await this.#store.setLocal('rawBase', undefined)
+      await this.#store.setLocal('syncedHash', undefined)
+    }
     await this.#store.setSession('applying', true)
     let applied: Applied
     try {
@@ -1227,6 +1232,9 @@ export class Sync {
     } finally {
       await this.#store.setSession('applying', false)
     }
+    // used up: the same text later, eg by undo, is a new edit, so it asks. kept
+    // until now, so finishing a file cut short doesn't ask again.
+    await this.#store.setLocal('approval', undefined)
     const {failures, urlsByTabID} = applied
     if (failures.length) {
       // the browser doesn't match the file, so writing the browser would
@@ -1431,7 +1439,8 @@ export class Sync {
   }
 
   /**
-   * whether a browser start never got to the file, eg its worker was stopped.
+   * whether a browser start never got to the file, eg its worker was stopped,
+   * or a file was only half applied.
    * a file's question or a pause means it did. manual sync keeps no base, so
    * there it's whether the file's comments were matched.
    */
@@ -1671,15 +1680,6 @@ export function isNewBrowser(
         win.tabs.some(tab => synced.urlsByTabID.has(tab.id))
     )
   )
-}
-
-/**
- * whether a worker stopped mid-sync reads the file again on resume: a
- * half-applied file is, but a stop with a browser change pending was likely
- * a write, which is redone, not reverted.
- */
-export function readsOnResume(applying: boolean, dirty: boolean): boolean {
-  return applying || !dirty
 }
 
 /**
