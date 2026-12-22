@@ -1,12 +1,12 @@
 // file ↔ browser sync in a real headless Chromium, one fresh browser per test.
 import {afterEach, beforeEach, expect, test} from 'bun:test'
+import {isNewTab} from '../../core/url.ts'
+import {settleMillis} from '../../worker/sync.ts'
 import {
   debounceMillis,
   maxWaitMillis,
   minWriteGapMillis
-} from '../../core/schedule.ts'
-import {isNewTab} from '../../core/url.ts'
-import {settleMillis} from '../../worker/sync.ts'
+} from '../../worker/throttle.ts'
 import type {FocusReport} from '../focus-report.ts'
 import {focusReports} from '../focus-report.ts'
 import {Chromium, waitFor} from './chromium.ts'
