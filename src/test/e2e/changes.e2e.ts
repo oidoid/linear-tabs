@@ -187,6 +187,8 @@ for (const [url, want] of [
   test(
     `odd URLs: ${url === licenseURL ? 'file:' : url.replace(server.url.origin, '')} opens once and holds still`,
     async () => {
+      // off until someone turns it on, as in a store install.
+      if (url === licenseURL) await chromium.allowFileURLs()
       const text = `${toFile('a')}${want}\n  note\n`
       await save(`${toFile('a')}${url}\n  note\n`)
       await waitForFile(text)

@@ -5,7 +5,7 @@ import {rmSync} from 'node:fs'
 import {chmod, mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {PackedExtension} from './packed.ts'
+import {installPacked} from './packed.ts'
 
 type CDPResponse = {
   id?: number
@@ -31,9 +31,6 @@ type TargetInfo = {
   url: string
 }
 
-/** where throwaway profiles go; never the owner's profile. */
-const extensionDir: string = new URL('../../../public/', import.meta.url)
-  .pathname
 const pollMillis: number = 100
 const prefsPath: string = 'Default/Preferences'
 /** in the profile, first on Chromium's path, so its programs do nothing. */
@@ -44,12 +41,6 @@ const stubDir: string = 'stubs'
  */
 const tempDir: string = 'tmp'
 const desktopOpeners: readonly string[] = ['xdg-email', 'xdg-open']
-/**
- * set in the profile's `creation_flags` for an extension DevTools installed.
- * Chromium 156 drops one with it at the next start. what it means is a guess
- * from clearing it, which keeps the extension.
- */
-const devToolsInstallFlag: number = 1 << 15
 
 /** how to start Chromium; headless in a throwaway profile by default. */
 export type LaunchOpts = {
@@ -65,8 +56,6 @@ export type LaunchOpts = {
    * left off" does, rather than a new tab page.
    */
   restoreSession?: boolean | undefined
-  /** installs a packed build, as the store does, rather than public/. */
-  packed?: boolean | undefined
 }
 
 /** launched and not yet disposed. */
@@ -83,14 +72,12 @@ export class Chromium {
   static async launch(opts: Readonly<LaunchOpts> = {}): Promise<Chromium> {
     const profile = await mkdtemp(join(tmpdir(), 'linear-tabs-e2e-'))
     await mkdir(join(profile, 'Default'))
-    // an unpacked extension stays enabled only in developer mode.
     await Bun.write(
       join(profile, prefsPath),
       JSON.stringify({
         // DevTools gets its own window. asked once open, it can dock again as
         // it finishes starting.
         devtools: {preferences: {currentDockState: '"undocked"'}},
-        extensions: {ui: {developer_mode: true}},
         session: {restore_on_startup: opts.restoreSession ? 1 : 5}
       })
     )
@@ -107,11 +94,7 @@ export class Chromium {
     running.add(chromium)
     killOnSignal()
     try {
-      if (opts.packed)
-        chromium.#packed = await PackedExtension.new(
-          extensionDir,
-          join(profile, 'packed')
-        )
+      chromium.#installCmd = await installPacked(join(profile, 'packed'))
       await chromium.#start('Install')
       return chromium
     } catch (err) {
@@ -125,7 +108,8 @@ export class Chromium {
 
   readonly #opts: Readonly<LaunchOpts>
   readonly #profile: string
-  #packed: PackedExtension | undefined
+  /** goes before Chromium's command, which then installs the extension. */
+  #installCmd: readonly string[] = []
   #proc: Bun.Subprocess | undefined
   #ws: WebSocket | undefined
   readonly #pending: Map<number, (rsp: Readonly<CDPResponse>) => void> =
@@ -165,13 +149,6 @@ export class Chromium {
     await this.#proc?.exited
     this.#ws?.close()
     await waitForExit(this.#profile)
-    const prefs = Bun.file(join(this.#profile, prefsPath))
-    const {extensions, ...rest} = (await prefs.json()) as {
-      extensions: {settings: {[extensionID: string]: {creation_flags: number}}}
-    }
-    extensions.settings[this.#extensionID]!.creation_flags &=
-      ~devToolsInstallFlag
-    await prefs.write(JSON.stringify({...rest, extensions}))
   }
 
   /** starts again on the same profile, after `quit()`. */
@@ -272,8 +249,7 @@ export class Chromium {
 
   /**
    * turns on "Allow access to file URLs" by its switch in the extension's
-   * details, which a packed extension has only if its manifest asks for file
-   * access. Chromium reloads the extension for that.
+   * details, which are there only if the manifest asks for file access. Chromium reloads the extension for that.
    */
   async allowFileURLs(): Promise<void> {
     await this.#reloadBy(
@@ -748,7 +724,6 @@ export class Chromium {
       await this.#proc?.exited
       await waitForExit(this.#profile)
     } finally {
-      await this.#packed?.[Symbol.asyncDispose]()
       await rm(this.#profile, {recursive: true, force: true})
       running.delete(this)
     }
@@ -756,7 +731,7 @@ export class Chromium {
 
   /**
    * disposes without waiting on promises, for a run that's exiting with the
-   * test cut short, eg by its timeout or Ctrl+C. the server ends with the run.
+   * test cut short, eg by its timeout or Ctrl+C.
    */
   kill(): void {
     // not SIGINT, which could take longer than an exiting run should.
@@ -805,12 +780,6 @@ export class Chromium {
     })
   }
 
-  /**
-   * installs the extension over DevTools, as Load unpacked does, so it stays
-   * installed. `--load-extension` installs it anew at every start instead: its
-   * worker gets an onInstalled 'install' and never an onStartup, so a restart
-   * would test a first install.
-   */
   async #start(how: 'Install' | 'Restart'): Promise<void> {
     const profile = this.#profile
     // left by the last run, naming its port.
@@ -818,12 +787,11 @@ export class Chromium {
     this.#proc = Bun.spawn(
       [
         ...newEnvCmd(profile, this.#opts.display),
-        ...(this.#packed?.cmdPrefix ?? []),
+        ...this.#installCmd,
         'chromium',
         ...(this.#opts.display ? [] : ['--headless=new']),
         `--user-data-dir=${profile}`,
         '--remote-debugging-port=0',
-        '--enable-unsafe-extension-debugging',
         '--no-first-run',
         '--no-default-browser-check',
         ...(this.#opts.args ?? []),
@@ -852,12 +820,6 @@ export class Chromium {
       this.#pending.delete(rsp.id)
     })
     this.#focusedWinID = undefined
-    if (how === 'Install' && !this.#packed) {
-      const rsp = await this.#send('Extensions.loadUnpacked', {
-        path: extensionDir
-      })
-      if (rsp.error) throw Error(rsp.error.message)
-    }
     if (!this.#enabled) return
     await this.#attachWorker()
     await this.#openOptions()
