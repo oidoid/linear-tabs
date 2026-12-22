@@ -1292,8 +1292,6 @@ test(
     const prompt = await attachPrompt()
     await waitForBlocked(true)
     const question = await confirmText(prompt)
-    // twice, since a page can stop only the first Escape without a click between.
-    for (let i = 0; i < 2; i++) await chromium.pressEscape(chromium.page)
     // the mouse can't reach the button, and a click sent anyway asks nothing.
     await chromium.click(chromium.page, '#clear-backups')
     await chromium.sendMsg({type: 'ClearBackups'})

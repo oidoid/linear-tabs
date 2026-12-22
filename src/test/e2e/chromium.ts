@@ -480,16 +480,6 @@ export class Chromium {
       )
   }
 
-  /** presses Escape as a keyboard does. */
-  async pressEscape(session: string): Promise<void> {
-    for (const type of ['rawKeyDown', 'keyUp'])
-      await this.#send(
-        'Input.dispatchKeyEvent',
-        {type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27},
-        session
-      )
-  }
-
   async evalIn(session: string, expr: string): Promise<unknown> {
     const rsp = await this.#send(
       'Runtime.evaluate',

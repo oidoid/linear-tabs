@@ -547,7 +547,7 @@ test('options: a render stuck reading the file still unblocks the page', async (
 })
 
 test("options: Escape can't dismiss the dialog", async () => {
-  // jsdom has no close watcher; the e2e test presses the key.
+  // jsdom has no close watcher, so this checks only what turns it off.
   const page = await open()
   expect(page.byID('waiting').getAttribute('closedby')).toBe('none')
 })
