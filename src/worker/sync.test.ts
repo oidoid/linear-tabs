@@ -420,6 +420,25 @@ test('sync: a browser change newer than the file is written', async () => {
   expect(env.backups).toStrictEqual(['https://a/ A\n'])
 })
 
+test('sync: a browser change during a write is written next', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+  await env.sync.onBrowserEvent()
+  // a tab opened after the write's snapshot, reported before it finishes.
+  const writeText = env.file.writeText.bind(env.file)
+  env.file.writeText = async text => {
+    env.file.writeText = writeText
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+    await env.sync.onBrowserEvent()
+    return await writeText(text)
+  }
+  await env.sync.flush()
+  expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+  await env.sync.flush()
+  expect(env.file.text).toBe('https://a/ A\nhttps://b/\nhttps://c/\n')
+})
+
 test(
   'sync: disabling backups keeps the saved ones and writes none; enabling ' +
     'resumes',
