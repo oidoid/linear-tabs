@@ -13,6 +13,57 @@ import {Chromium, waitFor} from './chromium.ts'
 const writeTimeoutMillis: number = 15_000
 const testTimeoutMillis: number = 60_000
 
+/** a local web server whose paths redirect to `/to`, for the redirect tests. */
+class RedirectServer {
+  readonly #held: PromiseWithResolvers<void> = Promise.withResolvers()
+  readonly #server: Bun.Server<undefined> = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: async req => await this.#answer(new URL(req.url).pathname)
+  })
+
+  /** lets the held redirects go. */
+  release(): void {
+    this.#held.resolve()
+  }
+
+  /** a file's text with each path as a URL on this server. */
+  toURLs(text: string): string {
+    return text.replace(/^( *)\//gm, `$1${this.#server.url.origin}/`)
+  }
+
+  /** the browser's tabs with each URL on this server as a path. */
+  toPaths(wins: readonly string[][]): string[][] {
+    return wins.map(tabs =>
+      tabs.map(tab => tab.replace(this.#server.url.origin, ''))
+    )
+  }
+
+  [Symbol.dispose](): void {
+    this.release()
+    void this.#server.stop(true)
+  }
+
+  async #answer(path: string): Promise<Response> {
+    if (path === '/held' || path === '/hold') await this.#held.promise
+    if (path === '/60ms') await Bun.sleep(60)
+    if (['/301', '/302', '/60ms', '/held'].includes(path))
+      return new Response(null, {
+        status: path === '/301' ? 301 : 302,
+        headers: {Location: '/to'}
+      })
+    const script =
+      path === '/script'
+        ? `<script>location.replace('/to')</script>`
+        : path === '/script-held'
+          ? `<script>fetch('/hold').then(() => location.replace('/to'))</script>`
+          : ''
+    return new Response(`<!doctype html><title>T</title>${script}`, {
+      headers: {'Content-Type': 'text/html'}
+    })
+  }
+}
+
 let chromium: Chromium
 beforeEach(async () => {
   chromium = await Chromium.launch()
@@ -312,53 +363,129 @@ test(
   testTimeoutMillis
 )
 
-test(
-  'sync: tabs redirected as they open, by a server, a page, or Chromium, ' +
-    'open once, keep their comments, and hold through a reload',
-  async () => {
-    using server = Bun.serve({
-      hostname: '127.0.0.1',
-      port: 0,
-      fetch(req) {
-        const {pathname} = new URL(req.url)
-        if (pathname === '/moved')
-          return new Response(null, {status: 302, headers: {Location: '/to'}})
-        const script =
-          pathname === '/script'
-            ? `<script>location.replace('/to')</script>`
-            : ''
-        return new Response(`<!doctype html><title>T</title>${script}`, {
-          headers: {'Content-Type': 'text/html'}
-        })
-      }
-    })
-    const origin = `http://127.0.0.1:${server.port}`
-    await pick(
-      `${origin}/a\n${origin}/moved\n  one\nwork\n  ${origin}/script\n` +
-        `    two\n\nabout:version\n  three\n`
-    )
-    const want = [
-      [`${origin}/a`, `${origin}/to`, `[work] ${origin}/to`],
-      ['chrome://version/']
-    ]
-    await waitForTabs(want)
-    // titles arrive after the first write.
-    await waitForFile(text => text.split(' T\n').length === 4)
-    await settle()
-    const ids = await tabIDs()
-    const text = await chromium.readFile()
-    expect(text).toMatch(
-      new RegExp(
-        `^${origin}/a T\n${origin}/to T\n  one\nwork\n  ${origin}/to T\n` +
-          `    two\n\nchrome://version/ .+\n  three\n$`
+// a path is on the redirect server. `/held` and `/script-held` redirect only
+// once the sync is over.
+for (const [name, file, wantTabs, wantFile] of [
+  [
+    'a 301',
+    '/a\n/301\n  one\n/b\n',
+    [['/a', '/to', '/b']],
+    '/a T\n/to T\n  one\n/b T\n'
+  ],
+  [
+    'a 302',
+    '/a\n/302\n  one\n/b\n',
+    [['/a', '/to', '/b']],
+    '/a T\n/to T\n  one\n/b T\n'
+  ],
+  [
+    'a 302 after 60 ms, about when the sync ends',
+    '/a\n/60ms\n  one\n/b\n',
+    [['/a', '/to', '/b']],
+    '/a T\n/to T\n  one\n/b T\n'
+  ],
+  [
+    'a 302 after the sync',
+    '/a\n/held\n  one\n/b\n',
+    [['/a', '/to', '/b']],
+    '/a T\n/to T\n  one\n/b T\n'
+  ],
+  [
+    "a page's script",
+    '/a\n/script\n  one\n/b\n',
+    [['/a', '/to', '/b']],
+    '/a T\n/to T\n  one\n/b T\n'
+  ],
+  [
+    "a page's script after the sync",
+    '/a\n/script-held\n  one\n/b\n',
+    [['/a', '/to', '/b']],
+    '/a T\n/to T\n  one\n/b T\n'
+  ],
+  [
+    'about:',
+    'about:\n  one\n',
+    [['chrome://version/']],
+    'chrome://version/ About Version\n  one\n'
+  ],
+  [
+    'about:version',
+    '/a\nabout:version\n  one\n',
+    [['/a', 'chrome://version/']],
+    '/a T\nchrome://version/ About Version\n  one\n'
+  ],
+  [
+    'two lines to one URL',
+    '/301\n  one\n/302\n  two\n',
+    [['/to', '/to']],
+    '/to T\n  one\n/to T\n  two\n'
+  ],
+  [
+    'the same line twice',
+    '/302\n  one\n/302\n  two\n',
+    [['/to', '/to']],
+    '/to T\n  one\n/to T\n  two\n'
+  ],
+  [
+    'in a group',
+    '/a\nwork\n  /302\n    one\n  /b\n',
+    [['/a', '[work] /to', '[work] /b']],
+    '/a T\nwork\n  /to T\n    one\n  /b T\n'
+  ],
+  [
+    'alone in a group',
+    '/a\nwork\n  /302\n    one\n',
+    [['/a', '[work] /to']],
+    '/a T\nwork\n  /to T\n    one\n'
+  ],
+  [
+    'pinned',
+    'pin\n  /302\n    one\n/a\n',
+    [['pin /to', '/a']],
+    'pin\n  /to T\n    one\n/a T\n'
+  ],
+  [
+    'alone in a window',
+    '/a\n\n\n\n/302\n  one\n\n/b\n',
+    [['/a'], ['/to'], ['/b']],
+    '/a T\n\n\n\n/to T\n  one\n\n/b T\n'
+  ]
+] as const)
+  test(
+    `redirect: ${name}, opens one tab and keeps its comments`,
+    async () => {
+      using server = new RedirectServer()
+      await pick(server.toURLs(file))
+      const held = file.match(/\/\S*held/)?.[0]
+      // still on its first URL, so the redirect lands after the sync.
+      if (held) expect(server.toPaths(await chromium.tabs())[0]).toContain(held)
+      server.release()
+      await waitForFile(text => text === server.toURLs(wantFile))
+      await chromium.waitForQuiet()
+      expect(server.toPaths(await chromium.tabs())).toEqual(
+        wantTabs.map(tabs => [...tabs])
       )
+      expect((await chromium.status())?.problems).toEqual([])
+      expect(await chromium.readFile()).toBe(server.toURLs(wantFile))
+    },
+    testTimeoutMillis
+  )
+
+test(
+  'redirect: redirected tabs and the file hold through a reload',
+  async () => {
+    using server = new RedirectServer()
+    await pick(server.toURLs('/302\n  one\nwork\n  /script\n\nabout:version\n'))
+    const want = server.toURLs(
+      '/to T\n  one\nwork\n  /to T\n\nchrome://version/ About Version\n'
     )
-    expect((await chromium.status())?.problems).toEqual([])
-    await chromium.resume()
+    await waitForFile(text => text === want)
+    const ids = await tabIDs()
     await chromium.reloadExtension()
     await settle()
+    await chromium.waitForQuiet()
     expect(await tabIDs()).toEqual(ids)
-    expect(await chromium.readFile()).toBe(text)
+    expect(await chromium.readFile()).toBe(want)
   },
   testTimeoutMillis
 )
