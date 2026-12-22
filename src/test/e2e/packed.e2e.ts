@@ -1,0 +1,55 @@
+// what differs in a packed build, as the store's is, from the unpacked one the
+// other tests load.
+import {expect, test} from 'bun:test'
+import {Chromium, waitFor} from './chromium.ts'
+
+const testTimeoutMillis: number = 60_000
+const licenseURL: string = new URL('../../../license.text', import.meta.url)
+  .href
+
+test(
+  'packed: a file: line opens only once "Allow access to file URLs", which ' +
+    "Chromium shows in the extension's details, is on",
+  async () => {
+    await using chromium = await Chromium.launch({packed: true})
+    await chromium.pick('about:version\n')
+    // the first apply asks, as it closes the starting tab.
+    const prompt = await chromium.attach('prompt.html')
+    await waitFor(
+      async () =>
+        ((await chromium.evalIn(
+          prompt,
+          `(yes => !yes.disabled && (yes.click(), true))(document.getElementById('yes'))`
+        )) as boolean) || undefined,
+      'the Apply button'
+    )
+    await waitFor(
+      async () => !(await chromium.hasPage('prompt.html')) || undefined,
+      'the prompt to close'
+    )
+    const text = `about:version\n${licenseURL}\n`
+    await save(chromium, text)
+    const problems = await waitFor(async () => {
+      const problems = (await chromium.status())?.problems
+      return problems?.length ? problems : undefined
+    }, 'the error')
+    expect(problems.map(problem => problem.type)).toStrictEqual(['Failure'])
+    expect((await chromium.tabs()).flat()).not.toContain(licenseURL)
+
+    await chromium.allowFileURLs()
+    await save(chromium, text)
+    await waitFor(
+      async () =>
+        (await chromium.tabs()).flat().includes(licenseURL) || undefined,
+      'the file: tab'
+    )
+  },
+  testTimeoutMillis
+)
+
+/** edits the file as an editor does, then returns to Chromium. */
+async function save(chromium: Chromium, text: string): Promise<void> {
+  await chromium.waitForQuiet()
+  await chromium.writeFile(text)
+  await chromium.resume()
+}

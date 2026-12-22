@@ -13,6 +13,7 @@ Linear Tabs requires two permissions, plus access to the one file you pick:
 - **`tabs`**: reads every tab's URL and title, which is the whole job. Chromium warns that it can read your browsing history.
 - **`tabGroups`**: reads, creates, renames, and moves tab groups. Chromium warns that it can view and manage them.
 - **File access**: reads and writes only the one file you open or create with Open File… or Create File…, and no other file or folder.
+- **`file:///*`**, optional: never requested, and it reads nothing. Listing it only makes Chromium show the setting **Allow access to file URLs**, which starts off. Turn it on if you want Linear Tabs to open the `file:` tabs your file lists.
 
 ## What It Reads
 

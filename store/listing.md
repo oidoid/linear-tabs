@@ -84,6 +84,7 @@ Each caption is one short line at the bottom, and every key and click shows as a
 
 - **`tabs`:** Reading every tab's URL and title, which is the whole job: Linear Tabs writes them to the user's .tabs file, and opens, closes, moves, and pins tabs to apply the user's edits to it. Without this permission, the tabs API hides both.
 - **`tabGroups`:** Reading, creating, renaming, and moving tab groups, since the .tabs file lists each group with its tabs and the user can edit them there.
+- **`file:///*` (optional host permission):** Never requested. Listing it only makes Chromium show "Allow access to file URLs" in the extension's details, off by default. A user whose .tabs file lists `file:` tabs can turn it on, so Linear Tabs can open them; it doesn't read those files.
 
 **Remote code:** No remote code used. All code is self-contained.
 

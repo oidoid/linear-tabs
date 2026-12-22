@@ -82,18 +82,19 @@ Incognito windows, tabs, and tab groups are never synced.
 
 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device.
 
-- **No network requests:** no analytics, telemetry, or accounts, and no servers. A test checks that the built extension calls no network API and asks for no host access. Opening the tabs your file lists is the only traffic it causes, as if you'd opened them yourself.
+- **No network requests:** no analytics, telemetry, or accounts, and no servers. A test checks that the built extension calls no network API, and that its only host access is the optional one below, which it never requests. Opening the tabs your file lists is the only traffic it causes, as if you'd opened them yourself.
 - **Works offline:** syncing needs only the browser and your file.
 - **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state such as a pending confirmation, all in its own IndexedDB on your computer.
 - **Incognito is ignored**, even when allowed, as described under [Incognito](#incognito).
 
-Linear Tabs requires two permissions, plus access to the one file you pick:
+Linear Tabs requires two permissions, plus access to the one file you pick. A third is optional and never requested:
 
-| Permission                      | Why                                                                                                                                                | How it's granted                                                             |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `tabs`                          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. Chromium warns it can read your browsing history. | At install, from the manifest. Chromium shows the warning and you accept it. |
-| `tabGroups`                     | Reading, creating, renaming, and moving tab groups. Chromium warns it can view and manage them.                                                    | At install, from the manifest. Chromium shows the warning and you accept it. |
-| File access, granted on picking | Reading and writing the one file you pick. Linear Tabs asks for no other file or folder.                                                           | When you pick or create the file.                                            |
+| Permission                      | Why                                                                                                                                                                                                           | How it's granted                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `tabs`                          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. Chromium warns it can read your browsing history.                                                            | At install, from the manifest. Chromium shows the warning and you accept it.   |
+| `tabGroups`                     | Reading, creating, renaming, and moving tab groups. Chromium warns it can view and manage them.                                                                                                               | At install, from the manifest. Chromium shows the warning and you accept it.   |
+| File access, granted on picking | Reading and writing the one file you pick. Linear Tabs asks for no other file or folder.                                                                                                                      | When you pick or create the file.                                              |
+| `file:///*`, optional           | Never requested, and it lets Linear Tabs read nothing. Listing it only makes Chromium show **Allow access to file URLs**, without which Chromium won't let Linear Tabs open the `file:` tabs your file lists. | Never. You can turn the setting on under **Details** in `chrome://extensions`. |
 
 ## File Access
 

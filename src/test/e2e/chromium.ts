@@ -4,6 +4,7 @@
 import {chmod, mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {PackedExtension} from './packed.ts'
 
 type CDPResponse = {
   id?: number
@@ -59,6 +60,8 @@ export type LaunchOpts = {
    * left off" does, rather than a new tab page.
    */
   restoreSession?: boolean | undefined
+  /** installs a packed build, as the store does, rather than public/. */
+  packed?: boolean | undefined
 }
 
 /** a headless Chromium running linear-tabs; dispose to stop it by PID. */
@@ -88,6 +91,11 @@ export class Chromium {
     }
     const chromium = new Chromium(profile, opts)
     try {
+      if (opts.packed)
+        chromium.#packed = await PackedExtension.new(
+          extensionDir,
+          join(profile, 'packed')
+        )
       await chromium.#start('Install')
       return chromium
     } catch (err) {
@@ -101,6 +109,7 @@ export class Chromium {
 
   readonly #opts: Readonly<LaunchOpts>
   readonly #profile: string
+  #packed: PackedExtension | undefined
   #proc: Bun.Subprocess | undefined
   #ws: WebSocket | undefined
   readonly #pending: Map<number, (rsp: Readonly<CDPResponse>) => void> =
@@ -242,6 +251,27 @@ export class Chromium {
   async allowPrivate(): Promise<void> {
     await this.#reloadBy(
       `chrome.developerPrivate.updateExtensionConfiguration({extensionId: '${this.#extensionID}', incognitoAccess: true})`
+    )
+  }
+
+  /**
+   * turns on "Allow access to file URLs" by its switch in the extension's
+   * details, which a packed extension has only if its manifest asks for file
+   * access. Chromium reloads the extension for that.
+   */
+  async allowFileURLs(): Promise<void> {
+    await this.#reloadBy(
+      `(async () => {
+        const find = () => document.querySelector('extensions-manager')?.shadowRoot
+          .querySelector('extensions-detail-view')?.shadowRoot
+          .querySelector('#allow-on-file-urls')?.shadowRoot
+          .querySelector('cr-toggle')
+        for (let i = 0; i < 50 && !find(); i++)
+          await new Promise(resolve => setTimeout(resolve, 100))
+        if (!find()) throw Error('no "Allow access to file URLs" switch')
+        find().click()
+      })()`,
+      `chrome://extensions/?id=${this.#extensionID}`
     )
   }
 
@@ -709,6 +739,7 @@ export class Chromium {
     this.#proc?.kill('SIGINT')
     await this.#proc?.exited
     await waitForExit(this.#profile)
+    await this.#packed?.[Symbol.asyncDispose]()
     await rm(this.#profile, {recursive: true, force: true})
   }
 
@@ -774,6 +805,7 @@ export class Chromium {
     this.#proc = Bun.spawn(
       [
         ...env,
+        ...(this.#packed?.cmdPrefix ?? []),
         'chromium',
         ...(this.#opts.display ? [] : ['--headless=new']),
         `--user-data-dir=${profile}`,
@@ -807,7 +839,7 @@ export class Chromium {
       this.#pending.delete(rsp.id)
     })
     this.#focusedWinID = undefined
-    if (how === 'Install') {
+    if (how === 'Install' && !this.#packed) {
       const rsp = await this.#send('Extensions.loadUnpacked', {
         path: extensionDir
       })
@@ -819,11 +851,14 @@ export class Chromium {
   }
 
   /** runs code on chrome://extensions that reloads the extension. */
-  async #reloadBy(expr: string): Promise<void> {
+  async #reloadBy(
+    expr: string,
+    url: string = 'chrome://extensions/'
+  ): Promise<void> {
     const old = this.#workerTarget
-    const extensions = await this.openPage('chrome://extensions/')
+    const extensions = await this.openPage(url)
     await this.evalIn(extensions, expr)
-    await this.closePage('chrome://extensions/')
+    await this.closePage(url)
     await waitFor(async () => {
       const rsp = await this.#send('Target.getTargets', {})
       return (

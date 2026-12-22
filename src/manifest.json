@@ -16,5 +16,6 @@
     "48": "icon-48.png",
     "128": "icon-128.png"
   },
-  "permissions": ["tabs", "tabGroups"]
+  "permissions": ["tabs", "tabGroups"],
+  "optional_host_permissions": ["file:///*"]
 }

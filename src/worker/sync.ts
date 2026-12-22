@@ -1409,8 +1409,8 @@ function describeFailure(failure: Readonly<OpFailure>): string {
         : undefined
   if (url?.startsWith('file:'))
     return (
-      `couldn't open ${url}: turn on "Allow access to file URLs" in Linear ` +
-      `Tabs' extension settings (${failure.msg})`
+      `couldn't open ${url}: open chrome://extensions, click Details under ` +
+      `Linear Tabs, and turn on "Allow access to file URLs" (${failure.msg})`
     )
   return `${op.type}${url ? ` ${url}` : ''}: ${failure.msg}`
 }
