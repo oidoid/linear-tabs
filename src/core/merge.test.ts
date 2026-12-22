@@ -123,6 +123,19 @@ test(
   }
 )
 
+test('writing: titles: a tab with none keeps its line as written', async () => {
+  const text = 'w\n  https://a/ \t My Notes \nhttps://b/\n'
+  expect(await write(text, 'w\n  https://a/\nhttps://b/\n')).toBe(text)
+  // even as the tab moves to another indent.
+  expect(await write(text, 'https://a/\nhttps://b/\n')).toBe(
+    'https://a/ \t My Notes \nhttps://b/\n'
+  )
+})
+
+test("writing: titles: a tab at another URL doesn't keep the old one's", async () => {
+  expect(await write('https://a/ A\n', 'https://b/\n')).toBe('https://b/\n')
+})
+
 test(
   'writing: tab form: a URL, one ' + 'space, and the title, or a bare URL',
   async () => {

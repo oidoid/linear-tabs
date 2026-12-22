@@ -63,9 +63,53 @@ export function parseURL(text: string): string | undefined {
   return url.href
 }
 
+/**
+ * a tab's title, or '' while it has none: Chromium then reports the URL as its
+ * address bar shows it, or only the host once a page fails to load. the title
+ * alone tells, since a tab's status may be complete before its title is set.
+ */
+export function readTitle(url: string, title: string): string {
+  return isAddress(url, title) ? '' : title
+}
+
 /** whether text is a URL that's only a scheme, eg `data:` or `Work:`. */
 export function isScheme(text: string): boolean {
   return /^[^:]+:$/.test(text) && isURL(text)
+}
+
+/** whether a title only spells the URL, its host, or its file's name. */
+function isAddress(url: string, title: string): boolean {
+  const {hostname, pathname, protocol} = new URL(url)
+  if (protocol === 'file:')
+    return title === decodeEscapes(pathname.split('/').at(-1)!)
+  if (!/^https?:$/.test(protocol)) return spellURL(title) === spellURL(url)
+  // parsing lowercases a host, but `Wiki` on http://wiki/ is a real title.
+  if (/^[^/?#]*\p{Lu}/u.test(title)) return false
+  const spelled = spellURL(
+    /^https?:/.test(title) ? title : `${protocol}//${title}`
+  )
+  return (
+    spelled === spellURL(url) ||
+    spelled === spellURL(`${protocol}//${hostname}`)
+  )
+}
+
+/** a URL in one spelling, without the parts the address bar leaves out. */
+function spellURL(text: string): string {
+  return decodeEscapes(parseURL(text) ?? text)
+    .replace(/^https?:\/\/(?:[^/?#]*@)?(?:www\.)?/, '')
+    .replace(/\/$/, '')
+}
+
+/** percent-decodes what's valid UTF-8, and leaves the rest. */
+function decodeEscapes(text: string): string {
+  return text.replace(/(?:%[\dA-F]{2})+/gi, escapes => {
+    try {
+      return decodeURIComponent(escapes)
+    } catch {
+      return escapes // not UTF-8, eg `%FF`.
+    }
+  })
 }
 
 /** host heuristic for E1 and E2: a first word with a dot between characters. */
