@@ -2717,6 +2717,21 @@ test("merge: a title the file edited wins without a backup of the browser's", as
   expect(env.backups).not.toContain('https://a/ A\nhttps://b/ B, Renamed\n')
 })
 
+test("merge: closing an unnamed group from both sides doesn't split its window", async () => {
+  const text = 'https://a/ A\n\n  https://b/ B\n  https://c/ C\nhttps://d/ D\n'
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  await env.browser.closeTabs([env.browser.wins[0]!.tabs[2]!.id])
+  await env.sync.onBrowserEvent()
+  env.file.edit(
+    'https://a/ A\n\n  https://c/ C\nhttps://d/ D\n',
+    Date.now() + 1
+  )
+  await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+  expect(env.file.text).toBe('https://a/ A\nhttps://d/ D\n')
+  expect(env.browser.wins).toHaveLength(1)
+})
+
 test('merge: each side closing the other tab of a group closes both', async () => {
   const text = 'G\n  https://a/ A\n  https://b/ B\nhttps://c/ C\n'
   const env = new Env(text, text)
