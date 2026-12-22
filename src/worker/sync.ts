@@ -559,10 +559,13 @@ export class Sync {
 
   /**
    * a browser change. in manual sync, nothing is written until Write File….
+   * with no file linked, nothing is pending either, since there's nowhere to
+   * write it and the next pick takes the browser whole.
    */
   async onBrowserEvent(): Promise<void> {
     if (await this.#store.getSession('applying')) return
     if (await this.#manualSync()) return
+    if (!(await this.#openFile())) return
     this.#changes++
     await this.#store.setSession('dirty', true)
     await this.#store.setSession('lastEventAt', Date.now())

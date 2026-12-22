@@ -420,6 +420,38 @@ test('sync: a browser change newer than the file is written', async () => {
   expect(env.backups).toStrictEqual(['https://a/ A\n'])
 })
 
+test('sync: a browser change with no file linked leaves nothing pending', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  await env.sync.unlinkFile()
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+  await env.sync.onBrowserEvent()
+  expect(env.session.get('dirty')).toBeUndefined()
+  expect(env.session.get('lastEventAt')).toBeUndefined()
+})
+
+test(
+  'sync: a file picked after an unlink takes the browser changes since, ' +
+    'then later ones',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    await env.sync.unlinkFile()
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+    await env.sync.onBrowserEvent()
+    // Create File…: a new, blank file.
+    env.local.set('handle', 'picked')
+    env.file.edit('')
+    await env.sync.switchFile()
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/\nhttps://c/\n')
+    expect(env.session.get('dirty')).toBe(false)
+  }
+)
+
 test('sync: a browser change during a write is written next', async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
