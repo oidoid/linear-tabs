@@ -25,8 +25,6 @@ class World {
   autoSyncFileReads: number = 0
   /** the next checkFile() throws. */
   checkThrows: boolean = false
-  /** a question checkQuestion() keeps current waits, in manual sync. */
-  asks: boolean = false
   /** what checkFile() waits on after it starts, eg a slow stat. */
   checkGate: Promise<void> = Promise.resolve()
   /** what happens during each sleep; after the last, the file is unlinked. */
@@ -35,14 +33,9 @@ class World {
   /** each file checkFile() checked. */
   readonly checked: SyncFile[] = []
   readonly sleeps: number[] = []
-  /** how many times the focused window was queried. */
-  focusReads: number = 0
   readonly errors: unknown[] = []
   readonly poll: FocusPoll = new FocusPoll({
-    focusedWinID: async () => {
-      this.focusReads++
-      return await Promise.resolve(this.focus)
-    },
+    focusedWinID: async () => await Promise.resolve(this.focus),
     autoSyncFile: async () => {
       this.autoSyncFileReads++
       if (this.autoSyncFileThrows) throw Error('autoSyncFile() failed')
@@ -64,10 +57,6 @@ class World {
       this.calls.push('Check')
       this.checked.push(file)
       await this.checkGate
-    },
-    checkQuestion: async () => {
-      if (this.asks) this.calls.push('CheckQuestion')
-      return await Promise.resolve(this.asks)
     },
     sleep: async millis => {
       this.sleeps.push(millis)
@@ -213,28 +202,6 @@ test('focus poll: polls every second until sync stops running on its own', async
   expect(world.calls).toStrictEqual(['Check', 'Focus -1', 'Focus 1'])
   expect(world.sleeps).toStrictEqual([1_000, 1_000, 1_000])
 })
-
-for (const row of [
-  {name: 'Chromium', focus: 1},
-  {name: 'another app', focus: -1}
-])
-  test(`focus poll: in manual sync, polls every second only while a question waits, with ${row.name} focused`, async () => {
-    const world = new World()
-    world.autoSyncs = false
-    world.focus = row.focus
-    await world.poll.run()
-    expect([world.calls, world.sleeps]).toStrictEqual([[], []])
-    world.asks = true
-    world.steps.push(
-      () => {},
-      () => (world.asks = false)
-    )
-    await world.poll.run()
-    expect(world.calls).toStrictEqual(['CheckQuestion', 'CheckQuestion'])
-    expect(world.sleeps).toStrictEqual([1_000, 1_000])
-    // an extension API call a poll, or Chromium stops the worker.
-    expect(world.focusReads).toBe(2)
-  })
 
 test('focus poll: a run() while polling starts no second poll', async () => {
   const world = new World()

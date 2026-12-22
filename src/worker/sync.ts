@@ -176,11 +176,6 @@ export class Sync {
    */
   #askedStamp: Stamp | undefined
   /**
-   * the last file version `checkQuestion()` read that doesn't parse, so it's
-   * read once, not each poll.
-   */
-  #brokenStamp: Stamp | undefined
-  /**
    * the stored stamp, kept in step by `#writeStamp()`, so a poll's
    * `checkFile()` reads no store. it can't go stale, since nothing but this
    * worker writes the stamp. undefined until first read.
@@ -634,8 +629,13 @@ export class Sync {
   async onFocusChanged(winID: number): Promise<void> {
     const prev = this.#focusedWinID
     this.#focusedWinID = winID
-    // in manual sync, focus neither reads nor writes (readme: Manual Sync).
-    if (this.#settling > 0 || (await this.#manualSync())) return
+    if (this.#settling > 0) return
+    // in manual sync, focus only updates a question about reading the file.
+    if (await this.#manualSync()) {
+      const file = winID === noWinID ? undefined : await this.autoSyncFile()
+      if (file) await this.checkFile(file)
+      return
+    }
     if (winID === noWinID) return await this.#throttle.onFocusLost()
     // a pending confirm is brought back on returning from another app, but
     // not on moving between Chromium windows, as showing a closing line does.
@@ -647,11 +647,12 @@ export class Sync {
 
   /**
    * the file sync runs on by itself now, which `FocusPoll` polls with: linked
-   * and allowed, outside manual sync. lost access is reported, as a read
-   * would, since nothing may read again until Open File….
+   * and allowed, outside manual sync unless a question about reading the file
+   * waits, whose list `checkFile()` keeps current. lost access is reported, as
+   * a read would, since nothing may read again until Open File….
    */
   async autoSyncFile(): Promise<SyncFile | undefined> {
-    if (await this.#manualSync()) return
+    if ((await this.#manualSync()) && !(await this.#manualReadOrigin())) return
     const file = await this.#openFile()
     if (!file) return
     if (await file.hasAccess()) return file
@@ -677,38 +678,9 @@ export class Sync {
       return
     // manual sync may have begun since autoSyncFile() found the file. checked
     // only once the file changed, since a store read each poll costs CPU.
-    if (await this.#manualSync()) return
+    if (await this.#manualSync()) return await this.#updateQuestion()
     // 'Check', since a pending question already shows: polls don't focus it.
     await this.readFromFile('IfChanged', 'Check')
-  }
-
-  /**
-   * in manual sync, has the waiting question of Read File…, or of turning
-   * manual sync off, list a save made since it was asked, as `FocusPoll` asks
-   * each second. returns whether the question waits, so polling goes on.
-   */
-  async checkQuestion(): Promise<boolean> {
-    if (!(await this.#manualSync())) return false
-    const pending = await this.#manualReadAsk()
-    const file = pending && (await this.#openFile())
-    if (!file || !(await file.hasAccess())) return false
-    const asked =
-      this.#askedStamp?.hash === pending.hash ? this.#askedStamp : undefined
-    if (!(await readChangedQuietly(file, asked))) return true
-    const broken = this.#brokenStamp
-    if (broken && !(await readChangedQuietly(file, broken))) return true
-    await this.#locked(async () => {
-      // may have been answered while this waited on the lock.
-      const waiting = await this.#manualReadAsk()
-      if (!waiting) return
-      await this.#readFile(
-        'Force',
-        'Update',
-        {origin: waiting.origin, approved: undefined},
-        'Merge'
-      )
-    })
-    return true
   }
 
   /**
@@ -887,16 +859,22 @@ export class Sync {
     return fileAskHash(await this.#store.getSession('pendingConfirm')) === hash
   }
 
-  /** a manual read's question, and the file version it's about, while shown. */
-  async #manualReadAsk(): Promise<
-    {hash: string; origin: 'Read' | 'EndManualSync'} | undefined
-  > {
-    const pending = await this.#store.getSession('pendingConfirm')
-    if (!pending) return
-    const {type} = pending.origin
+  /** which manual read's question waits, while a window shows it. */
+  async #manualReadOrigin(): Promise<'Read' | 'EndManualSync' | undefined> {
+    const type = (await this.#store.getSession('pendingConfirm'))?.origin.type
     if (type !== 'Read' && type !== 'EndManualSync') return
-    const winID = await this.#store.getSession('promptWinID')
-    return winID == null ? undefined : {hash: pending.hash, origin: type}
+    if ((await this.#store.getSession('promptWinID')) != null) return type
+    return undefined
+  }
+
+  /** has a waiting manual read's question, if any, list the file as it is now. */
+  async #updateQuestion(): Promise<void> {
+    await this.#locked(async () => {
+      const origin = await this.#manualReadOrigin()
+      if (!origin) return
+      const by = {origin, approved: undefined}
+      await this.#readFile('Force', 'Update', by, 'Merge')
+    })
   }
 
   /** runs work one at a time, recording it so a restarted worker can finish. */
@@ -1085,11 +1063,9 @@ export class Sync {
     }
     if (result.type === 'Failed') {
       // eg saved mid-edit: the question keeps its list until a save parses,
-      // and Apply before then reports the error.
-      if (reask === 'Update') {
-        this.#brokenStamp = current.stamp
-        return
-      }
+      // and Apply before then reports the error. stamped, so each poll
+      // doesn't read it again.
+      if (reask === 'Update') return await this.#writeStamp(current.stamp)
       await this.#dropFileAsk()
       await this.#writeStamp(current.stamp)
       await this.#store.setSession('paused', true)

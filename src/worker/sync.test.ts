@@ -2425,94 +2425,86 @@ test(
   }
 )
 
-test(
-  "manual sync: a save while Read's question waits updates its list, with no " +
-    'focus, second window, or answer, whichever app has focus',
-  async () => {
-    const env = await newReadEnv()
-    const {writes} = env.file
-    // the editor saving, side by side with the question.
-    env.focusedWinID = noWinID
-    env.file.edit(
-      tabs`
+for (const report of Object.keys(focusReports) as FocusReport[])
+  test(
+    "manual sync: a save while Read's question waits updates its list on the " +
+      `return, with no focus, second window, or answer, ${focusReports[report]}`,
+    async () => {
+      const env = await newReadEnv()
+      const editor = newEditor(env, report)
+      await editor.focus()
+      const {reads, writes} = env.file
+      editor.save(tabs`
         https://a/ A
         https://c/ C
-        `,
-      Date.now() + 2_000
-    )
-    expect(await env.poll.tick()).toBe(true)
-    expect(env.prompts).toStrictEqual(['Open', 'Update'])
-    expect(listText(env.asked[1]!.lines)).toBe(
-      tabs`
-          Window - A
-            https://a/ A
-        +   https://c/ C␄
-        `
-    )
-    expect(env.urls()).toStrictEqual(['https://a/'])
-    expect(env.file.writes).toBe(writes)
-    // Apply pressed on the old list, before the page showed the new one.
-    await env.answer(0, true)
-    expect(env.urls()).toStrictEqual(['https://a/'])
-    expect(env.asked.length).toBe(2)
-    await env.answer(1, true)
-    expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
-    expect(env.asked.length).toBe(2)
-  }
-)
+        `)
+      await env.poll.tick()
+      expect(env.file.reads).toBe(reads)
+      await editor.returnToChromium()
+      expect(env.prompts).toStrictEqual(['Open', 'Update'])
+      expect(listText(env.asked[1]!.lines)).toBe(
+        tabs`
+            Window - A
+              https://a/ A
+          +   https://c/ C␄
+          `
+      )
+      expect(env.urls()).toStrictEqual(['https://a/'])
+      expect(env.file.writes).toBe(writes)
+      // Apply pressed on the old list, before the page showed the new one.
+      await env.answer(0, true)
+      expect(env.urls()).toStrictEqual(['https://a/'])
+      expect(env.asked.length).toBe(2)
+      await env.answer(1, true)
+      expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+      expect(env.asked.length).toBe(2)
+    }
+  )
 
-test("manual sync: Read's question is only checked with a stat until a save", async () => {
+test("manual sync: a save just after the return, eg an editor saving as it loses focus, updates Read's question, read once", async () => {
   const env = await newReadEnv()
+  const editor = newEditor(env, 'Reported')
+  await editor.focus()
+  await editor.returnToChromium()
   const {reads} = env.file
-  for (let i = 0; i < 3; i++) expect(await env.sync.checkQuestion()).toBe(true)
-  expect(env.file.reads).toBe(reads)
-  expect(env.prompts).toStrictEqual(['Open'])
-})
-
-test("manual sync: a save matching the browser leaves Read's question up, listing nothing", async () => {
-  const env = await newReadEnv()
-  env.file.edit('https://a/ A\n', Date.now() + 2_000)
-  expect(await env.sync.checkQuestion()).toBe(true)
+  editor.save('https://c/ C\n')
+  for (let i = 0; i < 3; i++) await env.poll.tick()
+  expect(env.file.reads).toBe(reads + 1)
   expect(env.prompts).toStrictEqual(['Open', 'Update'])
-  expect(env.asked[1]!.lines).toStrictEqual([])
-  expect(env.asked[1]!.origin.type).toBe('Read')
 })
 
 test(
   "manual sync: a save that doesn't parse leaves Read's question and list as " +
-    'they were, until one parses',
+    'they were, read once, until one parses',
   async () => {
     const env = await newReadEnv()
+    const editor = newEditor(env, 'Reported')
     const pending = env.session.get('pendingConfirm')
-    env.file.edit('work\n', Date.now() + 2_000)
     const {reads} = env.file
-    for (let i = 0; i < 3; i++)
-      expect(await env.sync.checkQuestion()).toBe(true)
-    // once a save, not each poll, or Apply would wait behind each read.
+    editor.save('work\n')
+    for (let i = 0; i < 3; i++) await env.poll.tick()
+    // once, not each poll, or Apply would wait behind each read.
     expect(env.file.reads).toBe(reads + 1)
     expect(env.session.get('pendingConfirm')).toStrictEqual(pending)
     expect(env.prompts).toStrictEqual(['Open'])
     expect(env.problems()).toStrictEqual([])
-    env.file.edit(
-      tabs`
-        work
-          https://c/ C
-        `,
-      Date.now() + 3_000
-    )
-    await env.sync.checkQuestion()
+    editor.save(tabs`
+      work
+        https://c/ C
+      `)
+    await env.poll.tick()
     expect(listText(env.asked[1]!.lines)).toInclude('+     https://c/ C')
   }
 )
 
 test("manual sync: Apply on a save that doesn't parse reports the error and changes nothing", async () => {
   const env = await newReadEnv()
-  env.file.edit('work\n', Date.now() + 2_000)
-  await env.sync.checkQuestion()
+  newEditor(env, 'Reported').save('work\n')
+  await env.poll.tick()
   await env.answer(0, true)
   expect(env.problems()).toStrictEqual(['Parse 1 E1 work'])
   expect(env.urls()).toStrictEqual(['https://a/'])
-  expect(await env.sync.checkQuestion()).toBe(false)
+  expect(env.session.has('pendingConfirm')).toBe(false)
 })
 
 for (const row of [
@@ -2532,13 +2524,14 @@ for (const row of [
     setup: async (env: Env) => void (await env.removePrompt())
   }
 ])
-  test(`manual sync: with ${row.name} waiting, a poll reads no save, and polling stops`, async () => {
+  test(`manual sync: with ${row.name} waiting, a return reads no save, and polling stops`, async () => {
     const env = await newReadEnv()
     await row.setup(env)
     const {reads} = env.file
     const asks = env.asked.length
-    env.file.edit('https://c/ C\n', Date.now() + 2_000)
-    expect(await env.poll.tick()).toBe(false)
+    newEditor(env, 'Reported').save('https://c/ C\n')
+    await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    expect(await env.sync.autoSyncFile()).toBeUndefined()
     expect(env.file.reads).toBe(reads)
     expect(env.asked.length).toBe(asks)
     expect(env.urls()).toStrictEqual(['https://a/'])
@@ -2549,31 +2542,22 @@ test(
     'one that leaves nothing to change still waits for Apply',
   async () => {
     const env = await newManualSyncEnv('https://a/ A\n')
-    env.file.edit(
-      tabs`
-        https://a/ A
-        https://b/ B
-        `,
-      Date.now() + 1_000
-    )
+    const editor = newEditor(env, 'Reported')
+    editor.save(tabs`
+      https://a/ A
+      https://b/ B
+      `)
     await env.sync.endManualSync()
-    env.file.edit(
-      tabs`
-        https://a/ A
-        https://c/ C
-        `,
-      Date.now() + 2_000
-    )
-    expect(await env.poll.tick()).toBe(true)
+    editor.save(tabs`
+      https://a/ A
+      https://c/ C
+      `)
+    await env.poll.tick()
     expect(listText(env.asked[1]!.lines)).toInclude('+   https://c/ C')
-    env.file.edit('https://a/ A\n', Date.now() + 3_000)
-    expect(await env.poll.tick()).toBe(true)
+    editor.save('https://a/ A\n')
+    await env.poll.tick()
     expect(env.prompts).toStrictEqual(['Open', 'Update', 'Update'])
-    expect(env.asked.map(asked => asked.origin.type)).toStrictEqual([
-      'EndManualSync',
-      'EndManualSync',
-      'EndManualSync'
-    ])
+    expect(env.asked[2]!.origin.type).toBe('EndManualSync')
     expect(env.asked[2]!.lines).toStrictEqual([])
     expect(env.local.get('manualSyncOnly')).toBe(true)
     await env.answer(2, true)
@@ -2586,18 +2570,11 @@ test(
 test("manual sync: a save found as the X closes Read's question opens no other window", async () => {
   const env = await newReadEnv()
   env.closePrompt()
-  env.file.edit('https://c/ C\n', Date.now() + 2_000)
-  await env.sync.checkQuestion()
+  newEditor(env, 'Reported').save('https://c/ C\n')
+  await env.poll.tick()
   expect(env.prompts).toStrictEqual(['Open'])
   expect(env.session.has('pendingConfirm')).toBe(false)
   expect(env.local.has('handle')).toBe(true)
-})
-
-test("manual sync: a restarted worker still updates Read's question", async () => {
-  const env = await newReadEnv()
-  env.file.edit('https://c/ C\n', Date.now() + 2_000)
-  expect(await env.restartWorker().checkQuestion()).toBe(true)
-  expect(listText(env.asked.at(-1)!.lines)).toInclude('+   https://c/ C')
 })
 
 test(

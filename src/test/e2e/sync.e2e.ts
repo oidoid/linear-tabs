@@ -2024,8 +2024,8 @@ test(
 )
 
 test(
-  "manual sync: a save updates Read File…'s waiting question within a " +
-    'second, in the same window',
+  "manual sync: a save updates Read File…'s waiting question on returning to " +
+    'Chromium, in the same window',
   async () => {
     await pick('https://a.test/ A\n')
     await waitForTabs([['https://a.test/']])
@@ -2063,17 +2063,19 @@ test(
       https://a.test/ A
       https://c.test/ C
       `)
-    const savedAt = performance.now()
+    // past a poll: nothing is read while away.
+    await Bun.sleep(focusPollMillis + 500)
+    expect((await confirmText(confirm)).lines.at(-1)).toBe(
+      '+   https://b.test/ B'
+    )
+    // seen only by the poll, as with a page focused.
+    await chromium.focusUnreported(await chromium.normalWinID())
     await waitFor(
       async () =>
         (await confirmText(confirm)).lines.at(-1) === '+   https://c.test/ C' ||
         undefined,
       'the question to list the save'
     )
-    const millis = Math.round(performance.now() - savedAt)
-    console.info(`save → Read File…'s question: ${millis} ms`)
-    // a poll a second, plus slack for a slow machine.
-    expect(millis).toBeLessThan(focusPollMillis + 1_500)
     expect(await countWins()).toBe(wins)
     expect(await chromium.evalWorker(`globalThis.focusCalls`)).toBe(0)
     expect(await chromium.tabs()).toEqual([['https://a.test/']])
