@@ -102,6 +102,7 @@ export class Chromium {
   #extensionID: string = ''
   #worker: string = ''
   #workerTarget: string = ''
+  #enabled: boolean = true
   #page: string = ''
   /**
    * the window the worker's `windows.getLastFocused()` reports focused, or -1
@@ -194,19 +195,23 @@ export class Chromium {
    * starts.
    */
   async stopWorker(): Promise<void> {
-    const workerTarget = async (): Promise<string | undefined> =>
-      (await this.#send('Target.getTargets', {})).result?.targetInfos?.find(
-        info =>
-          info.type === 'service_worker' &&
-          info.url.startsWith(`chrome-extension://${this.#extensionID}/`)
-      )?.targetId
-    const target = await workerTarget()
-    if (!target) throw Error('no worker to stop')
-    await this.#send('Target.closeTarget', {targetId: target})
-    await waitFor(
-      async () => (await workerTarget()) == null || undefined,
-      'the worker to stop'
-    )
+    await this.evalWorker('globalThis.stale = true')
+    await this.#send('Target.closeTarget', {targetId: this.#workerTarget})
+    // a waiting event can start the next worker at once, under the same target
+    // and session, so either no worker or an unmarked one means it stopped.
+    await waitFor(async () => {
+      if (
+        !(await this.targets()).some(
+          target => target.targetId === this.#workerTarget
+        )
+      )
+        return true
+      // unanswered if the worker stops meanwhile.
+      return await Promise.race([
+        this.evalWorker('!globalThis.stale'),
+        Bun.sleep(500)
+      ])
+    }, 'the worker to stop')
   }
 
   /**
@@ -230,6 +235,21 @@ export class Chromium {
         undefined
       )
     }, 'the old worker to stop')
+    await this.#attachWorker()
+    await this.#openOptions()
+  }
+
+  /**
+   * turns the extension off, as its switch in chrome://extensions does: its
+   * worker stops and its pages close, and `restart()` leaves it off.
+   */
+  async disableExtension(): Promise<void> {
+    await this.#setEnabled(false)
+  }
+
+  /** turns the extension on again, which reports no start event. */
+  async enableExtension(): Promise<void> {
+    await this.#setEnabled(true)
     await this.#attachWorker()
     await this.#openOptions()
   }
@@ -729,6 +749,7 @@ export class Chromium {
       })
       if (rsp.error) throw Error(rsp.error.message)
     }
+    if (!this.#enabled) return
     await this.#attachWorker()
     await this.#openOptions()
   }
@@ -779,6 +800,16 @@ export class Chromium {
     await this.evalWorker(
       `chrome.windows.getLastFocused = async () => (${win}), undefined`
     )
+  }
+
+  async #setEnabled(enabled: boolean): Promise<void> {
+    const extensions = await this.openPage('chrome://extensions/')
+    await this.evalIn(
+      extensions,
+      `chrome.management.setEnabled('${this.#extensionID}', ${enabled})`
+    )
+    this.#enabled = enabled
+    await this.closePage('chrome://extensions/')
   }
 
   async #openOptions(): Promise<void> {

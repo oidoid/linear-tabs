@@ -562,6 +562,86 @@ for (const [session, restoreSession] of [
     )
 
 test(
+  'restart: Open File… allowing the file again opens its tabs, rather than ' +
+    'emptying it',
+  async () => {
+    using server = new RedirectServer()
+    const text = server.toURLs('/a T\n/b T\n/to T\n')
+    await pickAndQuit(text)
+    await chromium.restart()
+    // Chromium never drops access to the harness's file, so this fakes it,
+    // before the startup read, which waits for session restore.
+    await chromium.evalWorker(
+      `globalThis.query = FileSystemHandle.prototype.queryPermission; FileSystemHandle.prototype.queryPermission = async () => 'prompt'; 0`
+    )
+    await Bun.sleep(settleMillis * 2)
+    await chromium.evalWorker(
+      `FileSystemHandle.prototype.queryPermission = globalThis.query; 0`
+    )
+    await chromium.sendMsg({type: 'Regranted'})
+    await expectFileWon(server, text)
+  },
+  testTimeoutMillis
+)
+
+test(
+  'restart: a worker stopped while session restore settles leaves the next ' +
+    'one to open the tabs',
+  async () => {
+    using server = new RedirectServer()
+    const text = server.toURLs('/a T\n/b T\n/to T\n')
+    await pickAndQuit(text)
+    await chromium.restart()
+    await chromium.stopWorker()
+    // any tab event starts the next one.
+    await chromium.evalPage(
+      `chrome.tabs.query({windowType: 'normal'}).then(([tab]) => chrome.tabs.update(tab.id, {pinned: true})).then(() => 0)`
+    )
+    await chromium.reattachWorker()
+    await expectFileWon(server, text)
+  },
+  testTimeoutMillis
+)
+
+for (const [session, restoreSession] of [
+  ['a new tab page', false],
+  ['the last session', true]
+] as const)
+  test(
+    'restart: the extension turned off while a question waits, then on after ' +
+      `Chromium opens ${session}, asks again`,
+    async () => {
+      await chromium[Symbol.asyncDispose]()
+      chromium = await Chromium.launch({restoreSession})
+      using server = new RedirectServer()
+      await pick(server.toURLs('/a T\n'))
+      await waitForFile(now => now === server.toURLs('/a T\n'))
+      await chromium.waitForQuiet()
+      const paths = Array.from({length: 12}, (_, i) => `/${i}`)
+      const text = server.toURLs(paths.map(path => `${path} T\n`).join(''))
+      await chromium.writeFile(text)
+      await chromium.resume()
+      await attachPrompt()
+      await chromium.disableExtension()
+      await chromium.quit()
+      await chromium.restart()
+      await chromium.enableExtension()
+      const confirm = await attachPrompt()
+      expect(await chromium.readFile()).toBe(text)
+      await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+      await waitFor(
+        async () =>
+          Bun.deepEquals(server.toPaths(await chromium.tabs()), [paths]) ||
+          undefined,
+        'the tabs',
+        writeTimeoutMillis
+      )
+      await waitForFile(now => now === text)
+    },
+    testTimeoutMillis
+  )
+
+test(
   "restart: a restored tab keeps its file's title until its page has one",
   async () => {
     await chromium[Symbol.asyncDispose]()
@@ -592,6 +672,31 @@ test(
   },
   testTimeoutMillis
 )
+
+/** the browser and file hold text's tabs, past any late change. */
+async function expectFileWon(
+  server: Readonly<RedirectServer>,
+  text: string
+): Promise<void> {
+  await waitFor(
+    async () => (await chromium.tabs()).flat().length === 3 || undefined,
+    'the tabs',
+    writeTimeoutMillis
+  )
+  await Bun.sleep(settleMillis)
+  await settle()
+  await waitForFile(now => now === text)
+  expect(server.toPaths(await chromium.tabs())).toEqual([['/a', '/b', '/to']])
+}
+
+/** syncs text, then quits, to start again with only a new tab page. */
+async function pickAndQuit(text: string): Promise<void> {
+  await allowBigOpens()
+  await pick(text)
+  await waitForFile(now => now === text)
+  await chromium.waitForQuiet()
+  await chromium.quit()
+}
 
 /** the prompt window, once its buttons work. */
 async function attachPrompt(): Promise<string> {
