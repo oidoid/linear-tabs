@@ -1,6 +1,10 @@
 // each src/test/fixtures/<name>.in.tabs reads as <name>.want.text, in
 // the reading notation, and writes back as <name>.written.tabs or else as
 // itself normalized.
+//
+// written-by-0.1.3 is what 0.1.3's own `merge()` and `serialize()` wrote for a
+// browser, and its want is 0.1.3's reading, so a file from it still reads the
+// same.
 import {test} from 'bun:test'
 import {expectExample, readMarkers} from '../test/examples.ts'
 

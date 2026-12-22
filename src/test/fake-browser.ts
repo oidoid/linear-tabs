@@ -11,6 +11,8 @@ export type FakeTab = {
   title: string
   pinned: boolean
   groupID: number
+  /** still loading, so FakeChrome reports only a pending URL, and no title. */
+  loading?: boolean
 }
 
 /** what Chromium reports for a tab opened with no URL. */
