@@ -65,6 +65,66 @@ test(
   }
 )
 
+for (const row of [
+  {name: 'a note above its tabs', in: 'Work: Q3\n  note\n  https://a/ A\n'},
+  {name: 'a host with no scheme', in: 'Work: Q3\n  b.test\n  https://a/ A\n'},
+  {name: 'its tab not indented', in: 'Work: Q3\nhttps://a/ A\n'},
+  {name: 'its tab deleted', in: 'Work: Q3\n'}
+] as const)
+  test(`sync: Work: Q3 with ${row.name} pauses, and closes and opens nothing`, async () => {
+    const env = new Env('https://a/ A\n', 'Work: Q3\n  https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    const tabs = env.tabs()
+    expect(tabs).toStrictEqual(['[Work: Q3] https://a/'])
+    env.file.edit(row.in, Date.now() + 1_000)
+    await env.sync.readFromFile('Force')
+    expect(env.tabs()).toStrictEqual(tabs)
+    expect(env.problems()).toHaveLength(1)
+    expect(env.file.text).toBe(row.in)
+  })
+
+for (const row of [
+  {
+    in: 'Work:\n  note\n  https://a/ A\n  https://b/ B\n',
+    problems: ['Parse 2 E2   note'],
+    want: ['[Work:] https://a/', '[Work:] https://b/']
+  },
+  // with no URL under it, Work: is a tab.
+  {
+    in: 'Work:\nhttps://a/ A\n  https://b/ B\n',
+    problems: [],
+    want: ['work:', 'https://a/']
+  },
+  {in: 'Work:\n  a.test\n', problems: [], want: ['work:']}
+] as const)
+  test(`sync: a Work: group edited to ${JSON.stringify(row.in)}`, async () => {
+    const env = new Env(
+      'https://a/ A\nhttps://b/ B\n',
+      'Work:\n  https://a/ A\n  https://b/ B\n'
+    )
+    await env.sync.readFromFile('Force')
+    expect(env.tabs()).toStrictEqual([
+      '[Work:] https://a/',
+      '[Work:] https://b/'
+    ])
+    env.file.edit(row.in, Date.now() + 1_000)
+    await env.sync.readFromFile('Force')
+    expect(env.tabs()).toStrictEqual([...row.want])
+    expect(env.problems()).toStrictEqual([...row.problems])
+  })
+
+test('sync: a tab that is only a scheme is written, and its line deleted closes it', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  await env.browser.createTab(env.browser.wins[0]!.id, 'data:')
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  expect(env.file.text).toBe('https://a/ A\ndata:\n')
+  env.file.edit('https://a/ A\n', Date.now() + 1_000)
+  await env.sync.readFromFile('Force')
+  expect(env.urls()).toStrictEqual(['https://a/'])
+})
+
 test("sync: a newer browser change never overwrites a save that doesn't parse", async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')

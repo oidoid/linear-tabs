@@ -68,6 +68,17 @@ test('three-way: edits to neighboring tabs both apply', () => {
   })
 })
 
+for (const name of ['Work: Q3', 'Work:\tQ3', 'Work:\u00a0Q3', 'Work:'])
+  test(`three-way: ${JSON.stringify(name)} is a heading, so edits to its tabs merge`, () => {
+    const named = base.replace('Work', name)
+    const file = named.replace('/ A', '/ A\n    note')
+    const browser = named.replace('  https://b.example/ B\n', '')
+    expect(merge3(named, file, browser)).toStrictEqual({
+      text: browser.replace('/ A', '/ A\n    note'),
+      lost: []
+    })
+  })
+
 test('three-way: closing two tabs while the file edits one closes the other', () => {
   const tabs = 'https://a/ A\nhttps://b/ B\nhttps://c/ C\n'
   const file = 'https://a/ A\nhttps://b/ B\n  keep\nhttps://c/ C\n'
@@ -167,6 +178,13 @@ test('three-way: a tab the browser moved, untouched by the file, moves', () => {
   expect(merge3(base, base, browser).text).toBe(browser)
 })
 
+test('three-way: both sides changing a tab that is only a scheme is a conflict', () => {
+  expect(merge3('data:\n', 'https://a/\n', 'https://b/\n')).toStrictEqual({
+    text: 'https://a/\n',
+    lost: ['https://b/']
+  })
+})
+
 test('three-way: units: a tab with its comments, a heading, or a blank', () => {
   expect(
     readUnits([
@@ -175,15 +193,22 @@ test('three-way: units: a tab with its comments, a heading, or a blank', () => {
       '    note',
       'https://b/',
       '  more',
+      'Work:',
+      '  https://d/',
+      'data:',
+      '  note',
       '',
       '  https://c/'
     ])
   ).toStrictEqual([
-    ['pin'],
-    ['  https://a/ A', '    note'],
-    ['https://b/', '  more'],
-    [''],
-    ['  https://c/']
+    {kind: 'Heading', lines: ['pin']},
+    {kind: 'Tab', lines: ['  https://a/ A', '    note']},
+    {kind: 'Tab', lines: ['https://b/', '  more']},
+    {kind: 'Heading', lines: ['Work:']},
+    {kind: 'Tab', lines: ['  https://d/']},
+    {kind: 'Tab', lines: ['data:', '  note']},
+    {kind: 'Blank', lines: ['']},
+    {kind: 'Tab', lines: ['  https://c/']}
   ])
 })
 

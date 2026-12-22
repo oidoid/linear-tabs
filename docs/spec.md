@@ -2,9 +2,9 @@
 
 A `.tabs` file is split into lines. Each line is a tab, a group name, a comment, or blank. A blank line is empty or whitespace. Line order represents visual order. An indent level is two spaces or a ⇥ (tab character).
 
-A tab is a URL, optionally followed by whitespace and a title. URLs must have any whitespace encoded (eg, `%20`), and be parseable. Titles are only for humans. Optional comments follow the lines beneath a tab, indented one level more than the tab.
+A tab is a URL, optionally followed by whitespace and a title. URLs must be parseable, have any whitespace encoded (eg, `%20`), and have a nonwhitespace character right after the scheme's colon, so `about:blank` starts a tab and `Work: Q3` doesn't. A line that's only a scheme, eg `data:` or `Work:`, is a tab unless a line under it starts with a URL, which makes it a group name. Titles are only for humans. Optional comments follow the lines beneath a tab, indented one level more than the tab.
 
-At indent zero, a line that starts with a URL is a tab, and any other line is a group name. A group's tabs follow it, indented one level. Groups must have at least one tab and don't nest. A group's name is optional: a blank line followed by indented tabs is an unnamed group.
+At indent zero, a line that starts with a URL is a tab, and any other line is a group name, eg `Work: Q3`. A group's tabs follow it, indented one level. Groups must have at least one tab and don't nest. A group's name is optional: a blank line followed by indented tabs is an unnamed group.
 
 Pinned tabs must appear as the first group within a window, named "pin" (case-insensitive).
 
@@ -40,4 +40,6 @@ https://h.example.com Example H in a New Window
 - A lone space in an indent is half a level, and a ⇥ is always a whole one. A line with a half level is an error (E3), except a comment, which keeps the whitespace past its level as part of its text.
 - Comments and formatting are preserved on write for unchanged windows, tabs, and tab groups, except for normalization.
 - A window that starts with an unnamed group needs at least two blank lines before it. The first window starts with one by indenting the file's first line.
-- In group names, `\` escapes the next character, so `Work\:` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.
+- In group names, `\` escapes the next character, so `Todo\:later` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.
+- A tab that's only a scheme, eg `data:`, is written without its title, since `data: Title` is a group name.
+- Under a tab that's only a scheme, a comment that starts with a URL would make it a group name, so it's written with a `\` first, eg `\https://example.com`. The `\` stays part of the comment.

@@ -63,6 +63,11 @@ export function parseURL(text: string): string | undefined {
   return url.href
 }
 
+/** whether text is a URL that's only a scheme, eg `data:` or `Work:`. */
+export function isScheme(text: string): boolean {
+  return /^[^:]+:$/.test(text) && isURL(text)
+}
+
 /** host heuristic for E1 and E2: a first word with a dot between characters. */
 export function isLikeHost(word: string): boolean {
   return /[^.\s]\.[^.\s]/.test(word)

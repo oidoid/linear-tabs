@@ -1,6 +1,5 @@
-import {readIndentLvl} from './parse.ts'
+import {isTabAt, readIndentLvl} from './parse.ts'
 import {commonLines} from './text-diff.ts'
-import {isURL} from './url.ts'
 
 /** the file and the browser merged, as lines without endings. */
 export type Merged = {
@@ -16,11 +15,17 @@ export type Merged = {
 export type Lost = {base: string[]; browser: string[]}
 
 /**
+ * lines that change together: a tab and its comments, a group heading, or a
+ * blank line. the kind is kept, since `Work:` alone may be a tab or a heading.
+ */
+export type Unit = {kind: 'Tab' | 'Heading' | 'Blank'; lines: string[]}
+
+/**
  * a run of base units replaced by one side: [lo, hi) becomes units. span is
  * how far it reaches for conflicts: a deleted group heading reaches over its
  * group, since a tab edited or added there needs the group.
  */
-type Hunk = {lo: number; hi: number; units: string[][]; span: number}
+type Hunk = {lo: number; hi: number; units: Unit[]; span: number}
 
 /**
  * merges each side's changes since base, line lists in the same indent:
@@ -59,8 +64,8 @@ export function mergeThreeWay(
     if (same) continue
     if (!titlesOnly(bases.slice(hunk.lo, hunk.hi), hunk.units))
       lost.push({
-        base: bases.slice(hunk.lo, hunk.hi).flat(),
-        browser: hunk.units.flat()
+        base: linesOf(bases.slice(hunk.lo, hunk.hi)),
+        browser: linesOf(hunk.units)
       })
   }
   // a tab the browser moved, out of a unit the file won, stays where the
@@ -68,9 +73,9 @@ export function mergeThreeWay(
   for (const hunk of kept)
     hunk.units = hunk.units.filter(unit => {
       const at = stayed.indexOf(tabKeyOf(unit))
-      if (at < 0 || !isTab(unit[0]!)) return true
+      if (at < 0 || unit.kind !== 'Tab') return true
       stayed.splice(at, 1)
-      lost.push({base: [], browser: unit})
+      lost.push({base: [], browser: unit.lines})
       return false
     })
   const hunks = [
@@ -87,29 +92,30 @@ export function mergeThreeWay(
   const lines: string[] = []
   let at = 0
   for (const {hunk} of hunks) {
-    lines.push(...bases.slice(at, hunk.lo).flat(), ...hunk.units.flat())
+    lines.push(...linesOf(bases.slice(at, hunk.lo)), ...linesOf(hunk.units))
     at = Math.max(at, hunk.hi)
   }
-  lines.push(...bases.slice(at).flat())
+  lines.push(...linesOf(bases.slice(at)))
   return {lines, lost}
 }
 
-/**
- * splits lines into units: a tab with its comments, the lines indented
- * under it; a group heading; or a blank line.
- */
-export function readUnits(lines: readonly string[]): string[][] {
-  const units: string[][] = []
+export function readUnits(lines: readonly string[]): Unit[] {
+  const units: Unit[] = []
   for (let i = 0; i < lines.length; i++) {
-    const unit = [lines[i]!]
-    if (isTab(lines[i]!)) {
+    const kind = isBlank(lines[i]!)
+      ? 'Blank'
+      : isTabAt(lines, i)
+        ? 'Tab'
+        : 'Heading'
+    const unit: Unit = {kind, lines: [lines[i]!]}
+    if (kind === 'Tab') {
       const lvl = readIndentLvl(lines[i]!)
       while (
         i + 1 < lines.length &&
         !isBlank(lines[i + 1]!) &&
         readIndentLvl(lines[i + 1]!) > lvl
       )
-        unit.push(lines[++i]!)
+        unit.lines.push(lines[++i]!)
     }
     units.push(unit)
   }
@@ -117,10 +123,7 @@ export function readUnits(lines: readonly string[]): string[][] {
 }
 
 /** each side's changes from base, a unit at a time where they line up. */
-function readHunks(
-  bases: readonly string[][],
-  news: readonly string[][]
-): Hunk[] {
+function readHunks(bases: readonly Unit[], news: readonly Unit[]): Hunk[] {
   const hunks: Hunk[] = []
   let i = 0
   let j = 0
@@ -146,17 +149,18 @@ function readHunks(
  */
 function pushRun(
   hunks: Hunk[],
-  bases: readonly string[][],
+  bases: readonly Unit[],
   lo: number,
   hi: number,
-  units: string[][]
+  units: Unit[]
 ): void {
   let i = lo
   let j = 0
   for (const [baseAt, newAt] of [
-    ...commonLines(bases.slice(lo, hi).map(kindOf), units.map(kindOf)).map(
-      ([baseAt, newAt]) => [lo + baseAt, newAt] as const
-    ),
+    ...commonLines(
+      bases.slice(lo, hi).map(unit => unit.kind),
+      units.map(unit => unit.kind)
+    ).map(([baseAt, newAt]) => [lo + baseAt, newAt] as const),
     [hi, units.length] as const
   ]) {
     for (; i < baseAt; i++) hunks.push(readHunk(bases, i, i + 1, []))
@@ -168,10 +172,10 @@ function pushRun(
 }
 
 function readHunk(
-  bases: readonly string[][],
+  bases: readonly Unit[],
   lo: number,
   hi: number,
-  units: string[][]
+  units: Unit[]
 ): Hunk {
   let span = hi
   // a heading renamed in place keeps its group.
@@ -200,7 +204,7 @@ function clashes(fileHunk: Readonly<Hunk>, hunk: Readonly<Hunk>): boolean {
  */
 function continues(hunk: Readonly<Hunk>, other: Readonly<Hunk>): boolean {
   const deletes = !other.units.length || other.span > other.hi
-  const first = hunk.units[0]?.[0]
+  const first = hunk.units[0]?.lines[0]
   return (
     deletes &&
     other.hi > other.lo &&
@@ -220,10 +224,7 @@ function sameHunk(l: Readonly<Hunk>, r: Readonly<Hunk>): boolean {
 }
 
 /** whether units changed only their tabs' titles, which never win. */
-function titlesOnly(
-  olds: readonly string[][],
-  news: readonly string[][]
-): boolean {
+function titlesOnly(olds: readonly Unit[], news: readonly Unit[]): boolean {
   return (
     olds.length === news.length &&
     olds.every((unit, i) => keyOf(unit, true) === keyOf(news[i]!, true))
@@ -231,49 +232,48 @@ function titlesOnly(
 }
 
 /** a unit as one string, optionally with its tab's title left out. */
-function keyOf(unit: readonly string[], untitled: boolean = false): string {
-  const [first, ...rest] = unit
-  const head = untitled && isTab(first!) ? /^\s*\S+/.exec(first!)![0] : first!
+function keyOf(unit: Readonly<Unit>, untitled: boolean = false): string {
+  const [first, ...rest] = unit.lines
+  const head =
+    untitled && unit.kind === 'Tab' ? /^\s*\S+/.exec(first!)![0] : first!
   return [head, ...rest].join('\n')
 }
 
 /** a tab's line without its indent, which a move may change. */
-function tabKeyOf(unit: readonly string[]): string {
-  return unit[0]!.trimStart()
+function tabKeyOf(unit: Readonly<Unit>): string {
+  return unit.lines[0]!.trimStart()
 }
 
 /** a group's name line, or the blank line opening an unnamed group. */
-function isHeading(units: readonly string[][], k: number): boolean {
-  const ln = units[k]![0]!
-  if (isBlank(ln)) {
-    const next = units[k + 1]?.[0]
-    return next != null && !isBlank(next) && readIndentLvl(next) >= 1
+function isHeading(units: readonly Unit[], k: number): boolean {
+  const {kind, lines} = units[k]!
+  if (kind === 'Blank') {
+    const next = units[k + 1]
+    return (
+      next != null &&
+      next.kind !== 'Blank' &&
+      readIndentLvl(next.lines[0]!) >= 1
+    )
   }
-  return readIndentLvl(ln) === 0 && !isTab(ln)
+  return kind === 'Heading' && readIndentLvl(lines[0]!) === 0
 }
 
 /** the end of the group headed at k: past its indented units. */
-function groupEnd(units: readonly string[][], k: number): number {
+function groupEnd(units: readonly Unit[], k: number): number {
   let end = k + 1
   while (
     end < units.length &&
-    !isBlank(units[end]![0]!) &&
-    readIndentLvl(units[end]![0]!) >= 1
+    units[end]!.kind !== 'Blank' &&
+    readIndentLvl(units[end]!.lines[0]!) >= 1
   )
     end++
   return end
 }
 
-function kindOf(unit: readonly string[]): string {
-  const ln = unit[0]!
-  return isBlank(ln) ? 'Blank' : isTab(ln) ? 'Tab' : 'Heading'
-}
-
-function isTab(ln: string): boolean {
-  const word = /^\s*(\S+)/.exec(ln)?.[1]
-  return word != null && isURL(word)
-}
-
 function isBlank(ln: string): boolean {
   return !ln.trim()
+}
+
+function linesOf(units: readonly Unit[]): string[] {
+  return units.flatMap(unit => unit.lines)
 }

@@ -12,7 +12,7 @@ import type {
   Tab,
   Win
 } from './model.ts'
-import {isLikeHost, isURL, newTabURL, parseURL} from './url.ts'
+import {isLikeHost, isScheme, isURL, newTabURL, parseURL} from './url.ts'
 
 /** a line of the file, with its indent read. */
 type RawLine = {
@@ -64,6 +64,7 @@ export function parse(text: string): ParseResult {
 /** reads non-blank lines and runs of blank lines into windows. */
 class Parser {
   readonly #lines: readonly RawLine[]
+  readonly #rawTexts: readonly string[]
   readonly #errors: ParseError[] = []
   readonly #wins: Win[] = []
   #gap: Line[] = []
@@ -72,6 +73,7 @@ class Parser {
 
   constructor(lines: readonly RawLine[]) {
     this.#lines = lines
+    this.#rawTexts = lines.map(ln => ln.rawText)
   }
 
   parse(): ParseResult {
@@ -148,7 +150,7 @@ class Parser {
         'E3',
         'uneven indent: a level is two spaces or one tab'
       )
-    const tabLine = readTabLine(ln.line.text)
+    const tabLine = readTabLine(this.#rawTexts, ln)
     if (!tabLine) {
       const hint = isLikeHost(firstWord(ln.line.text)) ? hostHint : ''
       return this.#report(
@@ -184,7 +186,7 @@ class Parser {
 
   #readTopLine(ln: Readonly<RawLine>): void {
     this.#close()
-    const tabLine = readTabLine(ln.rawText)
+    const tabLine = readTabLine(this.#rawTexts, ln)
     if (tabLine) {
       const comments: Comment[] = []
       this.#nodes.push({type: 'Tab', line: ln.line, ...tabLine, comments})
@@ -264,6 +266,32 @@ export function readIndent(
   return {indentLvl, indent: raw.slice(0, i)}
 }
 
+/**
+ * whether a line starts with a URL, so it's a tab where one fits. a line that's
+ * only a scheme, eg `Work:`, is a group name if any line under it does too.
+ */
+export function isTabAt(lines: readonly string[], i: number): boolean {
+  if (!startsWithURL(lines[i]!)) return false
+  if (!isScheme(lines[i]!.trim())) return true
+  const lvl = readIndentLvl(lines[i]!)
+  for (let j = i + 1; j < lines.length; j++) {
+    // a blank line has no level.
+    if (!trimEnd(lines[j]!) || readIndentLvl(lines[j]!) <= lvl) break
+    if (startsWithURL(lines[j]!)) return false
+  }
+  return true
+}
+
+/**
+ * a URL needs a nonwhitespace character right after its scheme's colon, unless
+ * the scheme is the whole line: `Work: Q3` is always a group name.
+ */
+export function startsWithURL(ln: string): boolean {
+  const text = trimEnd(ln.replace(/^[ \t]+/, ''))
+  const word = firstWord(text)
+  return isURL(word) && (!isScheme(word) || word === text)
+}
+
 /** reads a group heading's name: trailing whitespace dropped, escapes read. */
 function readGroupName(raw: string): string {
   return trimEnd(raw).replace(/\\(.)/gs, '$1')
@@ -334,9 +362,13 @@ function newEmptyDoc(eol: EOL): Doc {
   }
 }
 
-function readTabLine(text: string): TabLine | undefined {
+function readTabLine(
+  rawTexts: readonly string[],
+  ln: Readonly<RawLine>
+): TabLine | undefined {
+  if (!isTabAt(rawTexts, ln.num - 1)) return
+  const {text} = ln.line
   const word = firstWord(text)
-  if (!isURL(word)) return
   const url = parseURL(word)
   if (url == null) return
   return {url, title: trimEnd(text.slice(word.length).replace(/^[ \t]+/, ''))}

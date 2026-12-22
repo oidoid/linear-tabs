@@ -284,6 +284,10 @@ test(
     const names = [
       'Work:',
       'Todo: later',
+      'File: taxes',
+      'Todo:later',
+      'localhost:3000',
+      'C:\\dev',
       'https://x.example/ notes',
       'Pin',
       'a\\b',
@@ -301,8 +305,12 @@ test(
     )
     const text = serialize(merge(undefined, snap, new Map(), new Map()))
     expect(text.split('\n').filter(ln => !ln.startsWith(' '))).toStrictEqual([
-      'Work\\:',
-      'Todo\\: later',
+      'Work:',
+      'Todo: later',
+      'File: taxes',
+      'Todo\\:later',
+      'localhost\\:3000',
+      'C\\:\\\\dev',
       'https\\://x.example/ notes',
       '\\Pin',
       'a\\\\b',
@@ -317,6 +325,75 @@ test(
     ).toStrictEqual(names.map(name => [name, false]))
   }
 )
+
+test('writing: comment escapes: only where a comment would read as a tab', () => {
+  const comments = [
+    'https://ref/ see',
+    '  https://deep/',
+    'hello:',
+    'example.com',
+    'TODO: x',
+    '\\https://old/',
+    '\\ old'
+  ]
+  const snap = snapOf(
+    [
+      [
+        {url: 'https://a/', title: ''},
+        {url: 'data:', title: 'data: page'},
+        {url: 'https://b/', title: ''},
+        {url: 'https://c/', title: '', groupID: 9},
+        {url: 'work:', title: '', groupID: 9},
+        {url: 'https://d/', title: ''}
+      ]
+    ],
+    [[9, 'Work:']]
+  )
+  const text = serialize(
+    merge(
+      undefined,
+      snap,
+      new Map(
+        snap.wins[0]!.tabs.map(tab => [
+          tab.id,
+          comments.map(text => ({line: {indent: '  ', text}, text}))
+        ])
+      ),
+      new Map()
+    )
+  )
+  const escaped = [
+    '\\https://ref/ see',
+    '  \\https://deep/',
+    '\\hello:',
+    'example.com',
+    'TODO: x',
+    '\\https://old/',
+    '\\ old'
+  ]
+  const want = (indent: string, url: string, texts: string[]): string[] => [
+    indent + url,
+    ...texts.map(text => `${indent}  ${text}`)
+  ]
+  expect(text.split('\n')).toStrictEqual([
+    ...want('', 'https://a/', comments),
+    ...want('', 'data:', escaped),
+    ...want('', 'https://b/', comments),
+    'Work:',
+    ...want('  ', 'https://c/', comments),
+    ...want('  ', 'work:', escaped),
+    ...want('', 'https://d/', comments),
+    ''
+  ])
+  const doc = read(text)
+  expect(serialize(merge(doc, snap, new Map(), new Map()))).toBe(text)
+})
+
+test('writing: group escapes: one no longer needed is kept', async () => {
+  expect(
+    await write('Work\\: Q3\n  https://a/ A\n', 'Work: Q3\n  https://a/ A2\n')
+  ).toBe('Work\\: Q3\n  https://a/ A2\n')
+})
 
 test(
   'writing: group escapes: an ordinary group named pin that becomes first ' +

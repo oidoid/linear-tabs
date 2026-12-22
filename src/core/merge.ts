@@ -12,8 +12,8 @@ import type {
   WinSnap
 } from './model.ts'
 import {noGroupID} from './model.ts'
-import {readIndent, trimEnd} from './parse.ts'
-import {isNewTab, isURL, newTabURL} from './url.ts'
+import {readIndent, startsWithURL, trimEnd} from './parse.ts'
+import {isNewTab, isScheme, isURL, newTabURL} from './url.ts'
 
 /** what a session remembers about the file, by browser ID. */
 export type Session = {
@@ -193,7 +193,9 @@ function sameTabURL(l: string, r: string): boolean {
 export function escapeGroupName(name: string): string {
   let text = name.replaceAll('\\', '\\\\')
   const word = /^[^ \t]*/.exec(text)![0]
-  if (isURL(word)) text = word.replaceAll(':', '\\:') + text.slice(word.length)
+  // a group always has a tab under it, so `Work:` reads back as a name.
+  if (isURL(word) && !isScheme(word))
+    text = word.replaceAll(':', '\\:') + text.slice(word.length)
   return text.toLowerCase() === 'pin' ? `\\${text}` : text
 }
 
@@ -226,8 +228,13 @@ function markLoneNewTab(wins: Win[], unit: string): Win[] {
 
 /** a tab's line as the file writes it: the URL, then its cleaned title. */
 export function tabLineText(url: string, title: string): string {
-  const name = cleanName(title)
+  const name = cleanTitle(url, title)
   return name ? `${url} ${name}` : url
+}
+
+/** untitled if the URL is only a scheme, since `data: Title` is a group. */
+function cleanTitle(url: string, title: string): string {
+  return isScheme(url) ? '' : cleanName(title)
 }
 
 function writeTab(
@@ -237,7 +244,7 @@ function writeTab(
   prev: {tab: Tab; indentLvl: number} | undefined,
   comments: readonly Comment[] | undefined
 ): Tab {
-  const title = cleanName(tabSnap.title)
+  const title = cleanTitle(tabSnap.url, tabSnap.title)
   const indent = unit.repeat(indentLvl)
   const kept =
     prev && sameTabURL(prev.tab.url, tabSnap.url) && prev.tab.title === title
@@ -253,8 +260,25 @@ function writeTab(
     url: tabSnap.url,
     title,
     comments: (comments ?? prev?.tab.comments ?? []).map(comment =>
-      writeComment(comment, indentLvl + 1, unit)
+      writeComment(
+        isScheme(tabSnap.url) ? escapeComment(comment) : comment,
+        indentLvl + 1,
+        unit
+      )
     )
+  }
+}
+
+/**
+ * starts a URL with a backslash, since under a tab that's only a scheme, eg
+ * `data:`, it'd make the tab a group (the `writing: comment escapes:` test).
+ */
+function escapeComment(comment: Readonly<Comment>): Comment {
+  if (!startsWithURL(comment.text)) return comment
+  const escape = (text: string): string => text.replace(/^[ \t]*/, '$&\\')
+  return {
+    line: {...comment.line, text: escape(comment.line.text)},
+    text: escape(comment.text)
   }
 }
 

@@ -1,4 +1,6 @@
+import {expect, test} from 'bun:test'
 import {example, roundTrip, tabs} from '../test/examples.ts'
+import {parse} from './parse.ts'
 
 example(
   'lines: mixed endings, tab indents, and no final newline',
@@ -94,6 +96,166 @@ error 2 E1 "group \"example.com notes\" has no indented tab after it; URLs need 
 )
 
 example(
+  'lines-at-indent-0: a first word that is only a scheme starts a group name',
+  tabs`
+Work:
+  https://a.example/ A
+Work: Q3
+  about:blank
+  https://b.example/ B
+File: taxes
+  https://c.example/ C
+`,
+  tabs`
+window
+  group "Work:"
+    tab "A" https://a.example/
+  group "Work: Q3"
+    tab "" about:blank
+    tab "B" https://b.example/
+  group "File: taxes"
+    tab "C" https://c.example/
+`
+)
+
+for (const row of [
+  {in: 'Work: Q3', want: 'Work: Q3'},
+  {in: 'Work:\tQ3', want: 'Work:\tQ3'},
+  {in: 'Work:\u00a0Q3', want: 'Work:\u00a0Q3'},
+  {in: 'Work:', want: 'Work:'},
+  {in: 'Work: ', want: 'Work:'},
+  {in: 'data:', want: 'data:'},
+  {in: 'Work:Q3', want: undefined}
+] as const)
+  test(`lines-at-indent-0: ${JSON.stringify(row.in)} is a ${row.want == null ? 'tab' : 'group name'}`, () => {
+    const result = parse(`${row.in}\n  https://a/ A\n`)
+    const node = result.type === 'Doc' ? result.wins[0]?.nodes[0] : undefined
+    expect(node?.type).toBe(row.want == null ? 'Tab' : 'Group')
+    if (node?.type === 'Group') expect(node.name).toBe(row.want!)
+  })
+
+example(
+  'lines-at-indent-0: a URL with no // is a tab, even over a URL',
+  tabs`
+about:blank
+  https://a.example/
+mailto:a@example.com
+  TODO: reply
+localhost:3000
+  https://b.example/ B
+`,
+  tabs`
+window
+  tab "" about:blank
+    comment "https://a.example/"
+  tab "" mailto:a@example.com
+    comment "TODO: reply"
+  tab "" localhost:3000
+    comment "https://b.example/ B"
+`
+)
+
+example(
+  'lines-at-indent-0: Work: Q3 with its tabs deleted is E1',
+  tabs`
+https://a.example/ A
+Work: Q3
+`,
+  tabs`
+error 2 E1 "group \"Work: Q3\" has no indented tab after it"
+`
+)
+
+example(
+  'lines-at-indent-0: Work: Q3 over a tab missing its indent is E1',
+  tabs`
+Work: Q3
+https://a.example/ A
+  https://b.example/ B
+`,
+  tabs`
+error 1 E1 "group \"Work: Q3\" has no indented tab after it"
+`
+)
+
+for (const row of [
+  {in: 'data:\n', want: 'Tab'},
+  {in: 'data:\n  hello\n', want: 'Tab'},
+  {in: 'data:\n  \\\n', want: 'Tab'},
+  {in: 'data:\n  \\hello:\n', want: 'Tab'},
+  {in: 'data:\n  \\example.com\n', want: 'Tab'},
+  {in: 'data:\n  TODO: x\n', want: 'Tab'},
+  // only a URL under it makes a group, and a blank line isn't one.
+  {in: 'data:\n  \n', want: 'Tab'},
+  {in: 'data:\n\n  https://a/\n', want: 'Tab'},
+  {in: 'data:\n  hello:\n', want: 'Group'},
+  {in: 'data:\n  https://a/\n', want: 'Group'},
+  // any line under it, not just the next.
+  {in: 'data:\n  hello\n  https://a/\n', want: 'E2 line 2'},
+  {in: 'data:\n    https://a/\n', want: 'E3 line 2'},
+  {in: 'data:\n  hello\n  hello:\n', want: 'E2 line 2'}
+] as const)
+  test(`only-a-scheme: ${JSON.stringify(row.in)} is ${row.want}`, () => {
+    const result = parse(row.in)
+    expect(
+      result.type === 'Doc'
+        ? result.wins[0]!.nodes[0]!.type
+        : result.errors.map(err => `${err.code} line ${err.line}`).join()
+    ).toBe(row.want)
+  })
+
+example(
+  'only-a-scheme: lines after it at indent 0 are their own',
+  tabs`
+Work:
+https://a.example.com
+  https://b.example.com
+
+about:
+https://a.example.com
+  todo:read.
+`,
+  tabs`
+window
+  tab "" work:
+  tab "" https://a.example.com/
+    comment "https://b.example.com"
+window
+  tab "" about:
+  tab "" https://a.example.com/
+    comment "todo:read."
+`
+)
+
+example(
+  'only-a-scheme: a host with no scheme under it is a comment',
+  tabs`
+Work:
+  a.example.com
+`,
+  tabs`
+window
+  tab "" work:
+    comment "a.example.com"
+`
+)
+
+example(
+  'only-a-scheme: a tab in a group, and a group nested in one',
+  tabs`
+Work:
+  data:
+    note
+    \https://a.example/
+  data:
+    https://b.example/
+`,
+  tabs`
+error 5 E2 "expected a tab in a group: a URL, then an optional title"
+`
+)
+
+example(
   'groups: tabs at indent level 1 and comments deeper',
   tabs`
 reading
@@ -129,6 +291,19 @@ reading
 `,
   tabs`
 error 3 E2 "expected a tab in a group: a URL, then an optional title"
+`
+)
+
+example(
+  "groups: TODO: x at a tab's indent is E2",
+  tabs`
+reading
+  TODO: x
+  https://a.example/ A
+    TODO: y
+`,
+  tabs`
+error 2 E2 "expected a tab in a group: a URL, then an optional title"
 `
 )
 
@@ -242,8 +417,10 @@ a\\b and \x
   https://d.example/ D
 trailing\
   https://e.example/ E
-Todo: later
+Todo\:later
   https://f.example/ F
+Todo:later
+  https://g.example/ G
 `,
   tabs`
 window
@@ -259,8 +436,10 @@ window
     tab "D" https://d.example/
   group "trailing\\"
     tab "E" https://e.example/
-  tab "later" todo:
-    comment "https://f.example/ F"
+  group "Todo:later"
+    tab "F" https://f.example/
+  tab "" todo:later
+    comment "https://g.example/ G"
 `
 )
 
