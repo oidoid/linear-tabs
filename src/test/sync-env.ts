@@ -9,6 +9,7 @@ import {FocusPoll} from '../worker/focus-poll.ts'
 import type {Change, Confirmation, Stamp, Status} from '../worker/store.ts'
 import type {Reask, SyncFile} from '../worker/sync.ts'
 import {noWinID, Sync} from '../worker/sync.ts'
+import {tabs} from './examples.ts'
 import type {FakeWin} from './fake-browser.ts'
 import {FakeBrowser} from './fake-browser.ts'
 import {FakeChrome} from './fake-chrome.ts'
@@ -28,10 +29,16 @@ export async function restoreApproved(
 
 /** a Restore's question waiting: a stays, b closes, and c opens. */
 export async function newRestoreEnv(): Promise<Env> {
-  const text = 'https://a/ A\nhttps://b/ B\n'
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
   const env = new Env(text, text)
   await env.sync.readFromFile('Force')
-  env.backups.push('https://a/ A\nhttps://c/ C\n')
+  env.backups.push(tabs`
+    https://a/ A
+    https://c/ C
+    `)
   await env.sync.restore(0)
   return env
 }

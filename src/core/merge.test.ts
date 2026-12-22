@@ -1,4 +1,5 @@
 import {expect, test} from 'bun:test'
+import {tabs} from '../test/examples.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {diff} from './diff.ts'
 import type {Session} from './merge.ts'
@@ -11,9 +12,16 @@ import {parseURL} from './url.ts'
 test(
   'writing: unchanged nodes: keep ' + 'their raw lines, comments included',
   async () => {
-    const text =
-      'PIN\n\thttps://a/   A\n\t\t odd comment  \nhttps://b/\tB\n\tnote\n\n' +
-      '\n\thttps://c/ C\n'
+    const text = tabs`
+      PIN
+      ⇥https://a/   A
+      ⇥⇥ odd comment ␣
+      https://b/⇥B
+      ⇥note
+
+
+      ⇥https://c/ C
+      `
     expect(await write(text, text)).toBe(text)
   }
 )
@@ -23,20 +31,52 @@ test(
   async () => {
     expect(
       await write(
-        'w\n\thttps://a/ A\n\t  odd comment\nx\n\thttps://b/ B\n' +
-          'https://c/ C\n  ok\n',
-        'w\n  https://a/ A\nx\n  https://b/ B\nhttps://c/ C\n'
+        tabs`
+          w
+          ⇥https://a/ A
+          ⇥  odd comment
+          x
+          ⇥https://b/ B
+          https://c/ C
+            ok
+          `,
+        tabs`
+          w
+            https://a/ A
+          x
+            https://b/ B
+          https://c/ C
+          `
       )
     ).toBe(
-      'w\n\thttps://a/ A\n\t\todd comment\nx\n\thttps://b/ B\n' +
-        'https://c/ C\n\tok\n'
+      tabs`
+        w
+        ⇥https://a/ A
+        ⇥⇥odd comment
+        x
+        ⇥https://b/ B
+        https://c/ C
+        ⇥ok
+        `
     )
     expect(
       await write(
-        'w\n\thttps://a/ A\n  https://b/ B\n',
-        'w\n  https://a/ A\n  https://b/ B\n'
+        tabs`
+          w
+          ⇥https://a/ A
+            https://b/ B
+          `,
+        tabs`
+          w
+            https://a/ A
+            https://b/ B
+          `
       )
-    ).toBe('w\n  https://a/ A\n  https://b/ B\n')
+    ).toBe(tabs`
+      w
+        https://a/ A
+        https://b/ B
+      `)
   }
 )
 
@@ -46,15 +86,24 @@ test(
     expect(
       await write(
         'https://a/ A\r\nhttps://b/ B\r\n',
-        'https://a/ A\nhttps://new/ N\n'
+        tabs`
+          https://a/ A
+          https://new/ N
+          `
       )
     ).toBe('https://a/ A\r\nhttps://new/ N\r\n')
     expect(
       await write(
         'https://a/ A\r\nhttps://b/ B\n',
-        'https://new/ N\nhttps://a/ A\n'
+        tabs`
+          https://new/ N
+          https://a/ A
+          `
       )
-    ).toBe('https://new/ N\nhttps://a/ A\n')
+    ).toBe(tabs`
+      https://new/ N
+      https://a/ A
+      `)
   }
 )
 
@@ -62,8 +111,19 @@ test(
   'writing: line endings: a missing final newline stays missing; a new ' +
     'file ends with LF',
   async () => {
-    expect(await write('https://a/ A', 'https://a/ A\nhttps://b/ B\n')).toBe(
-      'https://a/ A\nhttps://b/ B'
+    expect(
+      await write(
+        'https://a/ A',
+        tabs`
+          https://a/ A
+          https://b/ B
+          `
+      )
+    ).toBe(
+      tabs`
+        https://a/ A
+        https://b/ B␄
+        `
     )
     expect(await write(undefined, 'https://a/ A\n')).toBe('https://a/ A\n')
   }
@@ -72,9 +132,18 @@ test(
 test(
   'writing: blank lines: leading and ' + 'trailing blank lines are dropped',
   async () => {
-    expect(await write('\n\nhttps://a/ A\n\n\n', 'https://a/ A\n')).toBe(
-      'https://a/ A\n'
-    )
+    expect(
+      await write(
+        tabs`
+
+
+          https://a/ A
+
+
+          `,
+        'https://a/ A\n'
+      )
+    ).toBe('https://a/ A\n')
   }
 )
 
@@ -96,9 +165,15 @@ for (const row of [
   })
 
 test('writing: group escapes: a URL past the first word is bare', async () => {
-  const browser = FakeBrowser.of('Docs https://x.example/\n  https://a/ A\n')
+  const browser = FakeBrowser.of(tabs`
+    Docs https://x.example/
+      https://a/ A
+    `)
   expect(await write(undefined, browser)).toBe(
-    'Docs https://x.example/\n  https://a/ A\n'
+    tabs`
+      Docs https://x.example/
+        https://a/ A
+      `
   )
 })
 
@@ -116,19 +191,52 @@ test(
   async () => {
     expect(
       await write(
-        'https://a/\tA\nhttps://b/   B\n',
-        'https://a/ A2\nhttps://b/ B\n'
+        tabs`
+          https://a/⇥A
+          https://b/   B
+          `,
+        tabs`
+          https://a/ A2
+          https://b/ B
+          `
       )
-    ).toBe('https://a/ A2\nhttps://b/   B\n')
+    ).toBe(tabs`
+      https://a/ A2
+      https://b/   B
+      `)
   }
 )
 
 test('writing: titles: a tab with none keeps its line as written', async () => {
-  const text = 'w\n  https://a/ \t My Notes \nhttps://b/\n'
-  expect(await write(text, 'w\n  https://a/\nhttps://b/\n')).toBe(text)
+  const text = tabs`
+    w
+      https://a/ ⇥ My Notes␣
+    https://b/
+    `
+  expect(
+    await write(
+      text,
+      tabs`
+        w
+          https://a/
+        https://b/
+        `
+    )
+  ).toBe(text)
   // even as the tab moves to another indent.
-  expect(await write(text, 'https://a/\nhttps://b/\n')).toBe(
-    'https://a/ \t My Notes \nhttps://b/\n'
+  expect(
+    await write(
+      text,
+      tabs`
+        https://a/
+        https://b/
+        `
+    )
+  ).toBe(
+    tabs`
+      https://a/ ⇥ My Notes␣
+      https://b/
+      `
   )
 })
 
@@ -139,8 +247,19 @@ test("writing: titles: a tab at another URL doesn't keep the old one's", async (
 test(
   'writing: tab form: a URL, one ' + 'space, and the title, or a bare URL',
   async () => {
-    expect(await write(undefined, 'https://a/ A b\nhttps://b/\n')).toBe(
-      'https://a/ A b\nhttps://b/\n'
+    expect(
+      await write(
+        undefined,
+        tabs`
+          https://a/ A b
+          https://b/
+          `
+      )
+    ).toBe(
+      tabs`
+        https://a/ A b
+        https://b/
+        `
     )
   }
 )
@@ -159,7 +278,10 @@ test(
       []
     )
     const text = serialize(merge(undefined, snap, new Map(), new Map()))
-    expect(text).toBe('data:text/plain,hi%20there D\ntel:123 T\n')
+    expect(text).toBe(tabs`
+      data:text/plain,hi%20there D
+      tel:123 T
+      `)
     expect(diff(snap, read(text))).toStrictEqual([])
   }
 )
@@ -179,34 +301,85 @@ test('writing: empty group names: only an empty name is unnamed', () => {
     ]
   )
   expect(serialize(merge(undefined, snap, new Map(), new Map()))).toBe(
-    'https://a/ A\n\n  https://b/ B\n\\ \\ \n  https://c/ C\n'
+    tabs`
+      https://a/ A
+
+        https://b/ B
+      \ \␣
+        https://c/ C
+      `
   )
 })
 
 test('writing: pin heading: keeps its casing', async () => {
   expect(
     await write(
-      'PIN\n  https://a/ A\n',
-      'pin\n  https://a/ A\n  https://b/ B\n'
+      tabs`
+        PIN
+          https://a/ A
+        `,
+      tabs`
+        pin
+          https://a/ A
+          https://b/ B
+        `
     )
-  ).toBe('PIN\n  https://a/ A\n  https://b/ B\n')
+  ).toBe(tabs`
+    PIN
+      https://a/ A
+      https://b/ B
+    `)
 })
 
 test('writing: pin heading: a new one is written pin', async () => {
-  expect(await write('https://a/ A\n', 'Pin\n  https://a/ A\n')).toBe(
-    'pin\n  https://a/ A\n'
+  expect(
+    await write(
+      'https://a/ A\n',
+      tabs`
+        Pin
+          https://a/ A
+        `
+    )
+  ).toBe(
+    tabs`
+      pin
+        https://a/ A
+      `
   )
 })
 
 test("writing: indents: a new level uses the file's unit", async () => {
   expect(
     await write(
-      'https://a/ A\n\tnote\n',
-      'https://a/ A\nwork\n  https://b/ B\n'
+      tabs`
+        https://a/ A
+        ⇥note
+        `,
+      tabs`
+        https://a/ A
+        work
+          https://b/ B
+        `
     )
-  ).toBe('https://a/ A\n\tnote\nwork\n\thttps://b/ B\n')
-  expect(await write('https://a/ A\n', 'work\n\thttps://a/ A\n')).toBe(
-    'work\n  https://a/ A\n'
+  ).toBe(tabs`
+    https://a/ A
+    ⇥note
+    work
+    ⇥https://b/ B
+    `)
+  expect(
+    await write(
+      'https://a/ A\n',
+      tabs`
+        work
+        ⇥https://a/ A
+        `
+    )
+  ).toBe(
+    tabs`
+      work
+        https://a/ A
+      `
   )
 })
 
@@ -216,13 +389,35 @@ test(
   async () => {
     expect(
       await write(
-        'https://a/ A\n  note\n    deeper\n',
-        'work\n  https://a/ A\n'
+        tabs`
+          https://a/ A
+            note
+              deeper
+          `,
+        tabs`
+          work
+            https://a/ A
+          `
       )
-    ).toBe('work\n  https://a/ A\n    note\n      deeper\n')
+    ).toBe(tabs`
+      work
+        https://a/ A
+          note
+            deeper
+      `)
     expect(
-      await write('work\n  https://a/ A\n    note\n', 'https://a/ A\n')
-    ).toBe('https://a/ A\n  note\n')
+      await write(
+        tabs`
+          work
+            https://a/ A
+              note
+          `,
+        'https://a/ A\n'
+      )
+    ).toBe(tabs`
+      https://a/ A
+        note
+      `)
   }
 )
 
@@ -231,10 +426,30 @@ test(
   async () => {
     expect(
       await write(
-        'https://a/ A\n\n\n\nhttps://b/ B\n',
-        'https://a/ A\n\nhttps://b/ B\n\nhttps://c/ C\n'
+        tabs`
+          https://a/ A
+
+
+
+          https://b/ B
+          `,
+        tabs`
+          https://a/ A
+
+          https://b/ B
+
+          https://c/ C
+          `
       )
-    ).toBe('https://a/ A\n\n\n\nhttps://b/ B\n\nhttps://c/ C\n')
+    ).toBe(tabs`
+      https://a/ A
+
+
+
+      https://b/ B
+
+      https://c/ C
+      `)
   }
 )
 
@@ -250,7 +465,12 @@ test(
       [[7, '']]
     )
     expect(serialize(merge(undefined, snap, new Map(), new Map()))).toBe(
-      'https://a/ A\n\n\n  https://b/ B\n'
+      tabs`
+        https://a/ A
+
+
+          https://b/ B
+        `
     )
   }
 )
@@ -269,7 +489,10 @@ test(
       [[7, '']]
     )
     expect(serialize(merge(undefined, snap, new Map(), new Map()))).toBe(
-      '  https://a/ A\nhttps://b/ B\n'
+      tabs`
+          https://a/ A
+        https://b/ B
+        `
     )
   }
 )
@@ -289,11 +512,33 @@ test(
 )
 
 test('writing: empty file: not with a comment or a second tab', async () => {
-  expect(await write('chrome://newtab/\n  note\n', 'chrome://newtab/\n')).toBe(
-    'chrome://newtab/\n  note\n'
+  expect(
+    await write(
+      tabs`
+        chrome://newtab/
+          note
+        `,
+      'chrome://newtab/\n'
+    )
+  ).toBe(
+    tabs`
+      chrome://newtab/
+        note
+      `
   )
-  expect(await write(undefined, 'chrome://newtab/\nhttps://a/\n')).toBe(
-    'chrome://newtab/\nhttps://a/\n'
+  expect(
+    await write(
+      undefined,
+      tabs`
+        chrome://newtab/
+        https://a/
+        `
+    )
+  ).toBe(
+    tabs`
+      chrome://newtab/
+      https://a/
+      `
   )
 })
 
@@ -435,8 +680,20 @@ test('writing: comment escapes: only where a comment would read as a tab', () =>
 
 test('writing: group escapes: one no longer needed is kept', async () => {
   expect(
-    await write('Work\\: Q3\n  https://a/ A\n', 'Work: Q3\n  https://a/ A2\n')
-  ).toBe('Work\\: Q3\n  https://a/ A2\n')
+    await write(
+      tabs`
+        Work\: Q3
+          https://a/ A
+        `,
+      tabs`
+        Work: Q3
+          https://a/ A2
+        `
+    )
+  ).toBe(tabs`
+    Work\: Q3
+      https://a/ A2
+    `)
 })
 
 test(
@@ -447,9 +704,16 @@ test(
       [[{url: 'https://b/', title: 'B', groupID: 7}]],
       [[7, 'pin']]
     )
-    const prev = read('https://a/ A\npin\n  https://b/ B\n')
+    const prev = read(tabs`
+      https://a/ A
+      pin
+        https://b/ B
+      `)
     expect(serialize(merge(prev, snap, new Map(), new Map()))).toBe(
-      '\\pin\n  https://b/ B\n'
+      tabs`
+        \pin
+          https://b/ B
+        `
     )
   }
 )
@@ -458,11 +722,23 @@ test(
   'comments: follow a tab ID across ' + 'a move, a regroup, and a pin',
   async () => {
     const browser = FakeBrowser.of(
-      'https://a/ A\nhttps://b/ B\nwork\n  https://c/ C\n'
+      tabs`
+        https://a/ A
+        https://b/ B
+        work
+          https://c/ C
+        `
     )
     const prev = read(
-      'https://a/ A\n  on a\nhttps://b/ B\n  on b\nwork\n  https://c/ C\n' +
-        '    on c\n'
+      tabs`
+        https://a/ A
+          on a
+        https://b/ B
+          on b
+        work
+          https://c/ C
+            on c
+        `
     )
     const session = readSession(prev, await browser.querySnap(), new Map())
     const [a, b, c] = browser.wins[0]!.tabs.map(tab => tab.id)
@@ -474,15 +750,29 @@ test(
       tab.id === a ? {...tab, url: 'https://a2/'} : tab
     )
     expect(await write(prev, browser, session)).toBe(
-      'pin\n  https://c/ C\n    on c\n\n  https://b/ B\n    on b\n' +
-        'https://a2/ A\n  on a\n'
+      tabs`
+        pin
+          https://c/ C
+            on c
+
+          https://b/ B
+            on b
+        https://a2/ A
+          on a
+        `
     )
   }
 )
 
 test('comments: remember the URL of each tab matched to the file', async () => {
-  const browser = FakeBrowser.of('https://a/ A\nhttps://b/ B\n')
-  const doc = read('https://a/ A\n  on a\n')
+  const browser = FakeBrowser.of(tabs`
+    https://a/ A
+    https://b/ B
+    `)
+  const doc = read(tabs`
+    https://a/ A
+      on a
+    `)
   const session = readSession(doc, await browser.querySnap(), new Map())
   const a = browser.wins[0]!.tabs[0]!.id
   expect(session.urlsByTabID).toStrictEqual(new Map([[a, 'https://a/']]))
@@ -525,10 +815,29 @@ test(
 test(
   'comments: re-attach by URL after a ' + 'restart, including duplicate URLs',
   async () => {
-    const prev = 'https://a/ A\n  first\nhttps://a/ A\n  second\nhttps://b/ B\n'
+    const prev = tabs`
+      https://a/ A
+        first
+      https://a/ A
+        second
+      https://b/ B
+      `
     expect(
-      await write(prev, 'https://a/ A\nhttps://b/ B\nhttps://a/ A\n')
-    ).toBe('https://a/ A\n  first\nhttps://b/ B\nhttps://a/ A\n  second\n')
+      await write(
+        prev,
+        tabs`
+          https://a/ A
+          https://b/ B
+          https://a/ A
+          `
+      )
+    ).toBe(tabs`
+      https://a/ A
+        first
+      https://b/ B
+      https://a/ A
+        second
+      `)
   }
 )
 
@@ -601,14 +910,20 @@ test(
       []
     )
     expect(serialize(merge(undefined, pinned, new Map(), new Map()))).toBe(
-      'pin\n  about:blank\n'
+      tabs`
+        pin
+          about:blank
+        `
     )
     const grouped = snapOf(
       [[{url: 'about:blank', title: '', groupID: 7}]],
       [[7, 'work']]
     )
     expect(serialize(merge(undefined, grouped, new Map(), new Map()))).toBe(
-      'work\n  about:blank\n'
+      tabs`
+        work
+          about:blank
+        `
     )
     const unnamed = snapOf(
       [[{url: 'edge://newtab/', title: 'New tab', groupID: 7}]],
@@ -624,8 +939,14 @@ test(
   'writing: empty file: each about:blank ' + 'form round-trips with no ops',
   async () => {
     for (const text of [
-      'pin\n  about:blank\n',
-      'work\n\tabout:blank\n',
+      tabs`
+        pin
+          about:blank
+        `,
+      tabs`
+        work
+        ⇥about:blank
+        `,
       '  about:blank\n'
     ]) {
       const browser = FakeBrowser.of(text)
@@ -643,10 +964,26 @@ test(
     'it has company',
   async () => {
     const browser = FakeBrowser.of(
-      'pin\n  chrome://newtab/ New Tab\nhttps://a/ A\n'
+      tabs`
+        pin
+          chrome://newtab/ New Tab
+        https://a/ A
+        `
     )
-    expect(await write('pin\n  about:blank\n', browser)).toBe(
-      'pin\n  chrome://newtab/ New Tab\nhttps://a/ A\n'
+    expect(
+      await write(
+        tabs`
+          pin
+            about:blank
+          `,
+        browser
+      )
+    ).toBe(
+      tabs`
+        pin
+          chrome://newtab/ New Tab
+        https://a/ A
+        `
     )
   }
 )
@@ -670,9 +1007,18 @@ test(
   async () => {
     expect(
       await write(
-        'https://a/ A\nchrome://newtab/ New Tab\n',
-        'https://a/ A\nchrome://new-tab-page-third-party/ New Tab\n'
+        tabs`
+          https://a/ A
+          chrome://newtab/ New Tab
+          `,
+        tabs`
+          https://a/ A
+          chrome://new-tab-page-third-party/ New Tab
+          `
       )
-    ).toBe('https://a/ A\nchrome://newtab/ New Tab\n')
+    ).toBe(tabs`
+      https://a/ A
+      chrome://newtab/ New Tab
+      `)
   }
 )

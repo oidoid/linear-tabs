@@ -2,6 +2,7 @@ import {afterEach, expect, test} from 'bun:test'
 import {apply} from '../core/execute.ts'
 import type {Doc} from '../core/model.ts'
 import {parse} from '../core/parse.ts'
+import {tabs} from '../test/examples.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {FakeChrome} from '../test/fake-chrome.ts'
 import {ChromeStrip} from './browser-state.ts'
@@ -14,7 +15,11 @@ test(
   'browser state: a window reads as its tabs, groups, and ' + 'active tab',
   async () => {
     const snap = await stripOver(
-      FakeBrowser.of('https://a/ A\nWork\n  https://b/ B\n')
+      FakeBrowser.of(tabs`
+        https://a/ A
+        Work
+          https://b/ B
+        `)
     ).querySnap()
     const [win] = snap.wins
     const [group] = snap.groups
@@ -34,7 +39,11 @@ test(
   async () => {
     const browser = FakeBrowser.of('https://a/ A\n')
     browser.add(
-      'https://secret.test/ Secret\nshh\n  https://hidden.test/ Hidden\n',
+      tabs`
+        https://secret.test/ Secret
+        shh
+          https://hidden.test/ Hidden
+        `,
       true
     )
     const snap = await stripOver(browser).querySnap()
@@ -61,7 +70,11 @@ test(
   async () => {
     const browser = FakeBrowser.of('https://a/ A\n')
     browser.add(
-      'https://secret.test/ Secret\nshh\n  https://hidden.test/ Hidden\n',
+      tabs`
+        https://secret.test/ Secret
+        shh
+          https://hidden.test/ Hidden
+        `,
       true
     )
     const incognito = (): string =>
@@ -74,7 +87,11 @@ test(
     const before = incognito()
     const chrome = new FakeChrome(browser)
     ;(globalThis as {browser?: typeof globalThis.browser}).browser = chrome.api
-    const doc = read('https://b/ B\nWork\n  https://c/ C\n')
+    const doc = read(tabs`
+      https://b/ B
+      Work
+        https://c/ C
+      `)
     expect((await apply(doc, new ChromeStrip())).failures).toStrictEqual([])
     expect(incognito()).toBe(before)
     expect(chrome.touched).toStrictEqual([])

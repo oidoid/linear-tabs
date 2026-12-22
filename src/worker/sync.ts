@@ -1,7 +1,7 @@
 import type {AskSettings, ChangeOrigin} from '../core/ask.ts'
 import {asksFirst} from '../core/ask.ts'
 import type {Closing, Opening} from '../core/diff.ts'
-import {diff, readClosing, readOpening, readOtherChanges} from '../core/diff.ts'
+import {countMoves, diff, readClosing, readOpening} from '../core/diff.ts'
 import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
@@ -328,8 +328,7 @@ export class Sync {
 
   /**
    * a backup's Restore always asks first, whatever its size, since it's a
-   * deliberate rollback; nothing is written until it's approved (readme:
-   * Safety).
+   * deliberate rollback; nothing is written until it's approved.
    */
   async restore(backupID: number): Promise<void> {
     await this.#locked(async () => await this.#askRestore(backupID, undefined))
@@ -354,6 +353,7 @@ export class Sync {
     const snap = await this.#strip.querySnap()
     const closing = doc && readClosing(snap, doc)
     const opening = doc && readOpening(snap, doc)
+    const ops = doc ? diff(snap, doc) : []
     const closingTabIDs = readTabIDs(closing)
     const covered =
       answeredTabIDs != null &&
@@ -370,7 +370,7 @@ export class Sync {
         {
           closing: countChange(closing),
           opening: countChange(opening),
-          ops: doc ? diff(snap, doc).length : 0
+          ops: ops.length
         },
         await this.#askSettings()
       )
@@ -381,7 +381,10 @@ export class Sync {
       closing: closing && toChange(closing),
       opening: opening && toChange(opening),
       lines: doc ? listChanges(snap, doc) : [],
-      firstApply: undefined,
+      firstApply: doc && {
+        filename: file.name,
+        moves: countMoves(snap, doc)
+      },
       origin: {
         type: 'Restore',
         backupID,
@@ -397,7 +400,7 @@ export class Sync {
 
   /**
    * Clear Backups… always asks first, since deleting can't be undone; Cancel
-   * or the X deletes nothing and keeps the file linked (readme: Safety).
+   * or the X deletes nothing and keeps the file linked.
    */
   async clearBackups(): Promise<void> {
     await this.#locked(async () => await this.#askClear(undefined))
@@ -551,7 +554,7 @@ export class Sync {
 
   /**
    * the question unanswered, as by its window's X: an edit's or first apply's
-   * Cancel unlinks the file, and any other changes nothing (readme: Safety).
+   * Cancel unlinks the file, and any other changes nothing.
    */
   async #cancel(confirmation: Readonly<Confirmation>): Promise<void> {
     if (cancelUnlinks(confirmation.origin)) return await this.#unlink()
@@ -809,12 +812,12 @@ export class Sync {
       const stamp = await this.#store.getLocal('stamp')
       const changed = current.stamp.hash !== stamp?.hash
       // a file version waiting on the prompt window stays until it's
-      // answered (readme: Safety), whatever the browser did, even one
-      // unchanged since the last write, as when the same file is picked again.
+      // answered, whatever the browser did, even one unchanged since the last
+      // write, as when the same file is picked again.
       if (await this.#holds(current.stamp.hash)) return
-      // a save is never overwritten (readme: Safety), nor read here: an edit
-      // takes effect when you return to the browser, not on any browser
-      // event, eg a title change, while you're still editing.
+      // a save is never overwritten, nor read here: an edit takes effect when
+      // you return to the browser, not on any browser event, eg a title change,
+      // while you're still editing.
       if (changed) return
       // paused by a parse error: the fix merges in the browser's changes.
       if (await this.#store.getSession('paused')) return
@@ -1111,7 +1114,7 @@ export class Sync {
         firstApply:
           origin === 'Edit'
             ? undefined
-            : {filename: file.name, ...readOtherChanges(snap, doc, ops)},
+            : {filename: file.name, moves: countMoves(snap, doc)},
         origin: {type: origin, filename: file.name},
         // with those answered for, as in #askRestore().
         closingTabIDs: [

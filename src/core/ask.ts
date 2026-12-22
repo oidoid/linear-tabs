@@ -1,6 +1,4 @@
-/**
- * what started a change to the browser or the saved backups (readme: Safety).
- */
+/** what started a change to the browser or the saved backups. */
 export type ChangeOrigin =
   /**
    * the user editing the file: asks only past the thresholds they turned on.
