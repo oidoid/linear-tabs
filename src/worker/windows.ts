@@ -31,7 +31,11 @@ export type WinWatchDeps = {
   onBrowserEvent(): Promise<void>
   /** a tab opened, before its browser change, so a later sync can tell. */
   onTabCreated(): void
-  onPromptClosed(): Promise<void>
+  /**
+   * cancels the question if closed() says the prompt window closed
+   * unanswered, and returns whether it did.
+   */
+  onPromptClosed(closed: () => Promise<boolean>): Promise<boolean>
 }
 
 /**
@@ -80,12 +84,16 @@ export class WinWatch {
     await this.#ready
     const ignored = this.#ignored.delete(winID)
     // eg the confirm popup closed by its X, perhaps by a worker that never
-    // saw it open: no prompt page left means no answer, a cancel.
+    // saw it open: no prompt page left means no answer, a cancel. checked
+    // within onPromptClosed(), so reads racing the check don't ask again.
     if (
-      (await this.#deps.confirmPending()) &&
-      !(await this.#deps.promptPageOpen())
+      await this.#deps.onPromptClosed(
+        async () =>
+          (await this.#deps.confirmPending()) &&
+          !(await this.#deps.promptPageOpen())
+      )
     )
-      return await this.#deps.onPromptClosed()
+      return
     if (!ignored) await this.#deps.onBrowserEvent()
   }
 

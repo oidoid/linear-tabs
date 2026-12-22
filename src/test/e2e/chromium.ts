@@ -509,17 +509,6 @@ export class Chromium {
     })`)
   }
 
-  /** whether the worker still has a file linked. */
-  async isLinked(): Promise<boolean> {
-    return (await this.evalPage(`new Promise(resolve => {
-      const req = indexedDB.open('linear-tabs')
-      req.onsuccess = () => {
-        const get = req.result.transaction('local').objectStore('local').get('handle')
-        get.onsuccess = () => resolve(get.result != null)
-      }
-    })`)) as boolean
-  }
-
   /** writes the file, then picks it as the options page would. */
   async pick(text: string): Promise<void> {
     await this.writeFile(text)

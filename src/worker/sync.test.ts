@@ -1078,6 +1078,62 @@ test(
     expect(env.asked.length).toBe(1)
   }
 )
+
+test.each(['Focus', 'Poll'] as const)(
+  'sync: an edit read on %s while the prompt window closes by its X asks ' +
+    'nothing, so the prompt never reopens before the unlink',
+  async read => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(tabs, 'https://t0/ T\n', 'Confirm')
+    await env.sync.readFromFile('Force')
+    expect(env.asked.length).toBe(1)
+    env.closePrompt()
+    env.file.edit('https://t1/ T\n', Date.now() + 1_000)
+    // the X lands mid-read, so its cancel waits for the read to finish.
+    let closing: Promise<unknown> | undefined
+    const readText = env.file.readText.bind(env.file)
+    env.file.readText = async () => {
+      closing ??= env.sync.onPromptClosed()
+      return await readText()
+    }
+    if (read === 'Focus') await env.sync.onFocusChanged(1)
+    else await env.sync.checkFile(env.file)
+    await closing
+    expect(env.asked.length).toBe(1)
+    await expectUnlinked(env, 'https://t1/ T\n', 12)
+  }
+)
+
+test(
+  'sync: an edit read while another window closes asks on the next poll, ' +
+    'and keeps the file',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(tabs, tabs, 'Confirm')
+    await env.sync.readFromFile('Force')
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    // the close is still being checked when the read would ask.
+    const checked = Promise.withResolvers<boolean>()
+    let closing: Promise<boolean> | undefined
+    const readText = env.file.readText.bind(env.file)
+    env.file.readText = async () => {
+      closing ??= env.sync.onPromptClosed(async () => await checked.promise)
+      return await readText()
+    }
+    await env.sync.checkFile(env.file)
+    checked.resolve(false)
+    expect(await closing).toBe(false)
+    expect(env.asked.length).toBe(0)
+    await env.sync.checkFile(env.file)
+    expect(env.asked.length).toBe(1)
+    expect(env.local.has('handle')).toBe(true)
+  }
+)
+
 test(
   'sync: a read racing the prompt window closing by its X is the cancel, ' +
     'not a second ask',
