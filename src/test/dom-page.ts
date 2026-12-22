@@ -1,0 +1,216 @@
+import {mock, spyOn} from 'bun:test'
+import type {Msg} from '../worker/msgs.ts'
+import type {LocalValues, SessionValues} from '../worker/store.ts'
+import {Store} from '../worker/store.ts'
+import {FakeSyncStore} from './fake-sync-store.ts'
+
+/**
+ * an extension page's HTML and script, run in a test file's jsdom
+ * (`@jest-environment jsdom`) over a fake store and `browser`, for checking
+ * its wiring without Chromium.
+ */
+export class DOMPage implements Disposable {
+  /** the page's IndexedDB, in memory. */
+  readonly store: PageStore
+  /** every message sent to the worker, oldest first. */
+  readonly sent: Msg[] = []
+  /** every error the page reported as uncaught, eg from a click. */
+  readonly errors: unknown[] = []
+  /** each tab and window shown, eg `tab 3`, `win 1`. */
+  readonly shown: string[] = []
+  /** tabs and windows closed since, which can't be shown. */
+  readonly gone: Set<string> = new Set()
+  /** whether the page closed its own window. */
+  closed: boolean = false
+  readonly #listeners: ((msg: unknown) => void)[] = []
+  readonly #reportError: typeof reportError
+
+  /** loads the page, which first renders before this returns. */
+  static async open(
+    name: 'opts' | 'prompt',
+    store: PageStore = new PageStore()
+  ): Promise<DOMPage> {
+    const page = new DOMPage(store)
+    const html = await Bun.file(
+      new URL(`../../public/${name}.html`, import.meta.url)
+    ).text()
+    // a fresh document each load; scripts don't run, so the module below is
+    // the only one.
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    document.replaceChild(
+      document.importNode(doc.documentElement, true),
+      document.documentElement
+    )
+    // a new module instance each load, as a page reload has.
+    await import(`../ui/${name}/${name}.ts?load=${++loads}`)
+    await page.settle()
+    return page
+  }
+
+  private constructor(store: PageStore) {
+    this.store = store
+    spyOn(Store, 'open').mockReturnValue(store as unknown as Store)
+    const fakeBrowser = {
+      runtime: {
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        sendMessage: async (msg: Msg) => {
+          this.sent.push(structuredClone(msg))
+        },
+        onMessage: {
+          addListener: (listener: (msg: unknown) => void) =>
+            this.#listeners.push(listener)
+        }
+      },
+      tabs: {
+        update: async (id: number) => await this.#show(`tab ${id}`)
+      },
+      windows: {
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        getCurrent: async () => ({id: promptWinID}),
+        update: async (id: number) => await this.#show(`win ${id}`),
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        remove: async (id: number) => {
+          if (id === promptWinID) this.closed = true
+        }
+      }
+    }
+    ;(globalThis as {browser?: typeof globalThis.browser}).browser =
+      fakeBrowser as unknown as typeof browser
+    this.#reportError = globalThis.reportError
+    globalThis.reportError = err => this.errors.push(err)
+    // jsdom does no layout, so it has no scrolling and logs each call.
+    window.scrollTo = () => {}
+  }
+
+  [Symbol.dispose](): void {
+    mock.restore()
+    globalThis.reportError = this.#reportError
+    delete (globalThis as {browser?: typeof globalThis.browser}).browser
+    delete (globalThis as {showOpenFilePicker?: unknown}).showOpenFilePicker
+    delete (globalThis as {showSaveFilePicker?: unknown}).showSaveFilePicker
+  }
+
+  byID<T extends HTMLElement = HTMLElement>(id: string): T {
+    const el = document.getElementById(id)
+    if (!el) throw Error(`no #${id} element`)
+    return el as T
+  }
+
+  /** stands in for the file pickers, which the test types don't declare. */
+  pickers(pickers: Readonly<Pickers>): void {
+    Object.assign(globalThis, {
+      showOpenFilePicker: pickers.open,
+      showSaveFilePicker: pickers.save
+    })
+  }
+
+  /** clicks an element, or the one with this ID, and lets the page settle. */
+  async click(el: string | HTMLElement): Promise<void> {
+    ;(typeof el === 'string' ? this.byID(el) : el).click()
+    await this.settle()
+  }
+
+  /** presses a key on an element, then lets the page catch up. */
+  async key(el: HTMLElement, key: string): Promise<void> {
+    el.dispatchEvent(
+      new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})
+    )
+    await this.settle()
+  }
+
+  /** sends the page a message from the worker, as after a sync. */
+  async receive(msg: Readonly<Msg>): Promise<void> {
+    for (const listener of this.#listeners) listener(msg)
+    await this.settle()
+  }
+
+  /** an element's text, spaces collapsed. */
+  text(id: string): string {
+    return this.byID(id).textContent.replaceAll(/\s+/g, ' ').trim()
+  }
+
+  /** waits out the page's async work, which awaits only promises. */
+  async settle(): Promise<void> {
+    for (let i = 0; i < 3; i++) await Bun.sleep(0)
+  }
+
+  // fakes an async API.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async #show(what: string): Promise<void> {
+    if (this.gone.has(what)) throw Error(`no ${what}`)
+    this.shown.push(what)
+  }
+}
+
+/** Open File…'s and Create File…'s pickers. */
+export type Pickers = {
+  open?: () => Promise<FileSystemFileHandle[]>
+  save?: (opts?: {suggestedName?: string}) => Promise<FileSystemFileHandle>
+}
+
+/** the prompt's own window. */
+export const promptWinID: number = 99
+
+let loads: number = 0
+
+/** FakeSyncStore with the setup a page test wants, settable in one call. */
+export class PageStore extends FakeSyncStore {
+  constructor(
+    local: Readonly<Partial<LocalValues>> = {},
+    session: Readonly<Partial<SessionValues>> = {},
+    backups: readonly string[] = []
+  ) {
+    super(new Map(Object.entries(local)))
+    for (const [k, v] of Object.entries(session)) this.session.set(k, v)
+    this.backups.push(...backups)
+  }
+}
+
+/** a picked file, its text and access changeable by the test. */
+export class FakeHandle {
+  readonly kind = 'file'
+  readonly name: string
+  text: string
+  /** what Chromium answers for read and write access. */
+  permission: PermissionState = 'granted'
+  /** moved or deleted, so reads fail. */
+  missing: boolean = false
+
+  constructor(name: string, text: string) {
+    this.name = name
+    this.text = text
+  }
+
+  /** this, as the handle type the page stores. */
+  get api(): FileSystemFileHandle {
+    return this as unknown as FileSystemFileHandle
+  }
+
+  // fakes an async API.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async queryPermission(): Promise<PermissionState> {
+    return this.permission
+  }
+
+  // fakes an async API.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async requestPermission(): Promise<PermissionState> {
+    return this.permission
+  }
+
+  // fakes an async API.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async getFile(): Promise<{text(): Promise<string>}> {
+    if (this.missing) throw Error('A requested file could not be found.')
+    return {text: async () => await Promise.resolve(this.text)}
+  }
+
+  // fakes an async API.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async isSameEntry(other: unknown): Promise<boolean> {
+    return other === this
+  }
+}
