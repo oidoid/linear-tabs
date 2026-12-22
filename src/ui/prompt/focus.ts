@@ -24,8 +24,8 @@ export async function showLine(
 }
 
 /**
- * whether a key activates a line that shows its tab or window, which is a div so its text still
- * selects: the keys a `<button>` answers.
+ * whether a key activates a line that shows its tab or window, which is a div
+ * so its text still selects: the keys a `<button>` answers.
  */
 export function activatesButton(key: string): boolean {
   return key === 'Enter' || key === ' '
