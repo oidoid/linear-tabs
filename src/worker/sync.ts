@@ -1,7 +1,7 @@
 import type {AskSettings, ChangeOrigin} from '../core/ask.ts'
 import {asksFirst} from '../core/ask.ts'
 import type {Closing, Opening} from '../core/diff.ts'
-import {diff, readClosing, readOpening, readOtherChanges} from '../core/diff.ts'
+import {countMoves, diff, readClosing, readOpening} from '../core/diff.ts'
 import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
@@ -386,7 +386,7 @@ export class Sync {
       lines: doc ? listChanges(snap, doc) : [],
       firstApply: doc && {
         filename: file.name,
-        ...readOtherChanges(snap, doc, ops)
+        moves: countMoves(snap, doc)
       },
       origin: {
         type: 'Restore',
@@ -1101,7 +1101,7 @@ export class Sync {
         firstApply:
           origin === 'Edit'
             ? undefined
-            : {filename: file.name, ...readOtherChanges(snap, doc, ops)},
+            : {filename: file.name, moves: countMoves(snap, doc)},
         origin: {type: origin, filename: file.name},
         // with those answered for, as in #askRestore().
         closingTabIDs: [

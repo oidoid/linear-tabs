@@ -3,6 +3,7 @@ import {readBackupChange} from '../core/backup-change.ts'
 import type {Closing} from '../core/diff.ts'
 import {listText} from '../core/listing.ts'
 import {parse} from '../core/parse.ts'
+import {tabs} from '../test/examples.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import type {FocusReport} from '../test/focus-report.ts'
 import {focusReports} from '../test/focus-report.ts'
@@ -876,13 +877,29 @@ test(
 
 test('sync: a Restore lists a group it undoes, and Apply leaves its tabs open', async () => {
   const env = new Env(
-    'work\n  https://a/ A\n  https://b/ B\n',
-    'work\n  https://a/ A\n  https://b/ B\n'
+    tabs`
+      work
+        https://a/ A
+        https://b/ B
+      `,
+    tabs`
+      work
+        https://a/ A
+        https://b/ B
+      `
   )
-  env.backups.push('https://a/ A\nhttps://b/ B\n')
+  env.backups.push(tabs`
+    https://a/ A
+    https://b/ B
+    `)
   await env.sync.restore(0)
   expect(listText(env.asked[0]!.lines)).toBe(
-    '  Window - A\n-   work\n←   https://a/ A\n←   https://b/ B'
+    tabs`
+        Window - A
+      -   work
+      ←   https://a/ A
+      ←   https://b/ B␄
+      `
   )
   await env.answer(0, true)
   expect(env.asked.length).toBe(1)
@@ -892,20 +909,50 @@ test('sync: a Restore lists a group it undoes, and Apply leaves its tabs open', 
 })
 
 test('sync: a Restore that only reorders tabs counts them', async () => {
-  const text = 'https://a/ A\nhttps://b/ B\n'
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
   const env = new Env(text, text)
-  env.backups.push('https://b/ B\nhttps://a/ A\n')
+  env.backups.push(tabs`
+    https://b/ B
+    https://a/ A
+    `)
   await env.sync.restore(0)
   const [asked] = env.asked
   expect(asked!.lines).toStrictEqual([])
   expect(asked!.firstApply).toStrictEqual({
     filename: 'linear.tabs',
-    moves: 1,
-    pins: 0
+    moves: 1
   })
   expect(formatNoChanges(asked!.origin, asked!.firstApply)).toBe(
     'Nothing opens or closes.'
   )
+})
+
+test('sync: opening a file that pins a tab lists the pin, and counts nothing else', async () => {
+  const env = new Env(
+    tabs`
+      https://a/ A
+      https://b/ B
+      `,
+    tabs`
+      pin
+        https://a/ A
+      https://b/ B
+      `
+  )
+  await env.sync.switchFile()
+  const [asked] = env.asked
+  expect(listText(asked!.lines)).toBe(
+    tabs`
+        Window - A
+      +   pin
+      →     https://a/ A
+          https://b/ B␄
+      `
+  )
+  expect(asked!.firstApply).toStrictEqual({filename: 'linear.tabs', moves: 0})
 })
 
 for (const how of ['Cancel', 'X'] as const)

@@ -1,7 +1,7 @@
 import {expect, test} from 'bun:test'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {fmtReading} from '../test/reading.ts'
-import {diff, readClosing, readOpening, readOtherChanges} from './diff.ts'
+import {countMoves, diff, readClosing, readOpening} from './diff.ts'
 import {apply} from './execute.ts'
 import {match, tabsOf} from './match.ts'
 import {merge} from './merge.ts'
@@ -158,7 +158,7 @@ for (const [label, from, to, moves] of [
       const browser = FakeBrowser.of(from)
       const snap = await browser.querySnap()
       const doc = read(to)
-      expect(readOtherChanges(snap, doc, diff(snap, doc)).moves).toBe(moves)
+      expect(countMoves(snap, doc)).toBe(moves)
     }
   )
 

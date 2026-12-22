@@ -403,16 +403,10 @@ export function formatClearBackupsButton(count: number): {
 
 /** a question's other changes, as the prompt window lists them under Also. */
 export function formatOtherItems(firstApply: Readonly<FirstApply>): string[] {
-  const items: string[] = []
-  const tabs = (count: number): string =>
-    `${count} ${count === 1 ? 'tab' : 'tabs'}`
-  if (firstApply.moves)
-    items.push(
-      `Moves ${firstApply.moves} ` +
-        `${firstApply.moves === 1 ? 'tab or group' : 'tabs or groups'}.`
-    )
-  if (firstApply.pins) items.push(`Pins or unpins ${tabs(firstApply.pins)}.`)
-  return items
+  const {moves} = firstApply
+  return moves
+    ? [`Moves ${moves} ${moves === 1 ? 'tab or group' : 'tabs or groups'}.`]
+    : []
 }
 
 /** a backup row's Restore… button: there's nothing to restore to without a file. */

@@ -106,13 +106,12 @@ export type SessionValues = {
 export type Change = {tabs: number; wins: number}
 
 /**
- * changes to the browser beyond opens and closes, listed under Also: a first
- * apply's, a Read's, or a Restore's.
+ * what a first apply's, a Read's, or a Restore's question counts under Also.
  */
 export type FirstApply = {
   filename: string
+  /** existing tabs that change place, a moved group's included. */
   moves: number
-  pins: number
 }
 
 /**

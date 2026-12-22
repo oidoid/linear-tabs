@@ -360,7 +360,7 @@ test('format: a newly loaded file asks to apply it, by name', () => {
       closing: side(1, 0),
       opening: undefined,
       closingTabIDs: [],
-      firstApply: {filename: 'linear.tabs', moves: 0, pins: 0},
+      firstApply: {filename: 'linear.tabs', moves: 0},
       origin: {type: 'FirstApply', filename: 'linear.tabs'}
     })
   ).toStrictEqual({
@@ -385,7 +385,7 @@ test(
         closing: side(1, 0),
         opening: undefined,
         closingTabIDs: [],
-        firstApply: {filename: 'linear.tabs', moves: 0, pins: 0},
+        firstApply: {filename: 'linear.tabs', moves: 0},
         origin: {type: 'FirstApply', filename: 'linear.tabs'}
       })
     ).toStrictEqual([
@@ -408,13 +408,13 @@ test(
   }
 )
 
-test('format: a newly loaded file counts its moves and pins', () => {
-  expect(
-    formatOtherItems({filename: 'linear.tabs', moves: 2, pins: 1})
-  ).toStrictEqual(['Moves 2 tabs or groups.', 'Pins or unpins 1 tab.'])
-  expect(
-    formatOtherItems({filename: 'linear.tabs', moves: 0, pins: 0})
-  ).toStrictEqual([])
+test('format: a newly loaded file counts its moves', () => {
+  expect(formatOtherItems({filename: 'linear.tabs', moves: 2})).toStrictEqual([
+    'Moves 2 tabs or groups.'
+  ])
+  expect(formatOtherItems({filename: 'linear.tabs', moves: 0})).toStrictEqual(
+    []
+  )
 })
 
 test(
@@ -777,7 +777,7 @@ test(
     'nothing would change',
   () => {
     const origin = {type: 'FirstApply', filename: 'a.tabs'} as const
-    const firstApply = {filename: 'a.tabs', moves: 1, pins: 0}
+    const firstApply = {filename: 'a.tabs', moves: 1}
     expect(formatNoChanges(origin, firstApply)).toBe('Nothing opens or closes.')
     expect(formatNoChanges(origin, {...firstApply, moves: 0})).toBe(
       "No changes: the browser wouldn't change."

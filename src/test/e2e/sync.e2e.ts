@@ -7,6 +7,7 @@ import {
   maxWaitMillis,
   minWriteGapMillis
 } from '../../worker/throttle.ts'
+import {tabs} from '../examples.ts'
 import type {FocusReport} from '../focus-report.ts'
 import {focusReports} from '../focus-report.ts'
 import {Chromium, waitFor} from './chromium.ts'
@@ -1320,7 +1321,10 @@ test(
     'stay open',
   async () => {
     const urls = ['https://a.test/', 'https://b.test/']
-    await pick(urls.map(url => `${url} T\n`).join(''))
+    await pick(tabs`
+      https://a.test/ T
+      https://b.test/ T
+      `)
     await waitForTabs([urls])
     await waitForTitles()
     await chromium.waitForQuiet()
