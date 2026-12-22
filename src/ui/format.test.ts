@@ -360,7 +360,7 @@ test('format: a newly loaded file asks to apply it, by name', () => {
       closing: side(1, 0),
       opening: undefined,
       closingTabIDs: [],
-      firstApply: {filename: 'linear.tabs', moves: 0, pins: 0, groups: 0},
+      firstApply: {filename: 'linear.tabs', moves: 0},
       origin: {type: 'FirstApply', filename: 'linear.tabs'}
     })
   ).toStrictEqual({
@@ -385,7 +385,7 @@ test(
         closing: side(1, 0),
         opening: undefined,
         closingTabIDs: [],
-        firstApply: {filename: 'linear.tabs', moves: 0, pins: 0, groups: 0},
+        firstApply: {filename: 'linear.tabs', moves: 0},
         origin: {type: 'FirstApply', filename: 'linear.tabs'}
       })
     ).toStrictEqual([
@@ -408,21 +408,14 @@ test(
   }
 )
 
-test(
-  'format: a newly loaded file lists ' + 'its moves, pins, and group changes',
-  () => {
-    expect(
-      formatOtherItems({filename: 'linear.tabs', moves: 2, pins: 1, groups: 3})
-    ).toStrictEqual([
-      'Moves 2 tabs or groups.',
-      'Pins or unpins 1 tab.',
-      'Groups, ungroups, or renames the groups of 3 tabs.'
-    ])
-    expect(
-      formatOtherItems({filename: 'linear.tabs', moves: 0, pins: 0, groups: 0})
-    ).toStrictEqual([])
-  }
-)
+test('format: a newly loaded file counts its moves', () => {
+  expect(formatOtherItems({filename: 'linear.tabs', moves: 2})).toStrictEqual([
+    'Moves 2 tabs or groups.'
+  ])
+  expect(formatOtherItems({filename: 'linear.tabs', moves: 0})).toStrictEqual(
+    []
+  )
+})
 
 test(
   'format: the diff label counts both sides, and leaves out one with no ' +
@@ -780,11 +773,11 @@ test(
 )
 
 test(
-  "format: a first apply that only moves, pins, or groups tabs doesn't say " +
+  "format: a question that only reorders tabs doesn't say " +
     'nothing would change',
   () => {
     const origin = {type: 'FirstApply', filename: 'a.tabs'} as const
-    const firstApply = {filename: 'a.tabs', moves: 1, pins: 0, groups: 0}
+    const firstApply = {filename: 'a.tabs', moves: 1}
     expect(formatNoChanges(origin, firstApply)).toBe('Nothing opens or closes.')
     expect(formatNoChanges(origin, {...firstApply, moves: 0})).toBe(
       "No changes: the browser wouldn't change."
@@ -830,6 +823,8 @@ for (const [line, want] of [
   [{mark: '+', kind: 'Group'}, 'added'],
   [{mark: '+', kind: 'Text'}, 'added'],
   [{mark: '→', kind: 'Tab', winID: 1, tabID: 2}, 'moves here'],
+  [{mark: '↔', kind: 'Tab', winID: 1, tabID: 2}, 'comes from another group'],
+  [{mark: '←', kind: 'Tab', winID: 1, tabID: 2}, 'leaves its group'],
   [{mark: ' ', kind: 'Tab'}, undefined]
 ] as const)
   test(`format: a ${line.kind} line's ${line.mark} in words`, () => {
