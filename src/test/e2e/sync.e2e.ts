@@ -1331,7 +1331,9 @@ test(
     const before = await tabIDs()
     await chromium.evalWorker(`(async () => {
       const tabs = await chrome.tabs.query({windowType: 'normal'})
-      const groupId = await chrome.tabs.group({tabIds: tabs.map(tab => tab.id)})
+      // else it groups in the current window, which may be the prompt's popup.
+      const createProperties = {windowId: tabs[0].windowId}
+      const groupId = await chrome.tabs.group({tabIds: tabs.map(tab => tab.id), createProperties})
       await chrome.tabGroups.update(groupId, {title: 'work'})
     })()`)
     await waitForFile(text => text.includes('work'))
