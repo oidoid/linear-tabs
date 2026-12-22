@@ -124,12 +124,12 @@ test('options: the status line follows each status the worker sends', async () =
   expect(page.byID('no-errors').hidden).toBe(false)
   expect(page.text('errors')).toBe('')
 
-  // access lost: no file shown, but Unlink File still forgets it.
+  // access lost: the file is still named, and Unlink File still forgets it.
   await page.store.setSession('pendingConfirm', undefined)
   handle.permission = 'prompt'
   await page.receive({type: 'Status', status: synced()})
-  expect(page.text('file')).toBe(
-    'No file picked. Open or create a .tabs file to sync.'
+  expect(page.text('file')).toMatch(
+    /^linear\.tabs lost access: Open File… to pick it again\. Last synced .+\.$/
   )
   expect(page.byID<HTMLButtonElement>('view').disabled).toBe(true)
   expect(page.byID<HTMLButtonElement>('unlink').disabled).toBe(false)
