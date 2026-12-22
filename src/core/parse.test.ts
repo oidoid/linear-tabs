@@ -134,6 +134,39 @@ for (const row of [
     if (node?.type === 'Group') expect(node.name).toBe(row.want!)
   })
 
+for (const row of [
+  {in: 'Work \t', want: 'Work'},
+  {in: 'Work\\ ', want: 'Work '},
+  {in: 'Work\\  \t', want: 'Work '},
+  {in: 'Work\\\t ', want: 'Work\t'},
+  {in: 'Work\\\\ ', want: 'Work\\'},
+  {in: 'Work\\\\\\ ', want: 'Work\\ '},
+  {in: 'Work\\', want: 'Work\\'},
+  {in: '\\ Work', want: ' Work'},
+  {in: '\\ ', want: ' '},
+  {in: 'a\\nb\\rc', want: 'a\nb\rc'},
+  {in: 'a\\\\nb', want: 'a\\nb'},
+  {in: 'a\\bc', want: 'abc'}
+] as const)
+  test(`group-names: ${JSON.stringify(row.in)} is ${JSON.stringify(row.want)}`, () => {
+    const result = parse(`${row.in}\n  https://a/ A\n`)
+    const node = result.type === 'Doc' ? result.wins[0]?.nodes[0] : undefined
+    expect(node?.type === 'Group' && node.name).toBe(row.want)
+  })
+
+test('group-names: an error shows a name on one line, as typed', () => {
+  expect(parse('a\\nb\\  \n')).toStrictEqual({
+    type: 'Failed',
+    errors: [
+      {
+        line: 1,
+        code: 'E1',
+        msg: 'group "a\\nb\\ " has no indented tab after it'
+      }
+    ]
+  })
+})
+
 example(
   'lines-at-indent-0: a URL with no // is a tab, even over a URL',
   tabs`

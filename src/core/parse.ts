@@ -212,7 +212,7 @@ class Parser {
       this.#report(
         ctx.heading,
         'E1',
-        `group "${ctx.name}" has no indented tab after it${hint}`
+        `group "${trimName(ctx.heading.rawText)}" has no indented tab after it${hint}`
       )
     }
     this.#nodes.push(newGroup(ctx, this.#nodes.length === 0))
@@ -294,7 +294,17 @@ export function startsWithURL(ln: string): boolean {
 
 /** reads a group heading's name: trailing whitespace dropped, escapes read. */
 function readGroupName(raw: string): string {
-  return trimEnd(raw).replace(/\\(.)/gs, '$1')
+  return trimName(raw).replace(/\\(.)/gs, (_, char: string) =>
+    char === 'n' ? '\n' : char === 'r' ? '\r' : char
+  )
+}
+
+/** a heading without its trailing whitespace, except an escaped character. */
+export function trimName(raw: string): string {
+  const text = trimEnd(raw)
+  const slashes = /\\*$/.exec(text)![0].length
+  // in an even run, each backslash escapes another, not the whitespace.
+  return slashes % 2 ? raw.slice(0, text.length + 1) : text
 }
 
 export function trimEnd(text: string): string {

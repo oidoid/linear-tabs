@@ -40,7 +40,7 @@ https://h.example.com Example H in a New Window
 - A lone space in an indent is half a level, and a ⇥ is always a whole one. A line with a half level is an error (E3), except a comment, which keeps the whitespace past its level as part of its text.
 - Comments and formatting are preserved on write for unchanged windows, tabs, and tab groups, except for normalization.
 - A window that starts with an unnamed group needs at least two blank lines before it. The first window starts with one by indenting the file's first line.
-- In group names, `\` escapes the next character, so `Todo\:later` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.
-- ⇥s and line endings in a browser's group name or title are written as spaces, and outer whitespace is dropped. A group whose name is only whitespace is written as unnamed.
+- In group names, `\n` is a line feed, `\r` is a carriage return, and `\` before any other character is that character, so `Todo\:later` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash. Trailing whitespace is ignored unless escaped.
+- A browser's group name is written exactly, with a `\` before outer whitespace, eg `\ Work\ `, so only an empty name is written as unnamed. In a title, line endings are written as `\n` and `\r`, and outer whitespace is dropped.
 - A tab that's only a scheme, eg `data:`, is written without its title, since `data: Title` is a group name.
 - Under a tab that's only a scheme, a comment that starts with a URL would make it a group name, so it's written with a `\` first, eg `\https://example.com`. The `\` stays part of the comment.

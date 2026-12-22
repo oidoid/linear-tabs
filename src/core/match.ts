@@ -38,14 +38,6 @@ export function groupsOf(doc: Readonly<Doc>): Group[] {
   ) as Group[]
 }
 
-/**
- * cleans a title or group name so a line can hold it and read it back the
- * same (the `writing: cleaning:` tests).
- */
-export function cleanName(text: string): string {
-  return text.replace(/[\r\n\t]/g, ' ').trim()
-}
-
 /** compares every new tab URL as equal. */
 function keyOf(url: string): string {
   return isNewTab(url) ? newTabURL : url
@@ -219,7 +211,7 @@ function matchGroups(
         tab => tabs.get(tab)?.groupID === groupSnap.id
       ).length
       if (!shared) continue
-      const sameName = cleanName(group.name) === cleanName(groupSnap.title)
+      const sameName = group.name === groupSnap.title
       pairs.push({group, groupSnap, fileIndex, snapIndex, shared, sameName})
     }
   }
@@ -276,8 +268,7 @@ function pairLeftoverGroups(
       for (const group of groups) {
         if (matched.has(group)) continue
         const index = leftovers.findIndex(
-          groupSnap =>
-            !sameName || cleanName(groupSnap.title) === cleanName(group.name)
+          groupSnap => !sameName || groupSnap.title === group.name
         )
         if (index === -1) continue
         const groupSnap = leftovers.splice(index, 1)[0]!

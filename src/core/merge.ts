@@ -1,4 +1,4 @@
-import {cleanName, match} from './match.ts'
+import {match} from './match.ts'
 import type {
   Comment,
   Doc,
@@ -55,9 +55,7 @@ export function merge(
       prevGroups.set(groupSnap.id, group)
   }
   const unit = prev?.indent ?? '  '
-  const titles = new Map(
-    snap.groups.map(group => [group.id, cleanName(group.title)])
-  )
+  const titles = new Map(snap.groups.map(group => [group.id, group.title]))
 
   // keep the file's window order; new windows go last.
   const ordered = [
@@ -187,11 +185,15 @@ function sameTabURL(l: string, r: string): boolean {
 }
 
 /**
- * writes a group name so it reads back the same (the `writing: group escapes:`
- * tests).
+ * writes a group name so it reads back exactly (the `writing: group escapes:`
+ * tests). outer whitespace would otherwise read as an indent, be trimmed, or
+ * make the line blank.
  */
 export function escapeGroupName(name: string): string {
-  let text = name.replaceAll('\\', '\\\\')
+  let text = escapeEOLs(name.replaceAll('\\', '\\\\')).replace(
+    /^\s|\s$/g,
+    '\\$&'
+  )
   const word = /^[^ \t]*/.exec(text)![0]
   // a group always has a tab under it, so `Work:` reads back as a name.
   if (isURL(word) && !isScheme(word))
@@ -226,15 +228,27 @@ function markLoneNewTab(wins: Win[], unit: string): Win[] {
   return [{...win!, nodes: [{...node, tabs: [marked]}]}]
 }
 
-/** a tab's line as the file writes it: the URL, then its cleaned title. */
+/** a tab's line as the file writes it: the URL, then its escaped title. */
 export function tabLineText(url: string, title: string): string {
-  const name = cleanTitle(url, title)
-  return name ? `${url} ${name}` : url
+  const text = fileTitle(url, title)
+  return text ? `${url} ${text}` : url
 }
 
 /** untitled if the URL is only a scheme, since `data: Title` is a group. */
-function cleanTitle(url: string, title: string): string {
-  return isScheme(url) ? '' : cleanName(title)
+function fileTitle(url: string, title: string): string {
+  return isScheme(url) ? '' : escapeTitle(title)
+}
+
+/**
+ * fits a title on a line, without its outer whitespace. a backslash stays as
+ * is, since titles are only for humans and never read back.
+ */
+export function escapeTitle(title: string): string {
+  return escapeEOLs(title.trim())
+}
+
+function escapeEOLs(text: string): string {
+  return text.replaceAll('\n', '\\n').replaceAll('\r', '\\r')
 }
 
 function writeTab(
@@ -244,7 +258,7 @@ function writeTab(
   prev: {tab: Tab; indentLvl: number} | undefined,
   comments: readonly Comment[] | undefined
 ): Tab {
-  const title = cleanTitle(tabSnap.url, tabSnap.title)
+  const title = fileTitle(tabSnap.url, tabSnap.title)
   const indent = unit.repeat(indentLvl)
   const kept =
     prev && sameTabURL(prev.tab.url, tabSnap.url) && prev.tab.title === title
