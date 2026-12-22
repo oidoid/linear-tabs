@@ -46,7 +46,7 @@ byID('open').addEventListener(
         async picked => await store.setLocal('handle', picked),
         async msg => {
           // show the file now; the sync can take a while, eg waiting on a
-          // confirm, and the page would read "No file picked." until it ends.
+          // confirm, and the page would read the old status until it ends.
           await render()
           await sendMsg(msg)
         }
@@ -212,11 +212,13 @@ async function render(): Promise<void> {
     store.getLocal('manualSyncOnly')
   ])
   const manualSync = manualSyncSetting === true
-  // without the grant, nothing syncs until Open File… asks again; show no
-  // file rather than a file that can't sync.
+  // without the grant, nothing syncs until Open File… asks again, so the
+  // buttons that need the file disable, but the status still names it, since
+  // Unlink File stays enabled for it.
   const filename = await readUsableName(handle)
   const fileStatus = formatFileStatus({
-    filename,
+    filename: handle?.name,
+    lostAccess: handle != null && filename == null,
     problems: stat?.problems ?? [],
     confirming: pendingConfirm != null,
     manualSync,

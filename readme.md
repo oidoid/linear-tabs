@@ -132,7 +132,7 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 | Command               | Use                                               |
 | --------------------- | ------------------------------------------------- |
 | `bun run test`        | Check everything before a PR.                     |
-| `bun test`            | Run the unit tests.                               |
+| `bun test`            | Run the unit tests and the pages' jsdom tests.    |
 | `bun run test:e2e`    | Run the end-to-end tests in a headless Chromium.  |
 | `bun lint`            | Lint.                                             |
 | `bun run build`       | Build the extension into `public/`.               |

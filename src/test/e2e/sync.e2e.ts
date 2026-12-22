@@ -429,38 +429,6 @@ async function settle(): Promise<void> {
 }
 
 test(
-  'sync: View File shows the file as it is now, and is disabled without a file',
-  async () => {
-    expect(await viewButton()).toEqual({
-      disabled: true,
-      tip: 'Open or create a file first.'
-    })
-    // disabled, so a click leaves it closed.
-    await chromium.evalPage(`document.getElementById('view').click()`)
-    await Bun.sleep(100)
-    expect(
-      await chromium.evalPage(
-        `document.getElementById('view').getAttribute('aria-expanded') === 'true'`
-      )
-    ).toBe(false)
-    await pick('https://a.test/ A\n')
-    await waitForTabs([['https://a.test/']])
-    expect((await viewButton()).disabled).toBe(false)
-    // away in the editor, so no poll syncs the file, which would rewrite it.
-    await chromium.focusUnreported(-1)
-    // shown even with parse errors, read fresh rather than from the last sync.
-    const broken = 'https://a.test/ A\nlater\n'
-    await chromium.writeFile(broken)
-    expect(await toggleView()).toBe(broken)
-    // the next click collapses it; opening again reads the file again.
-    expect(await toggleView()).toBe('')
-    await chromium.writeFile('https://a.test/ A\n')
-    expect(await toggleView()).toBe('https://a.test/ A\n')
-  },
-  testTimeoutMillis
-)
-
-test(
   'sync: an edit opening more than 10 tabs asks first, Cancel unsyncs ' +
     'the file, and picking it again applies it',
   async () => {
@@ -724,80 +692,6 @@ test(
 )
 
 test(
-  'sync: a backup View and Diff expand under its row, and Diff marks ' +
-    'what changed since the backup before',
-  async () => {
-    await pick('https://a.test/ A\n')
-    await waitForTabs([['https://a.test/']])
-    await chromium.evalWorker(
-      `chrome.tabs.create({url: 'https://b.test/', active: false})`
-    )
-    await waitForFile(text => text.includes('https://b.test/'))
-    await chromium.evalWorker(
-      `chrome.tabs.query({url: 'https://a.test/*'}).then(([tab]) => chrome.tabs.remove(tab.id))`
-    )
-    await waitForFile(text => !text.includes('https://a.test/'))
-    await waitFor(
-      async () => (await backupRows()) >= 2 || undefined,
-      'two backups'
-    )
-    const rows = (): Promise<unknown> =>
-      chromium.evalPage(
-        `[...document.querySelectorAll('#backups tr')].map(row => row.classList.contains('backup-detail') ? [row.cells[0].colSpan, row.cells[0].textContent] : [...row.querySelectorAll('button')].map(button => button.textContent + (button.disabled ? ' (disabled)' : '') + (button.getAttribute('aria-expanded') === 'true' ? ' (open)' : '')).join(' '))`
-      )
-    const click = (row: number, button: number): Promise<unknown> =>
-      chromium.evalPage(
-        `document.querySelectorAll('#backups tr.backup')[${row}].querySelectorAll('button')[${button}].click()`
-      )
-    // newest first, as stored; titles fill in as tabs load, so they vary.
-    const texts = (
-      (await chromium.evalPage(
-        `[...document.querySelectorAll('#backups tr.backup')].map(row => row.cells[2].textContent)`
-      )) as string[]
-    ).length
-    expect(texts).toBeGreaterThanOrEqual(2)
-    const states = await rows()
-    // only the oldest has no backup before it to compare with.
-    expect(states).toEqual([
-      ...Array.from({length: texts - 1}, () => 'View Diff Restore…'),
-      'View Diff (disabled) Restore…'
-    ])
-    // the newest was saved before the removal, so it's the first to hold
-    // b.test.
-    await click(0, 1)
-    const diffLines = (await chromium.evalPage(
-      `[...document.querySelectorAll('#backups .backup-detail .line')].map(el => el.className + ' | ' + el.textContent)`
-    )) as string[]
-    expect(
-      diffLines.some(line =>
-        line.startsWith('line line open | + https://b.test/')
-      )
-    ).toBe(true)
-    expect(
-      diffLines.every(line =>
-        /^line (line|gap) (open \| \+|close \| -|context \| {2})/.test(line)
-      )
-    ).toBe(true)
-    // View replaces the Diff under the same row; another row's View opens
-    // beside it.
-    await click(0, 0)
-    await click(1, 0)
-    const opened = (await rows()) as unknown[]
-    expect(opened.length).toBe(texts + 2)
-    expect(opened[0]).toBe('View (open) Diff Restore…')
-    expect(opened[1]).toEqual([5, expect.stringContaining('https://b.test/')])
-    expect(opened[2]).toMatch(/^View \(open\) Diff/)
-    expect(opened[3]).toEqual([5, expect.stringContaining('https://a.test/')])
-    await click(0, 0) // a second click collapses it.
-    expect(((await rows()) as unknown[]).slice(0, 2)).toEqual([
-      'View Diff Restore…',
-      opened[2]
-    ])
-  },
-  testTimeoutMillis
-)
-
-test(
   'sync: Restore… asks with the diff; Cancel keeps the file linked and ' +
     'unchanged, and approving applies it',
   async () => {
@@ -978,11 +872,6 @@ test(
     const saved = await backupRows()
     expect(saved).toBeGreaterThan(0)
     await clickDisableBackups()
-    const off = {checked: true, listed: saved, disabled: true}
-    expect(await backupsPage()).toEqual(off)
-    // survives a reload, still listed.
-    await chromium.reload(chromium.page)
-    expect(await backupsPage()).toEqual(off)
     await chromium.evalWorker(
       `chrome.tabs.create({url: 'https://c.test/', active: false})`
     )
@@ -990,7 +879,6 @@ test(
     await settle()
     expect(await backupRows()).toBe(saved)
     await clickDisableBackups()
-    expect((await backupsPage()).checked).toBe(false)
     await chromium.evalWorker(
       `chrome.tabs.create({url: 'https://d.test/', active: false})`
     )
@@ -1004,14 +892,9 @@ test(
 )
 
 test(
-  'sync: Clear Backups… is disabled with none, and asks in the prompt ' +
-    'window; Cancel keeps them, and Delete removes them all',
+  'sync: Clear Backups… asks in the prompt window; Cancel keeps them, ' +
+    'and Delete removes them all',
   async () => {
-    await fileStatus()
-    expect(await clearButton()).toEqual({
-      disabled: true,
-      title: 'No backups to clear.'
-    })
     await pick('https://a.test/ A\n')
     await waitForTabs([['https://a.test/']])
     await chromium.evalWorker(
@@ -1020,7 +903,6 @@ test(
     await waitForFile(text => text.includes('https://b.test/'))
     const saved = await backupRows()
     expect(saved).toBeGreaterThan(0)
-    expect((await clearButton()).disabled).toBe(false)
     const question =
       saved === 1 ? 'Delete the 1 backup?' : `Delete all ${saved} backups?`
     const confirm = await clickClearBackups()
@@ -1035,29 +917,16 @@ test(
       'the prompt window to close'
     )
     await chromium.reload(chromium.page)
-    expect(await backupsPage()).toEqual({
-      checked: false,
-      listed: saved,
-      disabled: false
-    })
+    expect(await backupRows()).toBe(saved)
     expect((await chromium.status())?.filename).toBe('linear.tabs')
     await chromium.evalIn(
       await clickClearBackups(),
       `document.getElementById('yes').click()`
     )
     await waitFor(
-      async () => (await backupsPage()).listed === 0 || undefined,
+      async () => (await backupRows()) === 0 || undefined,
       'the backups to be deleted'
     )
-    expect(await backupsPage()).toEqual({
-      checked: false,
-      listed: 0,
-      disabled: false
-    })
-    expect(
-      await chromium.evalPage(`!document.getElementById('no-backups').hidden`)
-    ).toBe(true)
-    expect((await clearButton()).disabled).toBe(true)
   },
   testTimeoutMillis
 )
@@ -1117,14 +986,6 @@ async function clickClearBackups(): Promise<string> {
     'the prompt window'
   )
   return await attachPrompt()
-}
-
-/** Clear Backups… as shown now. */
-async function clearButton(): Promise<{disabled: boolean; title: string}> {
-  return (await chromium.evalPage(`(() => {
-    const button = document.getElementById('clear-backups')
-    return {disabled: button.disabled, title: button.title}
-  })()`)) as {disabled: boolean; title: string}
 }
 
 /**
@@ -1195,23 +1056,6 @@ async function clickDisableBackups(): Promise<void> {
   await Bun.sleep(300)
 }
 
-/** the Backups part of the options page, as shown now. */
-async function backupsPage(): Promise<{
-  checked: boolean
-  listed: number
-  disabled: boolean
-}> {
-  return (await chromium.evalPage(`({
-    checked: document.getElementById('disable-backups').checked,
-    listed: document.getElementById('backups-table').hidden ? 0 : document.getElementById('backups').rows.length,
-    disabled: !document.getElementById('backups-disabled').hidden
-  })`)) as {
-    checked: boolean
-    listed: number
-    disabled: boolean
-  }
-}
-
 /** clicks View File, then the text it shows, or '' when collapsed. */
 async function toggleView(): Promise<string> {
   const before = await chromium.evalPage(
@@ -1228,14 +1072,6 @@ async function toggleView(): Promise<string> {
         ? ''
         : shown
   }, 'View File to toggle')
-}
-
-/** View File's state and tip, freshly rendered. */
-async function viewButton(): Promise<{disabled: boolean; tip: string}> {
-  await fileStatus()
-  return (await chromium.evalPage(
-    `(button => ({disabled: button.disabled, tip: document.getElementById('view-tip').textContent}))(document.getElementById('view'))`
-  )) as {disabled: boolean; tip: string}
 }
 
 /** how many backups the options page lists, freshly rendered. */

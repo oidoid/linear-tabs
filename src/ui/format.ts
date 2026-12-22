@@ -10,8 +10,13 @@ import type {
 
 /** what the options page knows about the sync, for its file line. */
 export type FileState = {
-  /** no file picked yet. */
+  /** the linked file's name; undefined when no file is picked yet. */
   filename: string | undefined
+  /**
+   * linked, but the file can't sync, eg Chromium dropped access on a restart,
+   * or the file moved.
+   */
+  lostAccess: boolean
   problems: Problem[]
   /** a big edit is waiting for an answer in the prompt window. */
   confirming: boolean
@@ -100,6 +105,8 @@ export function formatFileStatus(state: Readonly<FileState>): FileStatus {
   const file = {name}
   const when = state.lastSyncAt && formatTime(state.lastSyncAt)
   const last = when ? ` Last synced ${when}.` : ''
+  if (state.lostAccess)
+    return [file, ` lost access: Open File… to pick it again.${last}`]
   if (state.problems.some(problem => problem.type === 'Parse'))
     return [file, ` paused: fix the errors below.${last}`]
   if (state.confirming)

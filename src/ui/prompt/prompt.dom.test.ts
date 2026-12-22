@@ -1,0 +1,206 @@
+/** @jest-environment jsdom */
+// the prompt page's wiring, run in jsdom; what needs Chromium, eg closing the
+// window by its X, is in the e2e tests.
+import {afterEach, expect, test} from 'bun:test'
+import type {ListLine} from '../../core/listing.ts'
+import {DOMPage, PageStore} from '../../test/dom-page.ts'
+import type {Confirmation} from '../../worker/store.ts'
+
+let page: DOMPage | undefined
+afterEach(() => {
+  expect(page?.errors ?? []).toEqual([])
+  page?.[Symbol.dispose]()
+  page = undefined
+})
+
+/** loads the prompt over this pending question, if any. */
+async function open(
+  pendingConfirm?: Readonly<Confirmation>,
+  backups: readonly string[] = []
+): Promise<DOMPage> {
+  page = await DOMPage.open(
+    'prompt',
+    new PageStore({}, pendingConfirm ? {pendingConfirm} : {}, backups)
+  )
+  return page
+}
+
+/** a file edit closing a tab and a window, and opening a tab. */
+const lines: ListLine[] = [
+  {mark: '-', kind: 'Window', indent: '', text: 'A', winID: 1},
+  {
+    mark: '-',
+    kind: 'Tab',
+    indent: '',
+    text: 'https://a.test/ A',
+    winID: 1,
+    tabID: 11
+  },
+  {mark: ' ', kind: 'Gap', indent: '', text: ''},
+  {mark: '+', kind: 'Tab', indent: '', text: 'https://b.test/ B'}
+]
+const edit: Confirmation = {
+  hash: 'h1',
+  closing: {tabs: 11, wins: 1},
+  opening: undefined,
+  lines,
+  firstApply: undefined,
+  origin: {type: 'Edit', filename: 'linear.tabs'},
+  closingTabIDs: [11]
+}
+
+/** the list's lines, one element each. */
+function listed(page: DOMPage): HTMLElement[] {
+  return [...page.byID('changes').querySelectorAll<HTMLElement>('.line')]
+}
+
+test('prompt: closes its window when nothing is pending', async () => {
+  const page = await open()
+  expect(page.closed).toBe(true)
+  expect(page.sent).toEqual([])
+})
+
+test('prompt: shows the question, its changes, and Apply', async () => {
+  const page = await open(edit)
+  expect(document.title).toStartWith('Linear Tabs: Close ')
+  expect(page.text('changes')).toStartWith('Changes · Closes')
+  expect(listed(page).map(el => el.textContent)).toEqual([
+    '- A',
+    '- https://a.test/ A',
+    '  ',
+    '+ https://b.test/ B'
+  ])
+  expect(page.byID('yes').textContent).toBe('Apply')
+  expect(page.byID('yes').className).toBe('primary')
+  expect(page.byID('other').hidden).toBe(true)
+  expect(document.body.hasAttribute('data-loading')).toBe(false)
+})
+
+test(
+  'prompt: Clear Backups… lists each backup and asks with a ' +
+    'destructive Delete',
+  async () => {
+    const page = await open(
+      {
+        ...edit,
+        closing: undefined,
+        lines: [],
+        origin: {type: 'ClearBackups', count: 2},
+        closingTabIDs: []
+      },
+      ['https://a.test/ A\n', 'https://a.test/ A\nhttps://b.test/ B\n']
+    )
+    expect(page.text('question')).toBe('Delete all 2 backups?')
+    expect(page.byID('changes').querySelector('h2')!.textContent).toBe(
+      'Backups'
+    )
+    expect(listed(page)).toHaveLength(2)
+    for (const el of listed(page)) expect(el.textContent).toStartWith('- ')
+    expect(page.byID('yes').textContent).toBe('Delete')
+    expect(page.byID('yes').className).toBe('primary destructive')
+  }
+)
+
+test(
+  'prompt: the buttons are enabled once filled, and either answers ' + 'once',
+  async () => {
+    for (const [id, ok] of [
+      ['yes', true],
+      ['cancel', false]
+    ] as const) {
+      const page = await open(edit)
+      const buttons = ['yes', 'cancel'].map(id =>
+        page.byID<HTMLButtonElement>(id)
+      )
+      expect(buttons.map(button => button.disabled)).toEqual([false, false])
+      await page.click(id)
+      expect(buttons.map(button => button.disabled)).toEqual([true, true])
+      expect(page.sent).toEqual([{type: 'ConfirmAnswer', hash: 'h1', ok}])
+      expect(page.closed).toBe(true)
+      // a second click on either is ignored.
+      await page.click('yes')
+      await page.click('cancel')
+      expect(page.sent).toHaveLength(1)
+      page[Symbol.dispose]()
+    }
+  }
+)
+
+test(
+  'prompt: an answer to a question since dropped is not sent, and the ' +
+    'window closes',
+  async () => {
+    const page = await open(edit)
+    await page.store.setSession('pendingConfirm', undefined)
+    await page.click('yes')
+    expect(page.sent).toEqual([])
+    expect(page.closed).toBe(true)
+  }
+)
+
+test('prompt: a status with the question dropped closes the window', async () => {
+  const page = await open(edit)
+  await page.receive({
+    type: 'Status',
+    status: {filename: 'linear.tabs', lastSyncAt: 0, problems: []}
+  })
+  expect(page.closed).toBe(false)
+  await page.store.setSession('pendingConfirm', undefined)
+  await page.receive({
+    type: 'Status',
+    status: {filename: 'linear.tabs', lastSyncAt: 0, problems: []}
+  })
+  expect(page.closed).toBe(true)
+  expect(page.sent).toEqual([])
+})
+
+test(
+  'prompt: a closing line shows its tab or window on click, Enter, ' +
+    'and Space alike',
+  async () => {
+    const page = await open(edit)
+    const [win, tab, gap, opening] = listed(page)
+    for (const el of [win!, tab!]) {
+      expect(el.role).toBe('button')
+      expect(el.tabIndex).toBe(0)
+    }
+    expect(win!.title).toBe('Show this window.')
+    expect(tab!.title).toBe('Show this tab.')
+    await page.click(win!)
+    await page.key(win!, 'Enter')
+    await page.click(tab!)
+    await page.key(tab!, 'Enter')
+    await page.key(tab!, ' ')
+    expect(page.shown).toEqual([
+      'win 1',
+      'win 1',
+      'tab 11',
+      'win 1',
+      'tab 11',
+      'win 1',
+      'tab 11',
+      'win 1'
+    ])
+    // other keys do nothing, and the confirm stays pending.
+    await page.key(tab!, 'a')
+    expect(page.shown).toHaveLength(8)
+    expect(page.sent).toEqual([])
+    expect(page.closed).toBe(false)
+    // only closing lines are clickable.
+    for (const el of [gap!, opening!]) {
+      expect(el.role).toBeNull()
+      await page.click(el)
+      await page.key(el, 'Enter')
+    }
+    expect(page.shown).toHaveLength(8)
+  }
+)
+
+test('prompt: a closing line whose tab has closed says so', async () => {
+  const page = await open(edit)
+  page.gone.add('tab 11')
+  await page.key(listed(page)[1]!, 'Enter')
+  expect(page.text('note')).toBe('Already closed: https://a.test/ A')
+  await page.click(listed(page)[0]!)
+  expect(page.text('note')).toBe('')
+})
