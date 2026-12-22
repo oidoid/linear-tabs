@@ -1315,16 +1315,58 @@ test(
   testTimeoutMillis
 )
 
-/** whether the options page's dialog blocks it. */
-async function isBlocked(): Promise<boolean> {
-  return (await chromium.evalPage(
-    `document.getElementById('waiting').matches(':modal')`
-  )) as boolean
+test(
+  'sync: Show Question shows the question again after the extension is ' +
+    'disabled and enabled',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://b.test/'))
+    expect(await backupRows()).toBeGreaterThan(0)
+    await clickClearBackups()
+    const extensions = await chromium.openPage('chrome://extensions/')
+    for (const enabled of [false, true])
+      await chromium.evalIn(
+        extensions,
+        `chrome.management.setEnabled('${chromium.extensionID}', ${enabled})`
+      )
+    const page = await chromium.openPage(
+      `chrome-extension://${chromium.extensionID}/opts.html`
+    )
+    await waitForBlocked(true, page)
+    expect(await chromium.hasPage('prompt.html')).toBe(false)
+    await chromium.click(page, '#show-question')
+    await chromium.evalIn(
+      await attachPrompt(),
+      `document.getElementById('cancel').click()`
+    )
+    await waitForBlocked(false, page)
+  },
+  testTimeoutMillis
+)
+
+/**
+ * whether the options page's dialog blocks it, or undefined until the page
+ * shows, since a click before that lands on nothing.
+ */
+async function isBlocked(
+  page: string = chromium.page
+): Promise<boolean | undefined> {
+  return (await chromium.evalIn(
+    page,
+    `document.body.hasAttribute('data-loading') ? undefined : document.getElementById('waiting').matches(':modal')`
+  )) as boolean | undefined
 }
 
-async function waitForBlocked(want: boolean): Promise<void> {
+async function waitForBlocked(
+  want: boolean,
+  page: string = chromium.page
+): Promise<void> {
   await waitFor(
-    async () => (await isBlocked()) === want || undefined,
+    async () => (await isBlocked(page)) === want || undefined,
     `the options page to be ${want ? 'blocked' : 'unblocked'}`
   )
 }
