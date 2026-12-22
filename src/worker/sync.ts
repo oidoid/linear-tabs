@@ -8,8 +8,6 @@ import {listChanges, listTextChanges} from '../core/listing.ts'
 import {forgetStaleTabs, merge, readSession} from '../core/merge.ts'
 import type {Doc, ParseResult, Snap, TabStrip} from '../core/model.ts'
 import {isBlank, parse} from '../core/parse.ts'
-import type {Focus} from '../core/schedule.ts'
-import {nextFlushAt} from '../core/schedule.ts'
 import {serialize} from '../core/serialize.ts'
 import {mergeThreeWay} from '../core/three-way.ts'
 import {isNewTab, parseURL} from '../core/url.ts'
@@ -28,6 +26,7 @@ import type {
   Status,
   Store
 } from './store.ts'
+import {Throttle} from './throttle.ts'
 
 /** the synced file, over a `FileSystemFileHandle` at runtime. */
 export type SyncFile = {
@@ -164,7 +163,8 @@ export class Sync {
   readonly #parseRecheckMillis: number
   readonly #settleMillis: number
   readonly #lock: Lock = new Lock()
-  #timer: ReturnType<typeof setTimeout> | undefined
+  /** when browser changes are written. */
+  readonly #throttle: Throttle
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
   /**
@@ -179,11 +179,6 @@ export class Sync {
    */
   #stamp: {val: Stamp | undefined} | undefined
   #lastCreatedAt: number = 0
-  /**
-   * browser changes seen, so a write clears dirty only when none landed after
-   * its snapshot. in memory, since a snapshot and its write share a worker.
-   */
-  #changes: number = 0
   /** start() ran, so resume() has nothing to finish. */
   #started: boolean = false
   /**
@@ -217,6 +212,7 @@ export class Sync {
     this.#openFile = openFile
     this.#parseRecheckMillis = recheckMillis
     this.#settleMillis = restoreSettleMillis
+    this.#throttle = new Throttle(store, async () => await this.flush())
   }
 
   /** file to browser if the file changed, or always when forced. */
@@ -337,45 +333,67 @@ export class Sync {
    * Safety).
    */
   async restore(backupID: number): Promise<void> {
-    await this.#locked(async () => {
-      const backup = await this.#store.getBackup(backupID)
-      const file = await this.#accessFile()
-      if (!backup || !file) return
-      const parsed = parse(backup.text)
-      const doc = parsed.type === 'Doc' ? parsed : undefined
-      const snap = await this.#strip.querySnap()
-      const closing = doc && readClosing(snap, doc)
-      const opening = doc && readOpening(snap, doc)
-      if (
-        !asksFirst(
-          'Restore',
-          {
-            closing: countChange(closing),
-            opening: countChange(opening),
-            ops: doc ? diff(snap, doc).length : 0
-          },
-          await this.#askSettings()
-        )
-      )
-        return await this.#writeBackup(backupID, readTabIDs(closing))
-      const confirmation: Confirmation = {
-        hash: await hashText(backup.text),
-        closing: closing && toChange(closing),
-        opening: opening && toChange(opening),
-        lines: doc ? listChanges(snap, doc) : [],
-        firstApply: undefined,
-        origin: {
-          type: 'Restore',
-          backupID,
-          savedAt: backup.savedAt,
-          filename: file.name,
-          parses: doc != null,
-          backsUp: (await this.#store.getLocal('disableBackups')) !== true
+    await this.#locked(async () => await this.#askRestore(backupID, undefined))
+  }
+
+  /**
+   * asks to restore a backup, or restores it when the answer in covers every
+   * tab it would close: one opened since the question was never listed, so the
+   * answer asks again instead. by tab ID, since a page can retitle itself
+   * faster than anyone can answer.
+   */
+  async #askRestore(
+    backupID: number,
+    /** the tabs the answered question listed closing. */
+    answeredTabIDs: readonly number[] | undefined
+  ): Promise<void> {
+    const backup = await this.#store.getBackup(backupID)
+    const file = await this.#accessFile()
+    if (!backup || !file) return
+    const parsed = parse(backup.text)
+    const doc = parsed.type === 'Doc' ? parsed : undefined
+    const snap = await this.#strip.querySnap()
+    const closing = doc && readClosing(snap, doc)
+    const opening = doc && readOpening(snap, doc)
+    const closingTabIDs = readTabIDs(closing)
+    const covered =
+      answeredTabIDs != null &&
+      closingTabIDs.every(id => answeredTabIDs.includes(id))
+    // tabs answered for stay so, even ones not closing now, so pages that
+    // keep changing their URLs can each ask again only once.
+    const askedTabIDs = [
+      ...new Set([...(answeredTabIDs ?? []), ...closingTabIDs])
+    ]
+    if (
+      covered ||
+      !asksFirst(
+        'Restore',
+        {
+          closing: countChange(closing),
+          opening: countChange(opening),
+          ops: doc ? diff(snap, doc).length : 0
         },
-        closingTabIDs: readTabIDs(closing)
-      }
-      await this.#ask(confirmation, 'Focus')
-    })
+        await this.#askSettings()
+      )
+    )
+      return await this.#writeBackup(backupID, askedTabIDs)
+    const confirmation: Confirmation = {
+      hash: await hashText(backup.text),
+      closing: closing && toChange(closing),
+      opening: opening && toChange(opening),
+      lines: doc ? listChanges(snap, doc) : [],
+      firstApply: undefined,
+      origin: {
+        type: 'Restore',
+        backupID,
+        savedAt: backup.savedAt,
+        filename: file.name,
+        parses: doc != null,
+        backsUp: (await this.#store.getLocal('disableBackups')) !== true
+      },
+      closingTabIDs: askedTabIDs
+    }
+    await this.#ask(confirmation, 'Focus')
   }
 
   /**
@@ -443,7 +461,7 @@ export class Sync {
         )
       if (origin.type === 'Write') return await this.#write(hash)
       if (origin.type === 'Restore')
-        return await this.#writeBackup(origin.backupID, pending.closingTabIDs)
+        return await this.#askRestore(origin.backupID, pending.closingTabIDs)
       if (origin.type === 'ClearBackups') return await this.#askClear(hash)
       await this.#store.setLocal('approval', approval)
       await this.#readFile('Force', 'Focus', 'Auto', 'Merge')
@@ -545,10 +563,7 @@ export class Sync {
     if (await this.#store.getSession('applying')) return
     if (await this.#manualSync()) return
     if (!(await this.#openFile())) return
-    this.#changes++
-    await this.#store.setSession('dirty', true)
-    await this.#store.setSession('lastEventAt', Date.now())
-    await this.#schedule('Kept')
+    await this.#throttle.onChange()
   }
 
   /**
@@ -584,7 +599,7 @@ export class Sync {
     this.#focusedWinID = winID
     // in manual sync, focus neither reads nor writes (readme: Manual Sync).
     if (this.#settling > 0 || (await this.#manualSync())) return
-    if (winID === noWinID) return await this.#schedule('Lost')
+    if (winID === noWinID) return await this.#throttle.onFocusLost()
     // a pending confirm is brought back on returning from another app, but
     // not on moving between Chromium windows, as showing a closing line does.
     await this.readFromFile(
@@ -734,14 +749,14 @@ export class Sync {
       await this.#store.setSession('applying', false)
       return
     }
-    const dirty = (await this.#store.getSession('dirty')) === true
+    const dirty = await this.#throttle.isDirty()
     if (!this.#worked && (await this.#store.getSession('syncing'))) {
       const applying = (await this.#store.getSession('applying')) === true
       await this.#store.setSession('applying', false)
       if (readsOnResume(applying, dirty))
         return await this.readFromFile('Force')
     }
-    if (dirty) await this.#schedule('Kept')
+    if (dirty) await this.#throttle.schedule()
   }
 
   /**
@@ -749,15 +764,14 @@ export class Sync {
    * leaves the merge to the next focus.
    */
   async flush(): Promise<void> {
-    clearTimeout(this.#timer)
-    this.#timer = undefined
+    this.#throttle.onFlush()
     // the startup read writes whatever changed meanwhile.
     if (this.#settling > 0) return
     await this.#locked(async () => {
       // a start began while this waited on the lock.
       if (this.#settling > 0) return
       if (await this.#manualSync()) return
-      if (!(await this.#store.getSession('dirty'))) return
+      if (!(await this.#throttle.isDirty())) return
       // first, since closing the last window counts even when nothing could be
       // written now, eg while a question waits.
       if (await this.#keepsFile()) return
@@ -803,27 +817,6 @@ export class Sync {
   /** whether a file-side question about this file version waits. */
   async #holds(hash: string): Promise<boolean> {
     return fileAskHash(await this.#store.getSession('pendingConfirm')) === hash
-  }
-
-  /**
-   * writes a pending browser change when nextFlushAt() says: now, or on a
-   * timer that replaces any earlier one. Chromium losing focus writes at
-   * once (readme: The Focus Loop).
-   */
-  async #schedule(focus: Focus): Promise<void> {
-    const now = Date.now()
-    const at = nextFlushAt(
-      now,
-      await this.#store.getSession('lastWriteAt'),
-      (await this.#store.getSession('dirty'))
-        ? await this.#store.getSession('lastEventAt')
-        : undefined,
-      focus
-    )
-    if (at == null) return
-    if (at <= now) return await this.flush()
-    clearTimeout(this.#timer)
-    this.#timer = setTimeout(() => void this.flush(), at - now)
   }
 
   /** runs work one at a time, recording it so a restarted worker can finish. */
@@ -930,7 +923,7 @@ export class Sync {
     if (!file) return
     const current = await file.readText()
     const parsed = parse(current.text)
-    const changes = this.#changes
+    const {changes} = this.#throttle
     const snap = await this.#strip.querySnap()
     const doc = merge(
       parsed.type === 'Doc' ? parsed : undefined,
@@ -968,7 +961,7 @@ export class Sync {
     else {
       await this.#backup(file.name, current.text)
       await this.#synced(await file.writeText(text), text)
-      await this.#store.setSession('lastWriteAt', Date.now())
+      await this.#throttle.onWrite()
     }
     await this.#store.setSession('paused', false)
     await this.#wrote(doc, snap, changes, new Map())
@@ -1087,7 +1080,7 @@ export class Sync {
       // the browser doesn't match the file, so writing the browser would
       // undo the edit: the file stays as written, and read.
       await this.#synced(current.stamp, current.text)
-      const changes = this.#changes
+      const {changes} = this.#throttle
       await this.#wrote(
         doc,
         await this.#strip.querySnap(),
@@ -1139,10 +1132,10 @@ export class Sync {
      */
     by: ReadBy = 'Auto'
   ): Promise<void> {
-    const changes = this.#changes
+    const {changes} = this.#throttle
     const snap = await this.#strip.querySnap()
     // closed since the caller checked.
-    if (!snap.wins.length) return await this.#forgetWins()
+    if (!snap.wins.length) return await this.#forgetWins(changes)
     const doc = merge(prev, snap, commentsByTabID, gapsByWinID)
     const text = serialize(doc)
     // a save since the read is seen by the next check, never marked read here.
@@ -1153,7 +1146,7 @@ export class Sync {
         return await this.#fromFile(file, await file.readText(), 'Focus', by)
       await this.#backup(file.name, read.text)
       await this.#synced(await file.writeText(text), text)
-      await this.#store.setSession('lastWriteAt', Date.now())
+      await this.#throttle.onWrite()
     }
     await this.#wrote(doc, snap, changes, new Map())
   }
@@ -1173,10 +1166,7 @@ export class Sync {
     await this.#store.setSession('commentsByTabID', session.commentsByTabID)
     await this.#store.setSession('gapsByWinID', session.gapsByWinID)
     await this.#store.setSession('urlsByTabID', session.urlsByTabID)
-    // a later change's scheduled flush writes it.
-    if (changes !== this.#changes) return
-    await this.#store.setSession('dirty', false)
-    await this.#store.setSession('lastEventAt', undefined)
+    await this.#throttle.onSynced(changes)
   }
 
   /**
@@ -1241,22 +1231,26 @@ export class Sync {
    * file wins, so its tabs open again.
    */
   async #keepsFile(): Promise<boolean> {
+    const {changes} = this.#throttle
     if ((await this.#strip.querySnap()).wins.length) return false
-    await this.#forgetWins()
+    await this.#forgetWins(changes)
     return true
   }
 
-  /** forgets the base and every closed tab and window, but not the file. */
-  async #forgetWins(): Promise<void> {
+  /**
+   * forgets the base and every closed tab and window, but not the file.
+   * changes is the count read before the snapshot with no windows, so one
+   * opened since still gets the file's tabs.
+   */
+  async #forgetWins(changes: number): Promise<void> {
     for (const key of [
       'commentsByTabID',
       'gapsByWinID',
-      'urlsByTabID',
-      'dirty',
-      'lastEventAt'
+      'urlsByTabID'
     ] as const)
       await this.#store.setSession(key, undefined)
     await this.#store.setLocal('rawBase', undefined)
+    await this.#throttle.onSynced(changes)
   }
 
   /**

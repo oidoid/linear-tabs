@@ -1,8 +1,12 @@
 // file ↔ browser sync in a real headless Chromium, one fresh browser per test.
 import {afterEach, beforeEach, expect, test} from 'bun:test'
-import {debounceMillis, minWriteGapMillis} from '../../core/schedule.ts'
 import {isNewTab} from '../../core/url.ts'
 import {settleMillis} from '../../worker/sync.ts'
+import {
+  debounceMillis,
+  maxWaitMillis,
+  minWriteGapMillis
+} from '../../worker/throttle.ts'
 import type {FocusReport} from '../focus-report.ts'
 import {focusReports} from '../focus-report.ts'
 import {Chromium, waitFor} from './chromium.ts'
@@ -1219,6 +1223,57 @@ test(
 )
 
 test(
+  'sync: Restore… asks again on Apply about a tab opened since, not one ' +
+    'only retitled',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://b.test/'))
+    await chromium.waitForQuiet()
+    await waitFor(async () => (await backupRows()) > 0 || undefined, 'a backup')
+    // the newest backup from before b.test was written.
+    const backupID = (await backups()).findLast(
+      backup => !backup.text.includes('https://b.test/')
+    )?.id
+    await chromium.evalPage(
+      `document.querySelector('#backups [aria-controls="backup-detail-${backupID}"]').closest('tr').querySelectorAll('button')[2].click()`
+    )
+    const confirm = await attachPrompt()
+    expect((await confirmText(confirm)).label).toBe('Changes · Closes 1 tab')
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://new.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://new.test/'))
+    await chromium.waitForQuiet()
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitFor(
+      async () =>
+        (await confirmText(confirm)).label === 'Changes · Closes 2 tabs' ||
+        undefined,
+      'the question to list the new tab'
+    )
+    expect((await chromium.tabs()).flat()).toContain('https://new.test/')
+    const tab = await chromium.attach('https://b.test/')
+    await chromium.evalIn(
+      tab,
+      `setInterval(() => (document.title = String(performance.now())), 20) && true`
+    )
+    // its buttons are on again for the new question.
+    await attachPrompt()
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitForTabs([['https://a.test/']])
+    await waitFor(
+      async () => !(await chromium.hasPage('prompt.html')) || undefined,
+      'the prompt window to close'
+    )
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: a tab opened just before a reload survives it and reaches the file',
   async () => {
     await pick('https://a.test/ A\n')
@@ -1635,6 +1690,32 @@ test(
     expect(quietMillis).toBeLessThan(debounceMillis + 1_500)
     expect(gapMillis).toBeGreaterThan(minWriteGapMillis - 500)
     expect(gapMillis).toBeLessThan(minWriteGapMillis + 1_500)
+  },
+  testTimeoutMillis
+)
+
+test(
+  'sync: a new tab reaches the file while a page keeps retitling itself',
+  async () => {
+    // under the quiet period, so only the longest wait lets a write through.
+    const retitleMillis = 400
+    await chromium.servePages(
+      url => new URL(url).host,
+      () =>
+        `<script>let i = 0; setInterval(() => (document.title = i++), ${retitleMillis})</script>`
+    )
+    await pick('https://a.test/ A\n')
+    // in front, since Chromium slows a hidden page's timers to once a second.
+    await chromium.evalWorker(
+      `chrome.tabs.query({url: 'https://a.test/'}).then(([tab]) => chrome.tabs.update(tab.id, {active: true}))`
+    )
+    await settle()
+    const millis = await timeWrite(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`,
+      text => text.includes('https://b.test/')
+    )
+    console.info(`new tab beside a retitling page → file: ${millis} ms`)
+    expect(millis).toBeLessThan(maxWaitMillis + minWriteGapMillis + 1_500)
   },
   testTimeoutMillis
 )

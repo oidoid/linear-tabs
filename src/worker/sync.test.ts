@@ -12,6 +12,7 @@ import {
   expectUnlinked,
   newEditor,
   newManualSyncEnv,
+  newRestoreEnv,
   restoreApproved,
   side,
   sides
@@ -31,6 +32,7 @@ import {
   readsOnResume
 } from './sync.ts'
 import type {Sync} from './sync.ts'
+import {maxWaitMillis} from './throttle.ts'
 
 // readme: Use. Chromium reports private windows to an extension allowed in
 // incognito; Linear Tabs leaves them out of everything.
@@ -615,6 +617,63 @@ test('sync: a browser change during a write is written next', async () => {
   expect(env.file.text).toBe('https://a/ A\nhttps://b/\nhttps://c/\n')
 })
 
+test('sync: a tab opened while a page keeps retitling itself is written', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const win = env.browser.wins[0]!
+  for (let i = 0; i < 5; i++) {
+    win.tabs[0]!.title = `A${i}`
+    await env.sync.onBrowserEvent()
+    if (i === 1) {
+      await env.browser.createTab(win.id, 'https://b/')
+      await env.sync.onBrowserEvent()
+    }
+    await Bun.sleep(400) // under the 500 ms of quiet a write waits for.
+  }
+  expect(env.file.text).toInclude('https://b/')
+  // 2 s of changes.
+  expect(env.file.writes).toBeLessThanOrEqual(2)
+})
+
+test('sync: a browser change during a write waits 1 s after it', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const writtenAt: number[] = []
+  const writeText = env.file.writeText.bind(env.file)
+  env.file.writeText = async text => {
+    writtenAt.push(performance.now())
+    if (writtenAt.length === 1) {
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+      await env.sync.onBrowserEvent()
+    }
+    return await writeText(text)
+  }
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  await Bun.sleep(1_300)
+  expect(env.file.text).toBe('https://a/ A\nhttps://b/\nhttps://c/\n')
+  expect(writtenAt).toHaveLength(2)
+  // a timer may fire a few ms early.
+  expect(writtenAt[1]! - writtenAt[0]!).toBeGreaterThan(950)
+})
+
+test("sync: a page retitling itself over an unread save doesn't read the file each time", async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const text = 'https://a/ A\nhttps://b/ B\n'
+  env.file.edit(text, Date.now() + 1_000)
+  const reads = env.file.reads
+  for (let i = 0; i < 24; i++) {
+    env.browser.wins[0]!.tabs[0]!.title = `A${i}`
+    await env.sync.onBrowserEvent()
+    await Bun.sleep(100)
+  }
+  // 2.4 s of changes: tried again each second, never written.
+  expect(env.file.reads - reads).toBeWithin(1, 4)
+  expect(env.file.text).toBe(text)
+})
+
 test(
   'sync: disabling backups keeps the saved ones and writes none; enabling ' +
     'resumes',
@@ -879,6 +938,126 @@ test(
     expect(env.urls()).toStrictEqual(['https://a/'])
     await env.sync.answer(confirmScope(asked), true)
     expect(env.urls()).toStrictEqual(['https://b/'])
+  }
+)
+
+for (const row of [
+  {name: 'tab', where: 'Win'},
+  {name: 'tab in a new group', where: 'Group'},
+  {name: 'window', where: 'NewWin'}
+] as const)
+  test(
+    `sync: a Restore asks again on Apply about a ${row.name} opened since, ` +
+      'and changes nothing until that is answered',
+    async () => {
+      const env = await newRestoreEnv()
+      const {browser} = env
+      const winID = browser.wins[0]!.id
+      const tabID =
+        row.where === 'NewWin'
+          ? (await browser.createWin({url: 'https://new/'})).tabID
+          : await browser.createTab(winID, 'https://new/')
+      if (row.where === 'Group') await browser.group([tabID], undefined, winID)
+      const {file, backups} = env
+      const before = {
+        text: file.text,
+        writes: file.writes,
+        count: backups.length
+      }
+      await env.answer(-1, true)
+      expect(env.asked.length).toBe(2)
+      expect(env.asked[1]!.origin).toMatchObject({type: 'Restore', backupID: 0})
+      expect(env.asked[1]!.closingTabIDs).toContain(tabID)
+      expect(listText(env.asked[1]!.lines)).toContain('https://new/')
+      expect(env.urls()).toContain('https://new/')
+      expect({
+        text: file.text,
+        writes: file.writes,
+        count: backups.length
+      }).toStrictEqual(before)
+      await env.answer(-1, true)
+      expect(env.asked.length).toBe(2)
+      expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+    }
+  )
+
+test('sync: a tab retitling itself constantly never makes a Restore ask again', async () => {
+  const env = await newRestoreEnv()
+  const {tabs} = env.browser.wins[0]!
+  const querySnap = env.browser.querySnap.bind(env.browser)
+  let count = 0
+  // each read of the browser sees new titles, on tabs that stay and close.
+  env.browser.querySnap = async () => {
+    count++
+    for (const tab of tabs) tab.title = `(${count}) ${tab.url}`
+    return await querySnap()
+  }
+  await env.answer(-1, true)
+  expect(count).toBeGreaterThan(0)
+  expect(env.asked.length).toBe(1)
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+})
+
+for (const row of [
+  {
+    name: 'a listed tab going to another page',
+    change: async (browser: FakeBrowser): Promise<void> => {
+      browser.wins[0]!.tabs[1]!.url = 'https://b/2'
+      await Promise.resolve()
+    }
+  },
+  {
+    name: 'a listed tab closing',
+    change: async (browser: FakeBrowser): Promise<void> =>
+      await browser.closeTabs([browser.wins[0]!.tabs[1]!.id])
+  },
+  {
+    name: 'grouping open tabs',
+    change: async (browser: FakeBrowser): Promise<void> => {
+      const win = browser.wins[0]!
+      const tabIDs = win.tabs.map(tab => tab.id)
+      await browser.group(tabIDs, undefined, win.id)
+    }
+  },
+  {
+    name: 'moving an open tab to its own window',
+    change: async (browser: FakeBrowser): Promise<void> => {
+      await browser.createWin({tabID: browser.wins[0]!.tabs[0]!.id})
+    }
+  }
+])
+  test(`sync: ${row.name} doesn't make a Restore ask again`, async () => {
+    const env = await newRestoreEnv()
+    const keptID = env.browser.wins[0]!.tabs[0]!.id
+    await row.change(env.browser)
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(1)
+    expect(env.tabs()).toStrictEqual(['https://a/', 'https://c/'])
+    expect(env.browser.closed).not.toContain(keptID)
+  })
+
+test(
+  'sync: tabs a Restore keeps that take turns leaving their pages make it ' +
+    'ask again only once each',
+  async () => {
+    const env = new Env('https://a/ A\nhttps://b/ B\n', '')
+    env.backups.push('https://a/ A\nhttps://b/ B\n')
+    await env.sync.restore(0)
+    const [a, b] = env.browser.wins[0]!.tabs
+    for (const [aURL, bURL, asks] of [
+      ['https://a/2', 'https://b/', 2],
+      ['https://a/', 'https://b/2', 3]
+    ] as const) {
+      a!.url = aURL
+      b!.url = bURL
+      await env.answer(-1, true)
+      expect(env.asked.length).toBe(asks)
+    }
+    a!.url = 'https://a/2'
+    b!.url = 'https://b/'
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(3)
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
   }
 )
 
@@ -2629,6 +2808,39 @@ for (const state of ['Edited', 'Paused', 'NoAccess', 'Late'] as const)
     }
   )
 
+test('last window: closing it leaves nothing to write', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  await closeWins(env)
+  expect(env.session.get('dirty')).toBe(false)
+  const gets = env.store.gets
+  // any timer left would read the store.
+  await Bun.sleep(maxWaitMillis + 100)
+  expect(env.store.gets).toBe(gets)
+})
+
+test("last window: a window opened while its close is handled gets the file's tabs", async () => {
+  const text = 'https://a/ A\nhttps://b/ B\n'
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  const querySnap = env.browser.querySnap.bind(env.browser)
+  env.browser.querySnap = async () => {
+    const snap = await querySnap()
+    if (!snap.wins.length) {
+      env.browser.querySnap = querySnap
+      await env.browser.createWin({url: undefined})
+      await env.sync.onBrowserEvent()
+    }
+    return snap
+  }
+  await closeWins(env)
+  expect(env.file.text).toBe(text)
+  expect(env.session.get('dirty')).toBe(true)
+  await env.sync.flush()
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  expect(env.file.text).toBe(text)
+})
+
 test('last window: an edit read with none open is applied whole', async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
@@ -2969,6 +3181,21 @@ test("merge: a title the file edited wins without a backup of the browser's", as
   env.file.edit('https://a/ A\nhttps://b/ my B\n', Date.now() + 1)
   await env.sync.onFocusChanged(env.browser.wins[0]!.id)
   expect(env.backups).not.toContain('https://a/ A\nhttps://b/ B, Renamed\n')
+})
+
+test("merge: closing an unnamed group from both sides doesn't split its window", async () => {
+  const text = 'https://a/ A\n\n  https://b/ B\n  https://c/ C\nhttps://d/ D\n'
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  await env.browser.closeTabs([env.browser.wins[0]!.tabs[2]!.id])
+  await env.sync.onBrowserEvent()
+  env.file.edit(
+    'https://a/ A\n\n  https://c/ C\nhttps://d/ D\n',
+    Date.now() + 1
+  )
+  await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+  expect(env.file.text).toBe('https://a/ A\nhttps://d/ D\n')
+  expect(env.browser.wins).toHaveLength(1)
 })
 
 test('merge: each side closing the other tab of a group closes both', async () => {

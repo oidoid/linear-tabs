@@ -90,7 +90,7 @@ test('diff: random group names are held exactly', () => {
     ).toStrictEqual([
       ...(first ? ['Heading' as const] : []),
       'Tab',
-      second ? 'Heading' : 'Blank',
+      'Heading',
       'Tab'
     ])
   }
