@@ -908,6 +908,51 @@ test(
 )
 
 test(
+  'sync: tabs that move to another window are listed as moving, and stay open',
+  async () => {
+    await pick(
+      'https://a.test/ A\nhttps://b.test/ B\nhttps://c.test/ C\n\n' +
+        'https://m.test/ M\nhttps://n.test/ N\n'
+    )
+    await waitForTabs([
+      ['https://a.test/', 'https://b.test/', 'https://c.test/'],
+      ['https://m.test/', 'https://n.test/']
+    ])
+    await waitForTitles()
+    const before = await tabIDs()
+    const opening = Array.from({length: 11}, (_, i) => `https://t${i}.test/`)
+    const urls = [
+      'https://a.test/',
+      'https://b.test/',
+      'https://c.test/',
+      'https://m.test/',
+      'https://n.test/',
+      ...opening
+    ]
+    await save(urls.map(url => `${url} T\n`).join(''))
+    await chromium.resume()
+    const confirm = await attachPrompt()
+    const {question, lines} = await confirmText(confirm)
+    expect(question).toBe('Open 11 tabs?')
+    // a window's name is its active tab's.
+    const got = lines.filter(ln => !ln.startsWith('+'))
+    expect(got.map(ln => ln.replace(/ - .*/, ''))).toEqual([
+      '  Window',
+      '    …',
+      '    https://c.test/ T',
+      '→   https://m.test/ T',
+      '→   https://n.test/ T',
+      '- Window'
+    ])
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitForTabs([urls])
+    // moved, not opened again.
+    expect(await tabIDs()).toEqual(expect.arrayContaining(before as unknown[]))
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: an edit opening a window asks, and one that also closes many ' +
     'asks once for both',
   async () => {
