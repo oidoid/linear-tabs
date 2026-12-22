@@ -559,6 +559,40 @@ test(
 )
 
 test(
+  'sync: a tab retitled while the prompt waits shows its new title, and ' +
+    'one Cancel still answers',
+  async () => {
+    const urls = Array.from({length: 12}, (_, i) => `https://t${i}.test/`)
+    await allowBigOpens()
+    await pick(urls.map(url => `${url} T\n`).join(''))
+    await waitForTabs([urls])
+    await waitForTitles()
+    await askBigApplies()
+    await save(`${urls[0]} T\n`)
+    await chromium.resume()
+    const confirm = await attachPrompt()
+    // eg an unread count in the title.
+    const tab = await chromium.attach(urls[1]!)
+    await chromium.evalIn(tab, `document.title = 't1.test (1)'`)
+    await chromium.resume()
+    await waitFor(
+      async () =>
+        (await confirmText(confirm)).lines.includes(
+          `-   ${urls[1]} t1.test (1)`
+        ) || undefined,
+      'the prompt to show the new title'
+    )
+    await chromium.evalIn(confirm, `document.getElementById('cancel').click()`)
+    await waitFor(
+      async () => !(await chromium.hasPage('prompt.html')) || undefined,
+      'the prompt window to close'
+    )
+    await expectUnlinked(`${urls[0]} T\n`, [urls])
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: closing the prompt window by its X unsyncs the file, so it ' +
     'never reopens',
   async () => {

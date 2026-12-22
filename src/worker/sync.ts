@@ -13,6 +13,7 @@ import {nextFlushAt} from '../core/schedule.ts'
 import {serialize} from '../core/serialize.ts'
 import {mergeThreeWay} from '../core/three-way.ts'
 import {parseURL} from '../core/url.ts'
+import {confirmScope} from './confirm-scope.ts'
 import type {FileText} from './file.ts'
 import {hash as hashText} from './file.ts'
 import type {
@@ -446,8 +447,14 @@ export class Sync {
   /**
    * a file edit's Cancel forgets the file, so nothing is applied or written; a
    * Restore's or Clear Backups…' changes nothing and keeps it (readme: Safety).
+   * a page's answer names the scope it showed, so one to a question since
+   * changed, eg rebuilt closing another tab too, is ignored.
    */
-  async answerConfirm(hash: string, ok: boolean): Promise<void> {
+  async answerConfirm(
+    hash: string,
+    ok: boolean,
+    scope?: string
+  ): Promise<void> {
     // claimed before any await, so a second answer racing this one, eg
     // Cancel or the X just after Apply, finds it taken.
     if (this.#answering.has(hash)) return
@@ -459,6 +466,7 @@ export class Sync {
       // eg by a second click before its window closed: a second Cancel
       // would otherwise unlink the file.
       if (pending?.hash !== hash) return
+      if (scope != null && confirmScope(pending) !== scope) return
       await this.#store.setSession('pendingConfirm', undefined)
     } finally {
       this.#answering.delete(hash)

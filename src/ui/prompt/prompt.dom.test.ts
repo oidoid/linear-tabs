@@ -4,6 +4,7 @@
 import {afterEach, expect, test} from 'bun:test'
 import type {ListLine} from '../../core/listing.ts'
 import {DOMPage, PageStore} from '../../test/dom-page.ts'
+import {confirmScope} from '../../worker/confirm-scope.ts'
 import type {Confirmation} from '../../worker/store.ts'
 
 let page: DOMPage | undefined
@@ -115,7 +116,9 @@ test(
       expect(buttons.map(button => button.disabled)).toEqual([false, false])
       await page.click(id)
       expect(buttons.map(button => button.disabled)).toEqual([true, true])
-      expect(page.sent).toEqual([{type: 'ConfirmAnswer', hash: 'h1', ok}])
+      expect(page.sent).toEqual([
+        {type: 'ConfirmAnswer', hash: 'h1', scope: confirmScope(edit), ok}
+      ])
       expect(page.closed).toBe(true)
       // a second click on either is ignored.
       await page.click('yes')
@@ -204,3 +207,87 @@ test('prompt: a closing line whose tab has closed says so', async () => {
   await page.click(listed(page)[0]!)
   expect(page.text('note')).toBe('')
 })
+
+/** edit, rebuilt by a read after its closing tab retitled. */
+const retitled: Confirmation = {
+  ...edit,
+  lines: edit.lines.map(ln =>
+    'tabID' in ln ? {...ln, text: 'https://a.test/ A (1)'} : ln
+  )
+}
+
+test(
+  'prompt: a tab retitled while the question waits shows its new title in ' +
+    'place',
+  async () => {
+    const page = await open(edit)
+    const yes = page.byID('yes')
+    await page.store.setSession('pendingConfirm', retitled)
+    await page.receive({
+      type: 'Status',
+      status: {filename: 'linear.tabs', lastSyncAt: 0, problems: []}
+    })
+    expect(listed(page)[1]!.textContent).toBe('- https://a.test/ A (1)')
+    // updated, not reloaded.
+    expect(page.byID('yes')).toBe(yes)
+    expect(page.closed).toBe(false)
+    expect(page.sent).toEqual([])
+  }
+)
+
+test(
+  'prompt: a click answers a question rebuilt with new titles the first ' +
+    'time, as Cancel once only reloaded',
+  async () => {
+    for (const [id, ok] of [
+      ['yes', true],
+      ['cancel', false]
+    ] as const) {
+      const page = await open(edit)
+      // no Status yet: the click finds the retitle first.
+      await page.store.setSession('pendingConfirm', retitled)
+      await page.click(id)
+      expect(page.sent).toEqual([
+        {type: 'ConfirmAnswer', hash: 'h1', scope: confirmScope(edit), ok}
+      ])
+      expect(page.closed).toBe(true)
+      expect(listed(page)[1]!.textContent).toBe('- https://a.test/ A (1)')
+      page[Symbol.dispose]()
+    }
+  }
+)
+
+test(
+  'prompt: a click on a question rebuilt to close another tab shows the ' +
+    'new one and answers nothing until clicked again',
+  async () => {
+    const page = await open(edit)
+    const more: Confirmation = {
+      ...edit,
+      closing: {tabs: 12, wins: 1},
+      lines: [
+        ...edit.lines,
+        {
+          mark: '-',
+          kind: 'Tab',
+          indent: '',
+          text: 'https://c.test/ C',
+          winID: 1,
+          tabID: 12
+        }
+      ],
+      closingTabIDs: [11, 12]
+    }
+    await page.store.setSession('pendingConfirm', more)
+    await page.click('yes')
+    expect(page.sent).toEqual([])
+    expect(page.closed).toBe(false)
+    expect(listed(page).at(-1)!.textContent).toBe('- https://c.test/ C')
+    expect(page.byID<HTMLButtonElement>('yes').disabled).toBe(false)
+    await page.click('yes')
+    expect(page.sent).toEqual([
+      {type: 'ConfirmAnswer', hash: 'h1', scope: confirmScope(more), ok: true}
+    ])
+    expect(page.closed).toBe(true)
+  }
+)
