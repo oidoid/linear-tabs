@@ -115,7 +115,8 @@ export class Chromium {
   readonly #ws: WebSocket
   readonly #pending: Map<number, (rsp: Readonly<CDPResponse>) => void> =
     new Map()
-  #titleFor: (url: string) => string | undefined = () => undefined
+  #titleFor: (url: string) => Promise<string | undefined> | string | undefined =
+    () => undefined
   #bodyFor: (title: string) => string = () => ''
   #nextID: number = 1
   #extensionID: string = ''
@@ -153,10 +154,15 @@ export class Chromium {
       })
     ).result?.sessionId
     if (!session) throw Error(`no session for ${path}`)
+    // the target reports the page's URL from the start, but a new tab shows
+    // a blank document, already complete, until the page commits. a page
+    // that fails to load commits as Chromium's error page.
     await waitFor(
       async () =>
-        (await this.evalIn(session, 'document.readyState')) === 'complete' ||
-        undefined,
+        ((await this.evalIn(
+          session,
+          `(location.href.endsWith(${JSON.stringify(path)}) || location.protocol === 'chrome-error:') && document.readyState === 'complete'`
+        )) as boolean) || undefined,
       `${path} to load`
     )
     return session
@@ -613,10 +619,11 @@ export class Chromium {
    * answers each http(s) request with a page titled by titleFor, so every
    * tab loads at once with the title a file gives it, and none reaches the
    * network. a URL with no title fails, as offline. bodyFor fills the page,
-   * eg so a video shows more than a blank page.
+   * eg so a video shows more than a blank page. a title that's a promise
+   * holds the page until it settles.
    */
   async servePages(
-    titleFor: (url: string) => string | undefined,
+    titleFor: (url: string) => Promise<string | undefined> | string | undefined,
     bodyFor: (title: string) => string = () => ''
   ): Promise<void> {
     this.#titleFor = titleFor
@@ -630,7 +637,7 @@ export class Chromium {
     const params = ev.params
     if (!params?.requestId) return
     const {requestId} = params
-    const title = this.#titleFor(params.request?.url ?? '')
+    const title = await this.#titleFor(params.request?.url ?? '')
     if (title == null)
       return void (await this.#send('Fetch.failRequest', {
         requestId,
