@@ -1,0 +1,262 @@
+import {expect, test} from 'bun:test'
+import {parse} from './parse.ts'
+import {serialize} from './serialize.ts'
+import {mergeThreeWay} from './three-way.ts'
+
+type Rnd = (max: number) => number
+
+/** a heading of '' is an unnamed group, and undefined ungrouped tabs. */
+type FakeGroup = {heading: string | undefined; tabs: string[]}
+
+const headings: readonly (string | undefined)[] = [
+  'G',
+  'H',
+  'Work:',
+  '\\pin',
+  '',
+  undefined,
+  undefined
+]
+
+test('fuzz: writing a document and reading it back changes nothing', () =>
+  fuzz(5_000, newDoc, ([text]) => {
+    const doc = parse(text!)
+    if (doc.type === 'Failed') return
+    const written = serialize(doc)
+    if (written !== text) return `wrote ${JSON.stringify(written)}`
+    if (!Bun.deepEquals(parse(written), doc, true)) return 'read differently'
+    return
+  }))
+
+test('fuzz: a merge where only one side changed is that side', () =>
+  fuzz(5_000, newEdits, ([base, file]) => {
+    for (const [side, merged] of [
+      ['file', merge(base!, file!, base!)],
+      ['browser', merge(base!, base!, file!)],
+      ['same', merge(base!, file!, file!)]
+    ] as const) {
+      if (merged.text !== file) return `${side}: ${JSON.stringify(merged.text)}`
+      if (merged.lost) return `${side} lost ${JSON.stringify(merged.lost)}`
+    }
+    return
+  }))
+
+test('fuzz: a merge loses no tab, nor reads one as a comment', () =>
+  fuzz(5_000, newEdits, texts => {
+    const [base, file, browser] = texts as [string, string, string]
+    const merged = merge(base, file, browser)
+    const result = JSON.stringify(merged.text)
+    const got = countTabs(merged.text)
+    if (!got) return `doesn't parse: ${result}`
+    const [olds, files, browsers] = texts.map(text => countTabs(text)!) as [
+      Map<string, number>,
+      Map<string, number>,
+      Map<string, number>
+    ]
+    for (const url of new Set([
+      ...olds.keys(),
+      ...files.keys(),
+      ...browsers.keys()
+    ])) {
+      const old = olds.get(url) ?? 0
+      const inFile = files.get(url) ?? 0
+      const inBrowser = browsers.get(url) ?? 0
+      const num = got.get(url) ?? 0
+      const opened = Math.max(0, inBrowser - old)
+      const closed = Math.max(0, old - inBrowser)
+      if (num < Math.min(inFile, inBrowser))
+        return `lost ${url}, on both sides: ${result}`
+      if (num < inFile - closed) return `lost the file's ${url}: ${result}`
+      if (num > inFile + opened) return `added ${url}: ${result}`
+      // the file overrides a tab only by closing its group or the one it
+      // replaced, or by opening the same.
+      if (
+        opened &&
+        inFile <= old &&
+        num < inFile + opened &&
+        !merged.lost.includes(url)
+      )
+        return `lost the browser's ${url}: ${result}`
+    }
+    // when the browser only opens tabs, the file is otherwise as it was.
+    if (
+      dropOpened(browser) === base &&
+      dropOpened(merged.text) !== dropOpened(file)
+    )
+      return `changed the file: ${result}`
+    return
+  }))
+
+/**
+ * checks random documents, one seed each. a failure shows its seed, and the
+ * documents with every line dropped that it doesn't need.
+ */
+function fuzz(
+  runs: number,
+  newTexts: (rnd: Rnd) => string[],
+  check: (texts: readonly string[]) => string | undefined
+): void {
+  for (let seed = 1; seed <= runs; seed++) {
+    const texts = newTexts(newRnd(seed))
+    if (!check(texts)) continue
+    const small = shrink(texts, check)
+    expect.unreachable(
+      [
+        `seed ${seed}: ${check(small)}`,
+        ...small.map(text => JSON.stringify(text))
+      ].join('\n')
+    )
+  }
+}
+
+function shrink(
+  texts: readonly string[],
+  check: (texts: readonly string[]) => string | undefined
+): readonly string[] {
+  for (const line of new Set(texts.flatMap(text => text.split(/(?<=\n)/))))
+    // from every document at once, then from each.
+    for (const only of [undefined, ...texts.keys()]) {
+      const fewer = texts.map((text, i) =>
+        only == null || only === i ? dropLine(text, line) : text
+      )
+      if (
+        fewer.some((text, i) => text !== texts[i]) &&
+        fewer.every(text => parse(text).type === 'Doc') &&
+        check(fewer)
+      )
+        return shrink(fewer, check)
+    }
+  return texts
+}
+
+function dropLine(text: string, line: string): string {
+  const lines = text.split(/(?<=\n)/)
+  const at = lines.indexOf(line)
+  return at < 0 ? text : lines.toSpliced(at, 1).join('')
+}
+
+function merge(
+  base: string,
+  file: string,
+  browser: string
+): {text: string; lost: string} {
+  const {lines, lost} = mergeThreeWay(
+    ...([base, file, browser].map(text => text.split('\n').slice(0, -1)) as [
+      string[],
+      string[],
+      string[]
+    ])
+  )
+  return {
+    text: lines.map(ln => `${ln}\n`).join(''),
+    lost: lost.flatMap(change => [...change.base, ...change.browser]).join('\n')
+  }
+}
+
+/** a document in any line ending, indent, and final newline. */
+function newDoc(rnd: Rnd): string[] {
+  let text = formatWins(newWins(rnd))
+  if (rnd(2)) text = text.replaceAll('  ', '\t')
+  if (rnd(2)) text = text.replaceAll('\n', '\r\n')
+  // a lone line without an ending can't show which kind it is.
+  return [rnd(4) ? text : text.replace(/\r?\n$/, '')]
+}
+
+/** a base, then the file and the browser, each edited from it. */
+function newEdits(rnd: Rnd): string[] {
+  const base = newWins(rnd)
+  return [
+    formatWins(base),
+    formatWins(editWins(rnd, base, 'file', 7)),
+    formatWins(editWins(rnd, base, 'browser', rnd(2) ? 1 : 7))
+  ]
+}
+
+/** a seeded random number generator (mulberry32): ints below max. */
+function newRnd(seed: number): Rnd {
+  return max => {
+    seed = (seed + 0x6d_2b_79_f5) | 0 // wraps, as mulberry32 does.
+    let hash = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    hash = (hash + Math.imul(hash ^ (hash >>> 7), 61 | hash)) ^ hash
+    return ((hash ^ (hash >>> 14)) >>> 0) % max
+  }
+}
+
+function newWins(rnd: Rnd): FakeGroup[][] {
+  return Array.from({length: 1 + rnd(2)}, () =>
+    Array.from({length: 1 + rnd(3)}, (_, i) => ({
+      heading: !i && !rnd(4) ? 'pin' : headings[rnd(headings.length)],
+      // few URLs, so some are on several lines.
+      tabs: Array.from(
+        {length: 1 + rnd(3)},
+        () => `https://t${rnd(9)}/${rnd(3) ? '' : '\nhttps://comment/'}`
+      )
+    }))
+  )
+}
+
+/** with 1 op, only opens tabs; with all 7, changes anything. */
+function editWins(
+  rnd: Rnd,
+  wins: readonly (readonly FakeGroup[])[],
+  side: string,
+  ops: 1 | 7
+): FakeGroup[][] {
+  const edited = structuredClone(wins) as FakeGroup[][]
+  for (let i = 1 + rnd(3); i > 0; i--) {
+    const spots = edited.flatMap(win =>
+      win.flatMap(group => (group.tabs.length ? [{win, group}] : []))
+    )
+    if (!spots.length) break
+    const {win, group} = spots[rnd(spots.length)]!
+    const at = rnd(group.tabs.length)
+    const op = rnd(ops)
+    if (op === 0) group.tabs.splice(at + rnd(2), 0, `https://${side}${i}/`)
+    else if (op === 1) group.tabs.splice(at, 1)
+    else if (op === 2) {
+      const {tabs} = spots[rnd(spots.length)]!.group
+      tabs.splice(rnd(tabs.length + 1), 0, ...group.tabs.splice(at, 1))
+    } else if (op === 3)
+      win.splice(win.indexOf(group) + 1, 0, {
+        heading: undefined,
+        tabs: group.tabs.splice(at)
+      })
+    else if (op === 4) group.heading = undefined
+    else if (op === 5) edited.reverse()
+    else group.tabs[at] += `\n${side} comment`
+  }
+  return edited
+}
+
+function formatWins(wins: readonly (readonly FakeGroup[])[]): string {
+  let text = ''
+  for (const win of wins) {
+    const groups = win.filter(group => group.tabs.length)
+    if (groups.length && text) text += '\n'
+    for (const [i, {heading, tabs}] of groups.entries()) {
+      if (heading) text += `${heading}\n`
+      else if (heading === '' && (i || text)) text += '\n'
+      const indent = heading == null ? '' : '  '
+      for (const tab of tabs)
+        text += `${indent}${tab.replaceAll('\n', `\n${indent}  `)}\n`
+    }
+  }
+  return text
+}
+
+/** how many tabs have each URL, or undefined if text doesn't parse. */
+function countTabs(text: string): Map<string, number> | undefined {
+  const counts = new Map<string, number>()
+  if (!text.trim()) return counts // reads as a lone new tab.
+  const result = parse(text)
+  if (result.type === 'Failed') return
+  for (const node of result.wins.flatMap(win => win.nodes))
+    for (const {url} of node.type === 'Tab' ? [node] : node.tabs)
+      counts.set(url, (counts.get(url) ?? 0) + 1)
+  return counts
+}
+
+/** text without the tabs editWins() opened in the browser. */
+function dropOpened(text: string): string {
+  return text.replace(/^ *https:\/\/browser\d\/\n/gm, '')
+}

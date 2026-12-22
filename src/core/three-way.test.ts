@@ -248,3 +248,155 @@ test(
     })
   }
 )
+
+for (const [name, base, file, browser, want] of [
+  [
+    "a tab the browser ungrouped isn't a replacement for one both closed",
+    'https://a/\nG\n  https://b/\n',
+    'G\n  https://b/\n',
+    'https://b/\n',
+    'https://b/\n'
+  ],
+  [
+    'a tab the browser unpinned stays',
+    'https://a/\n\npin\n  https://b/\nhttps://c/\n',
+    '\npin\n  https://b/\nhttps://c/\n',
+    'https://b/\nhttps://c/\n',
+    'https://b/\nhttps://c/\n'
+  ],
+  [
+    'a tab the browser took out of an unnamed group stays',
+    'https://a/\n\n  https://b/\n',
+    '\n  https://b/\n',
+    'https://b/\n',
+    'https://b/\n'
+  ],
+  [
+    'a tab the browser moved to another window stays',
+    'https://a/\nhttps://b/\n\nhttps://c/\nhttps://d/\n',
+    'https://a/\nhttps://b/\n\nhttps://d/\n',
+    'https://a/\n\nhttps://b/\nhttps://d/\n',
+    'https://a/\n\nhttps://b/\nhttps://d/\n'
+  ],
+  [
+    'a tab the browser ungrouped keeps its comments',
+    'https://a/\nG\n  https://b/\n    note\n',
+    'G\n  https://b/\n    note\n',
+    'https://b/\n  note\n',
+    'https://b/\n  note\n'
+  ],
+  [
+    'a tab the browser moved into a group the file closed stays put',
+    'G\n  https://a/\nhttps://b/\nH\n  https://c/\n',
+    'G\n  https://a/\nhttps://b/\n',
+    'G\n  https://a/\nH\n  https://b/\n  https://c/\n',
+    'G\n  https://a/\nhttps://b/\n'
+  ],
+  [
+    'a tab stays in its group if the group it moved to is gone',
+    'https://a/\nG\n  https://b/\nH\n  https://c/\n',
+    'https://a/\nG\n  https://b/\n',
+    'https://a/\nH\n  https://b/\n  https://c/\n',
+    'https://a/\nG\n  https://b/\n'
+  ],
+  [
+    'a tab both sides moved goes where the file has it, once',
+    'https://a/\nG\n  https://b/\n  https://c/\nH\n  https://d/\n',
+    'https://a/\nG\n  https://c/\nH\n  https://d/\n  https://b/\n',
+    'https://b/\nhttps://a/\nG\n  https://c/\nH\n  https://d/\n',
+    'https://a/\nG\n  https://c/\nH\n  https://d/\n  https://b/\n'
+  ],
+  [
+    'each side closing a different one of two tabs with a URL keeps one',
+    'https://a/\nhttps://b/\nhttps://a/\n',
+    'https://b/\nhttps://a/\n',
+    'https://a/\nhttps://b/\n',
+    'https://b/\nhttps://a/\n'
+  ],
+  [
+    'an opened tab is ungrouped with the tab above it',
+    'G\n  https://a/\n  https://b/\n  https://c/\n',
+    'G\n  https://a/\nhttps://b/\nhttps://c/\n',
+    'G\n  https://a/\n  https://b/\n  https://new/\n  https://c/\n',
+    'G\n  https://a/\nhttps://b/\nhttps://new/\nhttps://c/\n'
+  ],
+  [
+    'an opened tab is unpinned with the tab above it',
+    'pin\n  https://a/\n  https://b/\n',
+    'pin\n  https://a/\nhttps://b/\n',
+    'pin\n  https://a/\n  https://b/\n  https://new/\n',
+    'pin\n  https://a/\nhttps://b/\nhttps://new/\n'
+  ],
+  [
+    'an opened tab leaves an unnamed group with the tab above it',
+    'https://a/\n\n  https://b/\n  https://c/\n',
+    'https://a/\nhttps://b/\nhttps://c/\n',
+    'https://a/\n\n  https://b/\n  https://new/\n  https://c/\n',
+    'https://a/\nhttps://b/\nhttps://new/\nhttps://c/\n'
+  ],
+  [
+    'an opened tab follows the tab above it to another group',
+    'G\n  https://a/\n  https://b/\nH\n  https://c/\n',
+    'G\n  https://a/\nH\n  https://c/\n  https://b/\n',
+    'G\n  https://a/\n  https://b/\n  https://new/\nH\n  https://c/\n',
+    'G\n  https://a/\nH\n  https://c/\n  https://b/\n  https://new/\n'
+  ],
+  [
+    'an opened tab follows the tab above it to another window',
+    'https://a/\nhttps://b/\n\nhttps://c/\n',
+    'https://a/\n\nhttps://c/\nhttps://b/\n',
+    'https://a/\nhttps://b/\nhttps://new/\n\nhttps://c/\n',
+    'https://a/\n\nhttps://c/\nhttps://b/\nhttps://new/\n'
+  ],
+  [
+    'an opened tab is grouped with the tab above it',
+    'https://a/\nhttps://b/\n',
+    'G\n  https://a/\n  https://b/\n',
+    'https://a/\nhttps://new/\nhttps://b/\n',
+    'G\n  https://a/\n  https://new/\n  https://b/\n'
+  ],
+  [
+    'an opened tab stays in its group when the tab above it closes',
+    'G\n  https://a/\n  https://b/\n',
+    'G\n  https://a/\n',
+    'G\n  https://a/\n  https://b/\n  https://new/\n',
+    'G\n  https://a/\n  https://new/\n'
+  ],
+  [
+    'an opened tab stays in its group, before a tab the file adds after it',
+    'G\n  https://a/\n',
+    'G\n  https://a/\nhttps://b/\n',
+    'G\n  https://a/\n  https://new/\n',
+    'G\n  https://a/\n  https://new/\nhttps://b/\n'
+  ],
+  [
+    'an opened tab atop a group the file ungrouped is ungrouped',
+    'https://a/\nG\n  https://b/\n',
+    'https://a/\nhttps://b/\n',
+    'https://a/\nG\n  https://new/\n  https://b/\n',
+    'https://a/\nhttps://new/\nhttps://b/\n'
+  ],
+  [
+    'a tab the file grouped stays grouped, not a comment under an opened one',
+    'G\n  https://a/\nhttps://b/\n',
+    'G\n  https://a/\n  https://b/\n',
+    'G\n  https://a/\nhttps://new/\nhttps://b/\n',
+    'G\n  https://a/\n  https://b/\nhttps://new/\n'
+  ],
+  [
+    'a tab the file added to a group stays there, not under an ungrouped one',
+    'G\n  https://a/\n  https://b/\n',
+    'G\n  https://a/\n  https://b/\n  https://c/\n',
+    'G\n  https://a/\nhttps://b/\n',
+    'G\n  https://a/\n  https://c/\nhttps://b/\n'
+  ],
+  [
+    'a group whose tabs were closed, some by each side, goes',
+    'G\n  https://a/\n  https://b/\nhttps://c/\n',
+    'G\n  https://b/\nhttps://c/\n',
+    'G\n  https://a/\nhttps://c/\nhttps://new/\n',
+    'https://c/\nhttps://new/\n'
+  ]
+] as const)
+  test(`three-way: ${name}`, () =>
+    expect(merge3(base, file, browser).text).toBe(want))

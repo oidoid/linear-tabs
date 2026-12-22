@@ -1145,7 +1145,8 @@ export class Sync {
       readLines(browserDoc, fileDoc)
     )
     const result = parse(merged.lines.map(ln => `${ln}\n`).join(''))
-    // eg a heading the merge left with no tab: the file wins whole.
+    // the merge keeps to what parses, but if it ever doesn't, the file wins
+    // whole.
     if (result.type === 'Failed')
       return {doc: fileDoc, lost: serialize(browserDoc)}
     return {
