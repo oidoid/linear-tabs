@@ -71,7 +71,7 @@ const winWatch: WinWatch = new WinWatch({
     (await store.getSession('pendingConfirm')) != null,
   onBrowserEvent: async () => await sync.onBrowserEvent(),
   onTabCreated: () => sync.onTabCreated(),
-  onPromptClosed: async () => await sync.onPromptClosed()
+  onPromptClosed: async closed => await sync.onPromptClosed(closed)
 })
 
 // tab IDs are valid for one browser session, so the session store is too.

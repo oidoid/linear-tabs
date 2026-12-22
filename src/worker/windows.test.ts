@@ -21,9 +21,10 @@ function newWatch(opts: {
       await Promise.resolve()
     },
     onTabCreated: () => calls.push('TabCreated'),
-    onPromptClosed: async () => {
+    onPromptClosed: async closed => {
+      if (!(await closed())) return false
       calls.push('PromptClosed')
-      await Promise.resolve()
+      return true
     }
   })
   return {watch, calls}

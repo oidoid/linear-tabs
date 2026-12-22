@@ -196,7 +196,11 @@ test(
     await chromium.writeFile('https://a.test/ A\nhttps://c.test/ C\n')
     await chromium.resume()
     await waitForTabs([['https://a.test/', 'https://c.test/']])
-    expect((await chromium.status())?.problems).toEqual([])
+    // the status is saved after the fix's write, a moment after the tabs.
+    await waitFor(
+      async () => (await chromium.status())?.problems.length === 0 || undefined,
+      'the problems to clear'
+    )
     expect(await fileStatus()).toMatch(
       new RegExp(`^linear\\.tabs last synced ${time}\\.$`)
     )
@@ -610,14 +614,10 @@ test(
       async () => !(await chromium.hasPage('prompt.html')) || undefined,
       'the prompt window to close'
     )
-    // the worker unlinks a moment after the window closes; a focus before
-    // then reads the edit below and asks again.
-    await waitFor(
-      async () => !(await chromium.isLinked()) || undefined,
-      'the file to unlink'
-    )
-    // later reads and edits, as on focus, find no file to ask about.
-    await save(`${urls[1]} T\n`)
+    // the worker unlinks a moment after the window closes; an edit and focus
+    // before then ask nothing, and after, find no file to ask about. not
+    // save(), whose wait for a quiet worker would wait out the unlink.
+    await chromium.writeFile(`${urls[1]} T\n`)
     for (let i = 0; i < 3; i++) {
       await chromium.resume()
       await Bun.sleep(700)

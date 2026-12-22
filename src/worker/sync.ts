@@ -197,6 +197,12 @@ export class Sync {
   #settling: number = 0
   /** runtime.onStartup fired: this worker came up with the browser. */
   #browserStarted: boolean = false
+  /**
+   * how many window closes are being checked for the prompt window's X, and
+   * cancelled: until none is, sync on its own asks nothing, since the cancel
+   * is about to unlink the file and an ask would reopen the prompt.
+   */
+  #promptClosing: number = 0
 
   constructor(
     store: SyncStore,
@@ -527,10 +533,23 @@ export class Sync {
     }
   }
 
-  /** the prompt window closed unanswered, as by its X: a cancel. */
-  async onPromptClosed(): Promise<void> {
-    const pending = await this.#store.getSession('pendingConfirm')
-    if (pending) await this.answerConfirm(pending.hash, false)
+  /**
+   * the prompt window closed unanswered, as by its X: a cancel. closed() says
+   * whether a window that just closed was it, and returns whether it was.
+   */
+  async onPromptClosed(
+    closed: () => Promise<boolean> = async () => await Promise.resolve(true)
+  ): Promise<boolean> {
+    // counted before any await, so a read racing the close sees it.
+    this.#promptClosing++
+    try {
+      if (!(await closed())) return false
+      const pending = await this.#store.getSession('pendingConfirm')
+      if (pending) await this.answerConfirm(pending.hash, false)
+      return true
+    } finally {
+      this.#promptClosing--
+    }
   }
 
   /**
@@ -1020,6 +1039,9 @@ export class Sync {
             ? 'Reask'
             : 'Check'
           : 'Ask'
+      // the read raced the prompt window's X, whose cancel unlinks next. a
+      // close that wasn't the prompt's leaves the edit to the next read.
+      if (by === 'Auto' && this.#promptClosing > 0) return
       this.#askedStamp = current.stamp
       await this.#store.setSession('pendingConfirm', confirmation)
       if ((await this.#ui.askConfirm(confirmation, kind)) !== 'Closed') return

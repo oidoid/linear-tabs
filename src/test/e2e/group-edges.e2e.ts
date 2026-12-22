@@ -1,6 +1,7 @@
 // how Chromium treats tabs moved and grouped at a group's edges, checked
 // against the fake browser that the unit tests trust to behave the same.
 import {afterAll, beforeAll, expect, test} from 'bun:test'
+import {isNewTab} from '../../core/url.ts'
 import {FakeBrowser} from '../fake-browser.ts'
 import {Chromium} from './chromium.ts'
 
@@ -195,8 +196,7 @@ test(
 )
 
 async function runInChrome(op: Readonly<Op> | readonly Op[]): Promise<string> {
-  return String(
-    await chromium.evalWorker(`(async () => {
+  const wins = (await chromium.evalWorker(`(async () => {
       const win = await chrome.windows.create({url: ${JSON.stringify(letters.map(letter => `https://${letter}/`))}})
       const ids = Object.fromEntries(win.tabs.map(tab => [new URL(tab.pendingUrl || tab.url).host, tab.id]))
       const groupID = await chrome.tabs.group({tabIds: [ids.b, ids.c, ids.d], createProperties: {windowId: win.id}})
@@ -219,14 +219,24 @@ async function runInChrome(op: Readonly<Op> | readonly Op[]): Promise<string> {
       }
       const show = async windowID => (await chrome.tabs.query({windowId: windowID})).map(tab => {
         const mark = tab.pinned ? 'pin:' : tab.groupId === -1 ? '' : tab.groupId === groupID ? 'G:' : 'N:'
-        return mark + new URL(tab.pendingUrl || tab.url).host
-      }).join(' ')
-      const strip = [await show(win.id), ...(other ? [await show(other.id)] : [])].join(' | ')
+        return [mark, tab.pendingUrl || tab.url]
+      })
+      const strip = [await show(win.id), ...(other ? [await show(other.id)] : [])]
       await chrome.windows.remove(win.id)
       if (other) await chrome.windows.remove(other.id)
       return strip
-    })()`)
-  )
+    })()`)) as [mark: string, url: string][][]
+  // a new window's new tab page reads chrome://newtab/ until it loads, then
+  // chrome://new-tab-page-third-party/, which the file treats alike.
+  return wins
+    .map(win =>
+      win
+        .map(
+          ([mark, url]) => mark + (isNewTab(url) ? 'newtab' : new URL(url).host)
+        )
+        .join(' ')
+    )
+    .join(' | ')
 }
 
 async function runInFake(op: Readonly<Op> | readonly Op[]): Promise<string> {
