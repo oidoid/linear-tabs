@@ -30,21 +30,24 @@ test('privacy: the built extension has no network APIs', async () => {
       'importScripts'
     ])
       expect(code).not.toMatch(new RegExp(`\\b${api}\\b`))
+    // the optional file: permission is never requested.
+    expect(code).not.toMatch(/\bpermissions\b/)
     // a dynamic import could load code from anywhere.
     expect(code).not.toMatch(/\bimport\s*\(/)
   }
 })
 
 test(
-  'privacy: the manifest asks for no ' + 'host access and no content scripts',
+  'privacy: the manifest asks for no content scripts, and no host access ' +
+    'but an optional file:, so Chromium shows "Allow access to file URLs"',
   async () => {
     const manifest = (await Bun.file(
       new URL('manifest.json', import.meta.url)
     ).json()) as {[key: string]: unknown}
     expect(manifest['permissions']).toStrictEqual(['tabs', 'tabGroups'])
+    expect(manifest['optional_host_permissions']).toStrictEqual(['file:///*'])
     for (const key of [
       'host_permissions',
-      'optional_host_permissions',
       'optional_permissions',
       'content_scripts',
       'externally_connectable',
