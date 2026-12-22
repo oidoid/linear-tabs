@@ -85,6 +85,15 @@ td {
 #errors li {
   overflow-wrap: anywhere;
 }
+/* the button, whether its setting is on, and its tip, on one line. */
+.file-urls {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+}
+.file-urls button {
+  flex: none;
+}
 .error {
   color: var(--error);
 }

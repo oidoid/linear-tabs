@@ -13,6 +13,11 @@ export type Problem =
     }
   /** a failed op or an unexpected error. */
   | {type: 'Failure'; msg: string}
+  /**
+   * a `file:` tab that can't open until "Allow access to file URLs" is on,
+   * which pauses syncing, as a parse error does.
+   */
+  | {type: 'FileURL'; msg: string}
 
 export type Status = {
   filename: string | undefined
@@ -48,6 +53,11 @@ export type LocalValues = {
    */
   rawBase: string
   /**
+   * `rawBase`'s hash, kept past the browser that agreed on it, so a start can
+   * tell whether the file changed while Chromium was closed.
+   */
+  syncedHash: string
+  /**
    * the options page's don't ask before a file edit opens or closes more than
    * 10 tabs or a window; off unless true.
    */
@@ -64,6 +74,12 @@ export type LocalValues = {
    */
   manualSyncOnly: boolean
   status: Status
+  /**
+   * a parse error pauses syncing until the file changes, and a `file:` tab that
+   * can't open, until the setting is on too. kept across the reload turning it
+   * on causes, or a browser change just after would overwrite the file.
+   */
+  paused: boolean
   /** an answered ask, kept across a reload, until it's applied. */
   approval: Approval
 }
@@ -87,8 +103,6 @@ export type SessionValues = {
   lastEventAt: number
   /** last file write, in epoch millis, for the once-a-second write cap. */
   lastWriteAt: number
-  /** a parse error pauses syncing until the file changes. */
-  paused: boolean
   /** the big edit waiting on the prompt page. */
   pendingConfirm: Confirmation
   /**

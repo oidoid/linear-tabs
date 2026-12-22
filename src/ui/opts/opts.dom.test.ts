@@ -86,6 +86,38 @@ test(
   }
 )
 
+test('options: one button opens the setting for file: tabs, errors or not', async () => {
+  for (const problems of [
+    [],
+    [
+      {type: 'FileURL', msg: 'No file:///x.'},
+      {type: 'FileURL', msg: 'No file:///y.'}
+    ]
+  ] as const) {
+    const page = await open({
+      handle: linked().api,
+      status: synced({problems: [...problems]})
+    })
+    const buttons = [...document.querySelectorAll('button')].filter(
+      button => button.textContent.trim() === 'Open Extension Details'
+    )
+    expect(buttons).toHaveLength(1)
+    await page.click(buttons[0]!)
+    expect(page.shown).toStrictEqual([
+      'popup chrome://extensions/?id=linear-tabs'
+    ])
+  }
+})
+
+test('options: a mark says whether file: tabs can open', async () => {
+  const page = await open({handle: linked().api, status: synced()})
+  const mark = page.byID('file-urls')
+  expect([mark.textContent, mark.ariaLabel]).toStrictEqual(['✗', 'Off'])
+  page.allowsFileURLs = true
+  await page.receive({type: 'Status', status: synced()})
+  expect([mark.textContent, mark.ariaLabel]).toStrictEqual(['✓', 'On'])
+})
+
 test('options: the status line follows each status the worker sends', async () => {
   const handle = linked()
   const page = await open({handle: handle.api, status: synced()})

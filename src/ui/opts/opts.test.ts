@@ -174,6 +174,7 @@ test(
       'Read File…',
       'Write File…',
       'Unlink File',
+      'Open Extension Details',
       'Clear Backups…',
       'Show Question'
     ])

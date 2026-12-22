@@ -309,7 +309,7 @@ async function setUpTabs(chromium: Chromium): Promise<void> {
     const soup = await chrome.tabs.create({windowId: win.id, url: 'https://recipes.example.com/soup'})
     const bread = await chrome.tabs.create({windowId: win.id, url: 'https://recipes.example.com/bread'})
     await chrome.tabs.create({windowId: win.id, url: 'https://news.example.com/', active: true})
-    const group = await chrome.tabs.group({tabIds: [soup.id, bread.id]})
+    const group = await chrome.tabs.group({tabIds: [soup.id, bread.id], createProperties: {windowId: win.id}})
     await chrome.tabGroups.update(group, {title: 'Recipes', color: 'green'})
   })()`)
   await waitForTabs(chromium, tabs => tabs.length === 4)

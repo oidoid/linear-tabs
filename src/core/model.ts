@@ -137,6 +137,8 @@ export type GroupSnap = {
  * memory in tests.
  */
 export type TabStrip = {
+  /** whether "Allow access to file URLs" is on, which opening one needs. */
+  opensFileURLs(): Promise<boolean>
   querySnap(): Promise<Snap>
   queryTab(tabID: number): Promise<{winID: number; index: number}>
   /** the window and the indexes of the group's first and last tabs. */
