@@ -1,4 +1,4 @@
-import {isTabAt, readIndentLvl} from './parse.ts'
+import {isBlank, isTabAt, readIndentLvl} from './parse.ts'
 import {commonLines} from './text-diff.ts'
 
 /** the file and the browser merged, as lines without endings. */
@@ -268,10 +268,6 @@ function groupEnd(units: readonly Unit[], k: number): number {
   )
     end++
   return end
-}
-
-function isBlank(ln: string): boolean {
-  return !ln.trim()
 }
 
 function linesOf(units: readonly Unit[]): string[] {
