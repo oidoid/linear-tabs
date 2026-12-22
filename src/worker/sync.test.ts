@@ -12,6 +12,7 @@ import {
   expectUnlinked,
   newEditor,
   newManualSyncEnv,
+  newRestoreEnv,
   restoreApproved,
   side,
   sides
@@ -877,6 +878,126 @@ test(
     expect(env.urls()).toStrictEqual(['https://a/'])
     await env.sync.answer(confirmScope(asked), true)
     expect(env.urls()).toStrictEqual(['https://b/'])
+  }
+)
+
+for (const row of [
+  {name: 'tab', where: 'Win'},
+  {name: 'tab in a new group', where: 'Group'},
+  {name: 'window', where: 'NewWin'}
+] as const)
+  test(
+    `sync: a Restore asks again on Apply about a ${row.name} opened since, ` +
+      'and changes nothing until that is answered',
+    async () => {
+      const env = await newRestoreEnv()
+      const {browser} = env
+      const winID = browser.wins[0]!.id
+      const tabID =
+        row.where === 'NewWin'
+          ? (await browser.createWin({url: 'https://new/'})).tabID
+          : await browser.createTab(winID, 'https://new/')
+      if (row.where === 'Group') await browser.group([tabID], undefined, winID)
+      const {file, backups} = env
+      const before = {
+        text: file.text,
+        writes: file.writes,
+        count: backups.length
+      }
+      await env.answer(-1, true)
+      expect(env.asked.length).toBe(2)
+      expect(env.asked[1]!.origin).toMatchObject({type: 'Restore', backupID: 0})
+      expect(env.asked[1]!.closingTabIDs).toContain(tabID)
+      expect(listText(env.asked[1]!.lines)).toContain('https://new/')
+      expect(env.urls()).toContain('https://new/')
+      expect({
+        text: file.text,
+        writes: file.writes,
+        count: backups.length
+      }).toStrictEqual(before)
+      await env.answer(-1, true)
+      expect(env.asked.length).toBe(2)
+      expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+    }
+  )
+
+test('sync: a tab retitling itself constantly never makes a Restore ask again', async () => {
+  const env = await newRestoreEnv()
+  const {tabs} = env.browser.wins[0]!
+  const querySnap = env.browser.querySnap.bind(env.browser)
+  let count = 0
+  // each read of the browser sees new titles, on tabs that stay and close.
+  env.browser.querySnap = async () => {
+    count++
+    for (const tab of tabs) tab.title = `(${count}) ${tab.url}`
+    return await querySnap()
+  }
+  await env.answer(-1, true)
+  expect(count).toBeGreaterThan(0)
+  expect(env.asked.length).toBe(1)
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+})
+
+for (const row of [
+  {
+    name: 'a listed tab going to another page',
+    change: async (browser: FakeBrowser): Promise<void> => {
+      browser.wins[0]!.tabs[1]!.url = 'https://b/2'
+      await Promise.resolve()
+    }
+  },
+  {
+    name: 'a listed tab closing',
+    change: async (browser: FakeBrowser): Promise<void> =>
+      await browser.closeTabs([browser.wins[0]!.tabs[1]!.id])
+  },
+  {
+    name: 'grouping open tabs',
+    change: async (browser: FakeBrowser): Promise<void> => {
+      const win = browser.wins[0]!
+      const tabIDs = win.tabs.map(tab => tab.id)
+      await browser.group(tabIDs, undefined, win.id)
+    }
+  },
+  {
+    name: 'moving an open tab to its own window',
+    change: async (browser: FakeBrowser): Promise<void> => {
+      await browser.createWin({tabID: browser.wins[0]!.tabs[0]!.id})
+    }
+  }
+])
+  test(`sync: ${row.name} doesn't make a Restore ask again`, async () => {
+    const env = await newRestoreEnv()
+    const keptID = env.browser.wins[0]!.tabs[0]!.id
+    await row.change(env.browser)
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(1)
+    expect(env.tabs()).toStrictEqual(['https://a/', 'https://c/'])
+    expect(env.browser.closed).not.toContain(keptID)
+  })
+
+test(
+  'sync: tabs a Restore keeps that take turns leaving their pages make it ' +
+    'ask again only once each',
+  async () => {
+    const env = new Env('https://a/ A\nhttps://b/ B\n', '')
+    env.backups.push('https://a/ A\nhttps://b/ B\n')
+    await env.sync.restore(0)
+    const [a, b] = env.browser.wins[0]!.tabs
+    for (const [aURL, bURL, asks] of [
+      ['https://a/2', 'https://b/', 2],
+      ['https://a/', 'https://b/2', 3]
+    ] as const) {
+      a!.url = aURL
+      b!.url = bURL
+      await env.answer(-1, true)
+      expect(env.asked.length).toBe(asks)
+    }
+    a!.url = 'https://a/2'
+    b!.url = 'https://b/'
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(3)
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
   }
 )
 

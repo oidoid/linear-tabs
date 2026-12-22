@@ -334,45 +334,67 @@ export class Sync {
    * Safety).
    */
   async restore(backupID: number): Promise<void> {
-    await this.#locked(async () => {
-      const backup = await this.#store.getBackup(backupID)
-      const file = await this.#accessFile()
-      if (!backup || !file) return
-      const parsed = parse(backup.text)
-      const doc = parsed.type === 'Doc' ? parsed : undefined
-      const snap = await this.#strip.querySnap()
-      const closing = doc && readClosing(snap, doc)
-      const opening = doc && readOpening(snap, doc)
-      if (
-        !asksFirst(
-          'Restore',
-          {
-            closing: countChange(closing),
-            opening: countChange(opening),
-            ops: doc ? diff(snap, doc).length : 0
-          },
-          await this.#askSettings()
-        )
-      )
-        return await this.#writeBackup(backupID, readTabIDs(closing))
-      const confirmation: Confirmation = {
-        hash: await hashText(backup.text),
-        closing: closing && toChange(closing),
-        opening: opening && toChange(opening),
-        lines: doc ? listChanges(snap, doc) : [],
-        firstApply: undefined,
-        origin: {
-          type: 'Restore',
-          backupID,
-          savedAt: backup.savedAt,
-          filename: file.name,
-          parses: doc != null,
-          backsUp: (await this.#store.getLocal('disableBackups')) !== true
+    await this.#locked(async () => await this.#askRestore(backupID, undefined))
+  }
+
+  /**
+   * asks to restore a backup, or restores it when the answer in covers every
+   * tab it would close: one opened since the question was never listed, so the
+   * answer asks again instead. by tab ID, since a page can retitle itself
+   * faster than anyone can answer.
+   */
+  async #askRestore(
+    backupID: number,
+    /** the tabs the answered question listed closing. */
+    answeredTabIDs: readonly number[] | undefined
+  ): Promise<void> {
+    const backup = await this.#store.getBackup(backupID)
+    const file = await this.#accessFile()
+    if (!backup || !file) return
+    const parsed = parse(backup.text)
+    const doc = parsed.type === 'Doc' ? parsed : undefined
+    const snap = await this.#strip.querySnap()
+    const closing = doc && readClosing(snap, doc)
+    const opening = doc && readOpening(snap, doc)
+    const closingTabIDs = readTabIDs(closing)
+    const covered =
+      answeredTabIDs != null &&
+      closingTabIDs.every(id => answeredTabIDs.includes(id))
+    // tabs answered for stay so, even ones not closing now, so pages that
+    // keep changing their URLs can each ask again only once.
+    const askedTabIDs = [
+      ...new Set([...(answeredTabIDs ?? []), ...closingTabIDs])
+    ]
+    if (
+      covered ||
+      !asksFirst(
+        'Restore',
+        {
+          closing: countChange(closing),
+          opening: countChange(opening),
+          ops: doc ? diff(snap, doc).length : 0
         },
-        closingTabIDs: readTabIDs(closing)
-      }
-      await this.#ask(confirmation, 'Focus')
-    })
+        await this.#askSettings()
+      )
+    )
+      return await this.#writeBackup(backupID, askedTabIDs)
+    const confirmation: Confirmation = {
+      hash: await hashText(backup.text),
+      closing: closing && toChange(closing),
+      opening: opening && toChange(opening),
+      lines: doc ? listChanges(snap, doc) : [],
+      firstApply: undefined,
+      origin: {
+        type: 'Restore',
+        backupID,
+        savedAt: backup.savedAt,
+        filename: file.name,
+        parses: doc != null,
+        backsUp: (await this.#store.getLocal('disableBackups')) !== true
+      },
+      closingTabIDs: askedTabIDs
+    }
+    await this.#ask(confirmation, 'Focus')
   }
 
   /**
@@ -440,7 +462,7 @@ export class Sync {
         )
       if (origin.type === 'Write') return await this.#write(hash)
       if (origin.type === 'Restore')
-        return await this.#writeBackup(origin.backupID, pending.closingTabIDs)
+        return await this.#askRestore(origin.backupID, pending.closingTabIDs)
       if (origin.type === 'ClearBackups') return await this.#askClear(hash)
       await this.#store.setLocal('approval', approval)
       await this.#readFile('Force', 'Focus', 'Auto', 'Merge')
