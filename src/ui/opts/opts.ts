@@ -440,7 +440,7 @@ function renderErrors(stat: Readonly<Status> | undefined): void {
 /** opens the extension's page in chrome://extensions, which has the setting. */
 function newDetailsButton(): HTMLButtonElement {
   const button = document.createElement('button')
-  button.textContent = 'Open Details'
+  button.textContent = 'Open Extension Details'
   button.addEventListener(
     'click',
     fire(async () => {

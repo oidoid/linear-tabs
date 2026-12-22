@@ -98,7 +98,7 @@ test(
     })
     const buttons = [...page.byID('errors').querySelectorAll('button')]
     expect(buttons.map(button => button.textContent)).toStrictEqual([
-      'Open Details'
+      'Open Extension Details'
     ])
     await page.click(buttons[0]!)
     expect(page.shown).toStrictEqual([
