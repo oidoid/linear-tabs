@@ -189,6 +189,56 @@ for (const row of [
     expect(env.problems()).toStrictEqual([...row.problems])
   })
 
+// `Work:` is a URL, so slipping under one opens it rather than being an error.
+for (const row of [
+  {
+    name: 'deleted',
+    in: tabs`
+      https://b/ B
+      Work:
+      `,
+    want: ['https://b/', 'work:'],
+    closes: true
+  },
+  {
+    name: 'commented out',
+    in: tabs`
+      https://b/ B
+      Work:
+        # https://a/ A
+      `,
+    want: ['https://b/', 'work:'],
+    closes: true
+  },
+  {
+    name: 'unindented',
+    in: tabs`
+      https://b/ B
+      Work:
+      https://a/ A
+      `,
+    want: ['https://b/', 'work:', 'https://a/'],
+    closes: false
+  }
+] as const)
+  test(`sync: a Work: group's only line ${row.name} opens Work: as a tab, and closes ${row.closes ? "only that line's" : 'none'}`, async () => {
+    const text = tabs`
+      https://b/ B
+      Work:
+        https://a/ A
+      `
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    expect(env.tabs()).toStrictEqual(['https://b/', '[Work:] https://a/'])
+    const tabID = env.browser.wins[0]!.tabs[1]!.id
+    env.file.edit(row.in, Date.now() + 1_000)
+    await env.sync.readFromFile('Force')
+    expect(env.tabs()).toStrictEqual([...row.want])
+    expect(env.browser.closed).toStrictEqual(row.closes ? [tabID] : [])
+    expect(env.problems()).toStrictEqual([])
+    expect(env.file.text).toBe(row.in)
+  })
+
 test('sync: a no-break space alone on a line splits windows, and stays', async () => {
   const text = 'https://a/ A\n\u00a0\nhttps://b/ B\n'
   const env = new Env(
@@ -1102,6 +1152,48 @@ test(
     expect(env.asked[0]!.lines).toStrictEqual([])
   }
 )
+
+test("sync: a Restore of a backup that doesn't parse closes nothing", async () => {
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  env.backups.push('work\n')
+  await env.sync.restore(0)
+  expect(env.asked[0]!.origin).toMatchObject({type: 'Restore', parses: false})
+  expect(env.asked.map(sides)).toStrictEqual([
+    {closing: undefined, opening: undefined}
+  ])
+  await env.answer(0, true)
+  expect(env.asked.length).toBe(1)
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  expect(env.browser.closed).toStrictEqual([])
+  // the file is the backup now, and what it held is backed up.
+  expect(env.file.text).toBe('work\n')
+  expect(env.problems()).toStrictEqual(['Parse 1 E1 work'])
+  expect(env.backups).toStrictEqual(['work\n', text])
+})
+
+test('sync: a Restore opening and closing over 10 tabs asks once, not again as a big edit', async () => {
+  const text = toText(12)
+  const env = new Env(text, text, 'Confirm')
+  await env.sync.readFromFile('Force')
+  const urls = Array.from({length: 12}, (_, i) => `https://old${i}/`)
+  const backup = urls.map(url => `${url} Old\n`).join('')
+  env.backups.push(backup)
+  await env.sync.restore(0)
+  expect(env.asked.map(sides)).toStrictEqual([
+    {closing: [12, 0], opening: [12, 0]}
+  ])
+  await env.answer(0, true)
+  // a later check, as on returning to the browser, doesn't ask either.
+  await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+  expect(env.asked.map(asked => asked.origin.type)).toStrictEqual(['Restore'])
+  expect(env.urls()).toStrictEqual(urls)
+  expect(env.file.text).toBe(backup)
+})
 
 test('sync: a Restore lists a group it undoes, and Apply leaves its tabs open', async () => {
   const env = new Env(
