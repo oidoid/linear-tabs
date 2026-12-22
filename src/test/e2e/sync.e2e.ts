@@ -1,6 +1,10 @@
 // file ↔ browser sync in a real headless Chromium, one fresh browser per test.
 import {afterEach, beforeEach, expect, test} from 'bun:test'
-import {debounceMillis, minWriteGapMillis} from '../../core/schedule.ts'
+import {
+  debounceMillis,
+  maxWaitMillis,
+  minWriteGapMillis
+} from '../../core/schedule.ts'
 import {isNewTab} from '../../core/url.ts'
 import {settleMillis} from '../../worker/sync.ts'
 import type {FocusReport} from '../focus-report.ts'
@@ -1461,6 +1465,32 @@ test(
     expect(quietMillis).toBeLessThan(debounceMillis + 1_500)
     expect(gapMillis).toBeGreaterThan(minWriteGapMillis - 500)
     expect(gapMillis).toBeLessThan(minWriteGapMillis + 1_500)
+  },
+  testTimeoutMillis
+)
+
+test(
+  'sync: a new tab reaches the file while a page keeps retitling itself',
+  async () => {
+    // under the quiet period, so only the longest wait lets a write through.
+    const retitleMillis = 400
+    await chromium.servePages(
+      url => new URL(url).host,
+      () =>
+        `<script>let i = 0; setInterval(() => (document.title = i++), ${retitleMillis})</script>`
+    )
+    await pick('https://a.test/ A\n')
+    // in front, since Chromium slows a hidden page's timers to once a second.
+    await chromium.evalWorker(
+      `chrome.tabs.query({url: 'https://a.test/'}).then(([tab]) => chrome.tabs.update(tab.id, {active: true}))`
+    )
+    await settle()
+    const millis = await timeWrite(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`,
+      text => text.includes('https://b.test/')
+    )
+    console.info(`new tab beside a retitling page → file: ${millis} ms`)
+    expect(millis).toBeLessThan(maxWaitMillis + minWriteGapMillis + 1_500)
   },
   testTimeoutMillis
 )

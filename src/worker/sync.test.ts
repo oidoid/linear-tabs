@@ -611,6 +611,63 @@ test('sync: a browser change during a write is written next', async () => {
   expect(env.file.text).toBe('https://a/ A\nhttps://b/\nhttps://c/\n')
 })
 
+test('sync: a tab opened while a page keeps retitling itself is written', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const win = env.browser.wins[0]!
+  for (let i = 0; i < 5; i++) {
+    win.tabs[0]!.title = `A${i}`
+    await env.sync.onBrowserEvent()
+    if (i === 1) {
+      await env.browser.createTab(win.id, 'https://b/')
+      await env.sync.onBrowserEvent()
+    }
+    await Bun.sleep(400) // under the 500 ms of quiet a write waits for.
+  }
+  expect(env.file.text).toInclude('https://b/')
+  // 2 s of changes.
+  expect(env.file.writes).toBeLessThanOrEqual(2)
+})
+
+test('sync: a browser change during a write waits 1 s after it', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const writtenAt: number[] = []
+  const writeText = env.file.writeText.bind(env.file)
+  env.file.writeText = async text => {
+    writtenAt.push(performance.now())
+    if (writtenAt.length === 1) {
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+      await env.sync.onBrowserEvent()
+    }
+    return await writeText(text)
+  }
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  await Bun.sleep(1_300)
+  expect(env.file.text).toBe('https://a/ A\nhttps://b/\nhttps://c/\n')
+  expect(writtenAt).toHaveLength(2)
+  // a timer may fire a few ms early.
+  expect(writtenAt[1]! - writtenAt[0]!).toBeGreaterThan(950)
+})
+
+test("sync: a page retitling itself over an unread save doesn't read the file each time", async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const text = 'https://a/ A\nhttps://b/ B\n'
+  env.file.edit(text, Date.now() + 1_000)
+  const reads = env.file.reads
+  for (let i = 0; i < 24; i++) {
+    env.browser.wins[0]!.tabs[0]!.title = `A${i}`
+    await env.sync.onBrowserEvent()
+    await Bun.sleep(100)
+  }
+  // 2.4 s of changes: tried again each second, never written.
+  expect(env.file.reads - reads).toBeWithin(1, 4)
+  expect(env.file.text).toBe(text)
+})
+
 test(
   'sync: disabling backups keeps the saved ones and writes none; enabling ' +
     'resumes',

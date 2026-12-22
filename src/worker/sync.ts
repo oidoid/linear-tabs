@@ -184,6 +184,13 @@ export class Sync {
    * its snapshot. in memory, since a snapshot and its write share a worker.
    */
   #changes: number = 0
+  /**
+   * the first browser change since the last flush, in epoch millis, even one
+   * that wrote nothing, eg while a question waits: otherwise every later
+   * change would flush at once. in memory, since a restarted worker's pending
+   * change is already past its quiet time.
+   */
+  #firstEventAt: number | undefined
   /** start() ran, so resume() has nothing to finish. */
   #started: boolean = false
   /**
@@ -543,6 +550,7 @@ export class Sync {
     if (await this.#manualSync()) return
     if (!(await this.#openFile())) return
     this.#changes++
+    this.#firstEventAt ??= Date.now()
     await this.#store.setSession('dirty', true)
     await this.#store.setSession('lastEventAt', Date.now())
     await this.#schedule('Kept')
@@ -725,6 +733,7 @@ export class Sync {
   async flush(): Promise<void> {
     clearTimeout(this.#timer)
     this.#timer = undefined
+    this.#firstEventAt = undefined
     // the startup read writes whatever changed meanwhile.
     if (this.#settling > 0) return
     await this.#locked(async () => {
@@ -783,6 +792,7 @@ export class Sync {
     const at = nextFlushAt(
       now,
       await this.#store.getSession('lastWriteAt'),
+      this.#firstEventAt,
       (await this.#store.getSession('dirty'))
         ? await this.#store.getSession('lastEventAt')
         : undefined,
@@ -791,7 +801,9 @@ export class Sync {
     if (at == null) return
     if (at <= now) return await this.flush()
     clearTimeout(this.#timer)
-    this.#timer = setTimeout(() => void this.flush(), at - now)
+    // scheduled again rather than flushed, since a write finishing meanwhile
+    // moves the time.
+    this.#timer = setTimeout(() => void this.#schedule('Kept'), at - now)
   }
 
   /** runs work one at a time, recording it so a restarted worker can finish. */
@@ -1140,6 +1152,7 @@ export class Sync {
     await this.#store.setSession('urlsByTabID', session.urlsByTabID)
     // a later change's scheduled flush writes it.
     if (changes !== this.#changes) return
+    this.#firstEventAt = undefined
     await this.#store.setSession('dirty', false)
     await this.#store.setSession('lastEventAt', undefined)
   }
