@@ -1,6 +1,7 @@
 // drives a headless Chromium over the DevTools protocol, with linear-tabs
 // loaded from public/, a throwaway profile, and an origin-private (OPFS) file
 // in place of a picked one, since a test can't click a file picker.
+import {rmSync} from 'node:fs'
 import {chmod, mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -37,6 +38,11 @@ const pollMillis: number = 100
 const prefsPath: string = 'Default/Preferences'
 /** in the profile, first on Chromium's path, so its programs do nothing. */
 const stubDir: string = 'stubs'
+/**
+ * in the profile, Chromium's temp folder, since it leaves some behind. a socket
+ * there allows only a short path, so the OS's temp folder can't be a deep one.
+ */
+const tempDir: string = 'tmp'
 const desktopOpeners: readonly string[] = ['xdg-email', 'xdg-open']
 /**
  * set in the profile's `creation_flags` for an extension DevTools installed.
@@ -64,6 +70,10 @@ export type LaunchOpts = {
   packed?: boolean | undefined
 }
 
+/** launched and not yet disposed. */
+const running: Set<Chromium> = new Set()
+let listens: boolean = false
+
 /** a headless Chromium running linear-tabs; dispose to stop it by PID. */
 export class Chromium {
   /**
@@ -89,7 +99,10 @@ export class Chromium {
       await Bun.write(path, '#!/bin/sh\n')
       await chmod(path, 0o755)
     }
+    await mkdir(join(profile, tempDir))
     const chromium = new Chromium(profile, opts)
+    running.add(chromium)
+    killOnSignal()
     try {
       if (opts.packed)
         chromium.#packed = await PackedExtension.new(
@@ -734,13 +747,27 @@ export class Chromium {
 
   async [Symbol.asyncDispose](): Promise<void> {
     this.#ws?.close()
-    // as Ctrl+C, since on the default SIGTERM, Chromium leaves its socket
-    // folder in the OS's temp folder.
-    this.#proc?.kill('SIGINT')
-    await this.#proc?.exited
-    await waitForExit(this.#profile)
-    await this.#packed?.[Symbol.asyncDispose]()
-    await rm(this.#profile, {recursive: true, force: true})
+    this.#proc?.kill('SIGINT') // as Ctrl+C.
+    try {
+      await this.#proc?.exited
+      await waitForExit(this.#profile)
+    } finally {
+      await this.#packed?.[Symbol.asyncDispose]()
+      await rm(this.#profile, {recursive: true, force: true})
+      running.delete(this)
+    }
+  }
+
+  /**
+   * disposes without waiting on promises, for a run that's exiting with the
+   * test cut short, eg by its timeout or Ctrl+C. the server ends with the run.
+   */
+  kill(): void {
+    // not SIGINT, which could take longer than an exiting run should.
+    Bun.spawnSync(['pkill', '--signal', 'KILL', '--full', this.#profile])
+    while (Bun.spawnSync(['pgrep', '--full', this.#profile]).success)
+      Bun.sleepSync(pollMillis)
+    rmSync(this.#profile, {recursive: true, force: true})
   }
 
   /**
@@ -805,6 +832,7 @@ export class Chromium {
     this.#proc = Bun.spawn(
       [
         ...env,
+        `TMPDIR=${join(profile, tempDir)}`,
         ...(this.#packed?.cmdPrefix ?? []),
         'chromium',
         ...(this.#opts.display ? [] : ['--headless=new']),
@@ -947,6 +975,29 @@ export class Chromium {
     )
     return await new Promise(resolve => this.#pending.set(id, resolve))
   }
+}
+
+/**
+ * kills whatever is still running. a test that times out never reaches the end
+ * of its `using` block, so a file launching that way calls this at its end.
+ */
+export function killRunning(): void {
+  for (const chromium of running) chromium.kill()
+  running.clear()
+}
+
+/** a signal, eg Ctrl+C, would otherwise end the run with Chromium left. */
+function killOnSignal(): void {
+  if (listens) return
+  listens = true
+  for (const [signal, code] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143]
+  ] as const)
+    process.on(signal, () => {
+      killRunning()
+      process.exit(code)
+    })
 }
 
 /**
