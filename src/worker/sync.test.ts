@@ -831,6 +831,83 @@ test(
   }
 )
 
+test("sync: a tab that's still loading keeps its line in the file", async () => {
+  const text = tabs`
+    https://a.test/ A
+    https://b.test/ My Notes
+      note
+    `
+  // a private window, so syncs read tabs as Chromium reports them.
+  const env = new Env(text, text, 'NoConfirm', privateText)
+  await env.sync.readFromFile('Force')
+  const win = env.browser.wins[0]!
+  win.tabs[1]!.loading = true
+  await env.browser.createTab(win.id, 'https://c.test/')
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  expect(env.file.text).toBe(tabs`
+    https://a.test/ A
+    https://b.test/ My Notes
+      note
+    https://c.test/
+    `)
+})
+
+for (const row of [
+  {
+    name: 'a tab',
+    lands: 'https://b/',
+    want: tabs`
+      https://a/ A
+      https://b/ B
+        note
+      work
+        https://c/ C
+      `
+  },
+  {
+    name: 'a redirected tab',
+    lands: 'https://to/',
+    want: tabs`
+      https://a/ A
+      https://to/
+        note
+      work
+        https://c/ C
+      `
+  }
+])
+  test(`sync: a write failing after ${row.name} opened doesn't open it twice on the retry`, async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    env.browser.redirects.set('https://b/', row.lands)
+    // a mixed indent, so the read writes the file back.
+    env.file.edit(
+      tabs`
+        https://a/ A
+        https://b/ B
+          note
+        work
+        ⇥https://c/ C
+        `,
+      Date.now() + 1_000
+    )
+    const writeText = env.file.writeText.bind(env.file)
+    env.file.writeText = async () => {
+      env.file.writeText = writeText
+      return await Promise.reject(Error('disk full'))
+    }
+    await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    expect(env.problems()).toStrictEqual(['Failure disk full'])
+    const urls = ['https://a/', row.lands, 'https://c/']
+    expect(env.urls()).toStrictEqual(urls)
+    await env.poll.tick()
+    expect(env.problems()).toStrictEqual([])
+    expect(env.urls()).toStrictEqual(urls)
+    expect(env.browser.closed).toStrictEqual([])
+    expect(env.file.text).toBe(row.want)
+  })
+
 test('sync: a browser change during a write is written next', async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
@@ -4424,6 +4501,95 @@ test("merge: a title the file edited wins without a backup of the browser's", as
     https://b/ B, Renamed
     `)
 })
+
+test('merge: a tab that goes to another page while the file is edited keeps its comments', async () => {
+  const text = tabs`
+    https://a/ A
+      note
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  const win = env.browser.wins[0]!
+  const [tab] = win.tabs
+  tab!.url = 'https://a/2'
+  tab!.title = 'A2'
+  await env.sync.onTabURL(tab!.id, tab!.url)
+  await env.sync.onBrowserEvent()
+  env.file.edit(
+    tabs`
+      https://a/ A
+        note
+      https://b/ B
+      https://c/ C
+      `,
+    Date.now() + 1_000
+  )
+  await env.sync.onFocusChanged(win.id)
+  expect(env.file.text).toBe(tabs`
+    https://a/2 A2
+      note
+    https://b/ B
+    https://c/ C
+    `)
+  expect(win.tabs[0]!.id).toBe(tab!.id)
+  expect(env.browser.closed).toStrictEqual([])
+})
+
+for (const row of [
+  {
+    name: 'Windows line endings',
+    text: tabs`
+      https://a/ A␍
+      work␍
+        https://b/ B␍
+      `,
+    edited: tabs`
+      https://a/ A␍
+      work␍
+        https://b/ B␍
+          note␍
+      `,
+    want: tabs`
+      https://a/ A␍
+      work␍
+        https://b/ B␍
+          note␍
+      https://c/␍
+      `
+  },
+  {
+    name: 'tab indents',
+    text: tabs`
+      https://a/ A
+      work
+      ⇥https://b/ B
+      `,
+    edited: tabs`
+      https://a/ A
+      work
+      ⇥https://b/ B
+      ⇥⇥note
+      `,
+    want: tabs`
+      https://a/ A
+      work
+      ⇥https://b/ B
+      ⇥⇥note
+      https://c/
+      `
+  }
+])
+  test(`merge: a file with ${row.name} keeps them`, async () => {
+    const env = new Env(row.text, row.text)
+    await env.sync.readFromFile('Force')
+    const win = env.browser.wins[0]!
+    await env.browser.createTab(win.id, 'https://c/')
+    await env.sync.onBrowserEvent()
+    env.file.edit(row.edited, Date.now() + 1_000)
+    await env.sync.onFocusChanged(win.id)
+    expect(env.file.text).toBe(row.want)
+  })
 
 test("merge: closing an unnamed group from both sides doesn't split its window", async () => {
   const text = tabs`

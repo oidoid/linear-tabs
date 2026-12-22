@@ -1,0 +1,48 @@
+window
+  pinned
+    tab "Mail (3)" https://a.example/mail
+    tab "Calendar – Week 51" https://a.example/calendar
+      comment "look here first."
+  tab "News" https://a.example/news
+    comment "a note"
+    comment "https://b.example/ in a note"
+  group "Work: Q3"
+    tab "Page 1" https://a.example/1
+    tab "Page 2" https://a.example/2
+  group "Work:"
+    tab "Page 3" https://a.example/3
+  group "work:"
+    tab "Page 4" https://a.example/4
+  group "Work"
+    tab "Page 5" https://a.example/5
+  group "Pin"
+    tab "Page 6" https://a.example/6
+  unnamed
+    tab "Page 7" https://a.example/7
+  group "https://a.example/ docs"
+    tab "Page 8" https://a.example/8
+  group "https://a.example/"
+    tab "Page 9" https://a.example/9
+  group "C:\\repo\\new"
+    tab "Page 10" https://a.example/10
+  group "a\\"
+    tab "Page 11" https://a.example/11
+  group "12:30 train"
+    tab "Page 12" https://a.example/12
+  group "two  spaces"
+    tab "Page 13" https://a.example/13
+  group "line break"
+    tab "Page 14" https://a.example/14
+  tab "" about:blank
+  tab "Settings" chrome://settings/
+  tab "" data:
+  tab "notes.text" file:///home/me/notes.text
+window
+  group "Reading “list”"
+    tab "Page 15" https://a.example/15
+    tab "Page 16" https://a.example/16
+  tab "a title with odd   spaces" https://a.example/long
+window
+  unnamed
+    tab "Page 17" https://a.example/17
+  tab "" https://a.example/last
