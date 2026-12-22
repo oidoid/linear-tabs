@@ -69,7 +69,15 @@ test('three-way: edits to neighboring tabs both apply', () => {
   })
 })
 
-for (const name of ['Work: Q3', 'Work:\tQ3', 'Work:\u00a0Q3', 'Work:'])
+for (const name of [
+  'Work: Q3',
+  'Work:\tQ3',
+  'Work:\u00a0Q3',
+  'Work:',
+  '\\ Work\\ ',
+  '\\ ',
+  'a\\nb'
+])
   test(`three-way: ${JSON.stringify(name)} is a heading, so edits to its tabs merge`, () => {
     const named = base.replace('Work', name)
     const file = named.replace('/ A', '/ A\n    note')

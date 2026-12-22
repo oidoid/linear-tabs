@@ -195,6 +195,30 @@ test(
   }
 )
 
+test('group edges: Chromium keeps a group name exactly as given', async () => {
+  const names = [
+    ' Work ',
+    '\t',
+    'a\tb',
+    'a\r\nb',
+    '\n',
+    '\ufeffa\u00a0',
+    'a\\nb'
+  ]
+  const kept = await chromium.evalWorker(`(async () => {
+    const win = await chrome.windows.create({url: ['https://a/']})
+    const groupId = await chrome.tabs.group({tabIds: [win.tabs[0].id], createProperties: {windowId: win.id}})
+    const titles = []
+    for (const title of ${JSON.stringify(names)}) {
+      await chrome.tabGroups.update(groupId, {title})
+      titles.push((await chrome.tabGroups.get(groupId)).title)
+    }
+    await chrome.windows.remove(win.id)
+    return titles
+  })()`)
+  expect(kept).toStrictEqual(names)
+})
+
 async function runInChrome(op: Readonly<Op> | readonly Op[]): Promise<string> {
   const wins = (await chromium.evalWorker(`(async () => {
       const win = await chrome.windows.create({url: ${JSON.stringify(letters.map(letter => `https://${letter}/`))}})

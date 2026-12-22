@@ -9,6 +9,7 @@ import type {Doc, Snap} from './model.ts'
 import {noGroupID} from './model.ts'
 import {parse} from './parse.ts'
 import {serialize} from './serialize.ts'
+import {readUnits} from './three-way.ts'
 import {isNewTab} from './url.ts'
 
 test('diff: reorder', async () => {
@@ -18,18 +19,98 @@ test('diff: reorder', async () => {
   )
 })
 
-test(
-  'diff: a group name with a tab or an edge Unicode space renames once, ' +
-    'then matches',
-  async () => {
-    for (const name of ['a\tb', 'Work\u00a0']) {
-      const browser = FakeBrowser.of('https://x/\nw\n  https://a/\n')
-      const doc = read(`https://x/\n${name}\n  https://a/\n`)
-      expect((await apply(doc, browser)).failures).toStrictEqual([])
-      expect(diff(await browser.querySnap(), doc), name).toStrictEqual([])
+for (const row of [
+  {in: 'a\tb', want: 'a\tb'},
+  {in: 'Work\u00a0', want: 'Work\u00a0'},
+  {in: 'Work \t', want: 'Work'},
+  {in: '\\ Work\\ ', want: ' Work '},
+  {in: 'a\\nb', want: 'a\nb'},
+  {in: '\\ ', want: ' '}
+] as const)
+  test(`diff: a group is renamed exactly ${JSON.stringify(row.want)} once, then matches`, async () => {
+    const browser = FakeBrowser.of('https://x/\nw\n  https://a/\n')
+    const doc = read(`https://x/\n${row.in}\n  https://a/\n`)
+    expect((await apply(doc, browser)).failures).toStrictEqual([])
+    const snap = await browser.querySnap()
+    expect(snap.groups.map(group => group.title)).toStrictEqual([row.want])
+    expect(diff(snap, doc)).toStrictEqual([])
+  })
+
+test('diff: random group names are held exactly', () => {
+  const rnd = newRandom(1)
+  const pick = <T>(vals: readonly T[]): T =>
+    vals[Math.floor(rnd() * vals.length)]!
+  const pieces = [
+    ...['\\', '\t', '\r', '\n', ' ', '\u00a0', '\ufeff', ':', 'n', 'r'],
+    ...['pin', 'Work:', 'https://a/', 'data:', 'x']
+  ]
+  for (let i = 0; i < 20_000; i++) {
+    const [first, second] = [0, 1].map(() =>
+      Array.from({length: Math.floor(rnd() * 6)}, () => pick(pieces)).join('')
+    ) as [string, string]
+    const tab = {title: '', pinned: false}
+    const snap: Snap = {
+      wins: [
+        {
+          id: 1,
+          activeTabID: undefined,
+          tabs: [
+            {...tab, id: 2, url: 'https://b/', groupID: 4},
+            {...tab, id: 3, url: 'https://c/', groupID: 5}
+          ]
+        }
+      ],
+      groups: [
+        {id: 4, winID: 1, title: first},
+        {id: 5, winID: 1, title: second}
+      ]
     }
+    const text = serialize(merge(undefined, snap, new Map(), new Map()))
+    const label = JSON.stringify([first, second, text])
+    const doc = read(text)
+    expect(
+      doc.wins.map(win =>
+        win.nodes.map(node =>
+          node.type === 'Group' ? [node.name, node.pinned] : node.url
+        )
+      ),
+      label
+    ).toStrictEqual([
+      [
+        [first, false],
+        [second, false]
+      ]
+    ])
+    expect(diff(snap, doc), label).toStrictEqual([])
+    expect(serialize(merge(doc, snap, new Map(), new Map())), label).toBe(text)
+    // the three-way merge reads the same lines as headings.
+    expect(
+      readUnits(text.split('\n').slice(0, -1)).map(unit => unit.kind),
+      label
+    ).toStrictEqual([
+      ...(first ? ['Heading' as const] : []),
+      'Tab',
+      second ? 'Heading' : 'Blank',
+      'Tab'
+    ])
   }
-)
+})
+
+test('reuse: groups whose tabs all changed match by exact name', async () => {
+  const browser = FakeBrowser.of(
+    'a b\n  https://a/\na\tb\n  https://b/\n\\ a b\n  https://c/\n'
+  )
+  const idsByName = async (): Promise<[string, number][]> =>
+    (await browser.querySnap()).groups
+      .map(({title, id}): [string, number] => [title, id])
+      .sort()
+  const ids = await idsByName()
+  await sync(
+    browser,
+    '\\ a b\n  https://d/\na\tb\n  https://e/\na b\n  https://f/\n'
+  )
+  expect(await idsByName()).toStrictEqual(ids)
+})
 
 for (const [label, from, to, moves] of [
   [
@@ -381,7 +462,7 @@ function newRandom(seed: number): () => number {
 
 /**
  * group names for random browsers: plain, unnamed, and ones a file must
- * escape or clean, eg a name that reads as the pinned group or a tab.
+ * escape, eg a name that reads as the pinned group or a tab.
  */
 const names: readonly string[] = [
   'work',
@@ -393,6 +474,9 @@ const names: readonly string[] = [
   'Todo: later',
   'a\tb',
   ' edge\u00a0',
+  ' edge ',
+  'a\r\nb',
+  ' ',
   'w\\'
 ]
 

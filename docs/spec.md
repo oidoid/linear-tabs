@@ -32,7 +32,7 @@ https://h.example.com Example H in a New Window
 
 ## Special Cases
 
-- An empty or blank file is read as a single window with one new tab, and that browser state is written as an empty file. If that tab is pinned or grouped, an empty file would lose the pin or group, so it's written as an indented `about:blank` under its group. Any new tab URL, such as `about:blank` or `chrome://newtab/`, opens the browser's own new tab page.
+- An empty or blank file is read as a single window with one new tab, which is written as an empty file unless pinned, grouped, or commented. A lone pinned or grouped new tab is written as an indented `about:blank` under its group, since an empty file would lose the pin or group. A commented new tab, even if pinned or grouped, is written like any other tab, with its comments. Any new tab URL, such as `about:blank` or `chrome://newtab/`, opens the browser's own new tab page.
 - A parse error pauses syncing until the file is fixed. Each error names its line, counting from 1, and a code: E1 for a group name with no indented tab after it, E2 for a line in a group that isn't a tab, and E3 for an indent that doesn't fit.
 - Leading and trailing blank lines are ignored on read and not written. Blank lines between windows are written back as they were, whitespace included.
 - Lines may end with a line feed (LF), a carriage return and line feed (CR LF), or the end of the file. On write, every line ends with the file's more common ending, or LF on a tie or none. A file that ends without a line ending is written without one, and a new file ends with one.
@@ -40,6 +40,7 @@ https://h.example.com Example H in a New Window
 - A lone space in an indent is half a level, and a ⇥ is always a whole one. A line with a half level is an error (E3), except a comment, which keeps the whitespace past its level as part of its text.
 - Comments and formatting are preserved on write for unchanged windows, tabs, and tab groups, except for normalization.
 - A window that starts with an unnamed group needs at least two blank lines before it. The first window starts with one by indenting the file's first line.
-- In group names, `\` escapes the next character, so `Todo\:later` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.
+- In group names, `\n` is a line feed, `\r` is a carriage return, and `\` before any other character is that character, so `Todo\:later` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash. Trailing whitespace is ignored unless escaped.
+- A browser's group name is written exactly, with a `\` before outer whitespace, eg `\ Work\ `, so only an empty name is written as unnamed. In a title, line endings are written as `\n` and `\r`, and outer whitespace is dropped.
 - A tab that's only a scheme, eg `data:`, is written without its title, since `data: Title` is a group name.
 - Under a tab that's only a scheme, a comment that starts with a URL would make it a group name, so it's written with a `\` first, eg `\https://example.com`. The `\` stays part of the comment.

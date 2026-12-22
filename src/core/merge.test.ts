@@ -78,21 +78,24 @@ test(
   }
 )
 
-test(
-  'writing: cleaning: titles and group names lose newlines, tabs, and ' +
-    'outer space',
-  () => {
-    const snap = snapOf(
-      [[{url: 'https://a/', title: ' a\tb\r\nc ', groupID: 7}]],
-      [[7, '\tx\ny ']]
-    )
-    expect(serialize(merge(undefined, snap, new Map(), new Map()))).toBe(
-      'x y\n  https://a/ a b  c\n'
-    )
-  }
-)
+for (const row of [
+  {in: 'a\nb', want: 'a\\nb'},
+  {in: 'a\r\nb', want: 'a\\r\\nb'},
+  {in: 'a\tb  c', want: 'a\tb  c'},
+  {in: ' \n a\t', want: 'a'},
+  // only line endings are escaped, so a title with a backslash stays as is.
+  {in: 'C:\\new', want: 'C:\\new'}
+] as const)
+  test(`writing: title escapes: ${JSON.stringify(row.in)} is written, then its line is kept`, () => {
+    const snap = snapOf([[{url: 'https://a/', title: row.in}]], [])
+    const text = serialize(merge(undefined, snap, new Map(), new Map()))
+    expect(text).toBe(`https://a/ ${row.want}\n`)
+    // spacing the merge wouldn't write itself.
+    const kept = text.replace(' ', '   ')
+    expect(serialize(merge(read(kept), snap, new Map(), new Map()))).toBe(kept)
+  })
 
-test('writing: cleaning: group names are otherwise exact', async () => {
+test('writing: group escapes: a URL past the first word is bare', async () => {
   const browser = FakeBrowser.of('Docs https://x.example/\n  https://a/ A\n')
   expect(await write(undefined, browser)).toBe(
     'Docs https://x.example/\n  https://a/ A\n'
@@ -148,18 +151,22 @@ test(
   }
 )
 
-test('writing: empty group names: written as an unnamed group', () => {
+test('writing: empty group names: only an empty name is unnamed', () => {
   const snap = snapOf(
     [
       [
         {url: 'https://a/', title: 'A'},
-        {url: 'https://b/', title: 'B', groupID: 7}
+        {url: 'https://b/', title: 'B', groupID: 7},
+        {url: 'https://c/', title: 'C', groupID: 8}
       ]
     ],
-    [[7, '  ']]
+    [
+      [7, ''],
+      [8, '  ']
+    ]
   )
   expect(serialize(merge(undefined, snap, new Map(), new Map()))).toBe(
-    'https://a/ A\n\n  https://b/ B\n'
+    'https://a/ A\n\n  https://b/ B\n\\ \\ \n  https://c/ C\n'
   )
 })
 
@@ -291,7 +298,19 @@ test(
       'https://x.example/ notes',
       'Pin',
       'a\\b',
-      'plain name'
+      'plain name',
+      'a\tb  c',
+      'a\nb\r\nc',
+      'a\\nb',
+      ' Work ',
+      '\tWork\\ ',
+      '  ',
+      ' ',
+      '\n',
+      '\ufeffWork\u00a0',
+      ' pin',
+      'Work: ',
+      'Work:\n'
     ]
     const snap = snapOf(
       [
@@ -315,6 +334,18 @@ test(
       '\\Pin',
       'a\\\\b',
       'plain name',
+      'a\tb  c',
+      'a\\nb\\r\\nc',
+      'a\\\\nb',
+      '\\ Work\\ ',
+      '\\\tWork\\\\\\ ',
+      '\\ \\ ',
+      '\\ ',
+      '\\n',
+      '\\\ufeffWork\\\u00a0',
+      '\\ pin',
+      'Work\\:\\ ',
+      'Work\\:\\n',
       ''
     ])
     const doc = read(text)
@@ -407,20 +438,6 @@ test(
     expect(serialize(merge(prev, snap, new Map(), new Map()))).toBe(
       '\\pin\n  https://b/ B\n'
     )
-  }
-)
-
-test(
-  'known-misreads: cleaned names: the Chromium name is unchanged after ' +
-    'cleaning',
-  () => {
-    const snap = snapOf(
-      [[{url: 'https://a/', title: 'A', groupID: 7}]],
-      [[7, ' work\t']]
-    )
-    const text = serialize(merge(undefined, snap, new Map(), new Map()))
-    expect(text).toBe('work\n  https://a/ A\n')
-    expect(diff(snap, read(text))).toStrictEqual([])
   }
 )
 
