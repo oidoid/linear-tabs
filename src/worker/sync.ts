@@ -5,6 +5,7 @@ import {countMoves, diff, readClosing, readOpening} from '../core/diff.ts'
 import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
+import {withURLs} from '../core/match.ts'
 import {forgetStaleTabs, merge, readSession} from '../core/merge.ts'
 import type {Doc, ParseResult, Snap, Tab, TabStrip} from '../core/model.ts'
 import {isBlank, parse} from '../core/parse.ts'
@@ -647,10 +648,9 @@ export class Sync {
     if (winID === noWinID) return await this.#throttle.onFocusLost()
     // a pending confirm is brought back on returning from another app, but
     // not on moving between Chromium windows, as showing a closing line does.
-    await this.readFromFile(
-      'IfChanged',
-      prev == null || prev === noWinID ? 'Focus' : 'Check'
-    )
+    const returned = prev == null || prev === noWinID
+    await this.readFromFile('IfChanged', returned ? 'Focus' : 'Check')
+    if (returned) await this.#finishPaused()
   }
 
   /**
@@ -1181,23 +1181,30 @@ export class Sync {
       await this.#store.setSession('applying', false)
     }
     const {failures, urlsByTabID} = applied
+    const applySnap = await this.#strip.querySnap()
     if (failures.length) {
       // the browser doesn't match the file, so writing the browser would
-      // undo the edit: the file stays as written, and read.
-      await this.#synced(current.stamp, current.text)
+      // undo the edit: the file stays as written, and read, until the error's
+      // resolved. the base is what did apply, so what's left still counts as
+      // the file's change, and a tab opened meanwhile as the browser's.
+      await this.#synced(
+        current.stamp,
+        serialize(readAppliedDoc(doc, applySnap, urlsByTabID))
+      )
       const {changes} = this.#throttle
-      await this.#wrote(
-        doc,
-        await this.#strip.querySnap(),
-        changes,
-        urlsByTabID
+      await this.#wrote(doc, applySnap, changes, urlsByTabID)
+      // in manual sync, there's nothing to pause.
+      const pauses = !(await this.#manualSync())
+      if (pauses) await this.#store.setLocal('paused', true)
+      await this.#report(
+        pauses ? 'NotSynced' : 'Synced',
+        failures.map(failure => ({
+          type: 'Failure',
+          msg: describeFailure(failure)
+        }))
       )
     } else {
-      const session = readSession(
-        doc,
-        await this.#strip.querySnap(),
-        urlsByTabID
-      )
+      const session = readSession(doc, applySnap, urlsByTabID)
       // the browser holds this text now, so a save landing before the write
       // merges against it, and a redirected tab isn't opened again.
       await this.#store.setLocal('rawBase', current.text)
@@ -1211,14 +1218,29 @@ export class Sync {
         session.gapsByWinID,
         by
       )
+      await this.#report('Synced', [])
     }
-    await this.#report(
-      'Synced',
-      failures.map(failure => ({
-        type: 'Failure',
-        msg: describeFailure(failure)
-      }))
-    )
+  }
+
+  /**
+   * a pause no edit would fix, eg by a move refused while you dragged a tab:
+   * finishes the edit, unless that opens a tab. a line that can't open waits
+   * for a save instead, since trying it on each return could open it, eg in
+   * another app, over and over.
+   */
+  async #finishPaused(): Promise<void> {
+    if (!(await this.#store.getLocal('paused'))) return
+    await this.#locked(async () => {
+      const file = await this.#accessFile()
+      if (!file) return
+      const current = await file.readText()
+      const result = parse(current.text)
+      if (result.type === 'Failed') return
+      const snap = await this.#strip.querySnap()
+      const {doc} = await this.#mergeBrowser(result, snap)
+      if (diff(snap, doc).some(op => readOpenedURL(op) != null)) return
+      await this.#fromFile(file, current)
+    })
   }
 
   /**
@@ -1478,6 +1500,29 @@ function describeFailure(failure: Readonly<OpFailure>): string {
   const op = failure.op
   const url = readOpenedURL(op)
   return `${op.type}${url ? ` ${url}` : ''}: ${failure.msg}`
+}
+
+/**
+ * the doc as the browser holds it once an edit partly applied: without the tabs
+ * that didn't open, or any opened by hand meanwhile. urlsByTabID is `apply()`'s.
+ */
+function readAppliedDoc(
+  doc: Readonly<Doc>,
+  snap: Readonly<Snap>,
+  urlsByTabID: ReadonlyMap<number, string>
+): Doc {
+  const applied = withURLs(
+    {
+      ...snap,
+      wins: snap.wins.map(win => ({
+        ...win,
+        tabs: win.tabs.filter(tab => urlsByTabID.has(tab.id))
+      }))
+    },
+    urlsByTabID
+  )
+  const session = readSession(doc, applied, new Map())
+  return merge(doc, applied, session.commentsByTabID, session.gapsByWinID)
 }
 
 /** the `file:` URLs that ops would open. */

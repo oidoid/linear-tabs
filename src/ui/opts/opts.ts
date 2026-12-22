@@ -237,7 +237,8 @@ async function render(): Promise<void> {
     pendingConfirm,
     backupsDisabled,
     manualSyncSetting,
-    opensFileURLs
+    opensFileURLs,
+    paused
   ] = await Promise.all([
     held.read(),
     store.getLocal('status'),
@@ -246,7 +247,8 @@ async function render(): Promise<void> {
     store.getSession('pendingConfirm'),
     store.getLocal('disableBackups'),
     store.getLocal('manualSyncOnly'),
-    browser.extension.isAllowedFileSchemeAccess()
+    browser.extension.isAllowedFileSchemeAccess(),
+    store.getLocal('paused')
   ])
   const manualSync = manualSyncSetting === true
   // without the grant, nothing syncs until Open File… asks again, so the
@@ -257,6 +259,7 @@ async function render(): Promise<void> {
     filename: handle?.name,
     lostAccess: handle != null && filename == null,
     problems: stat?.problems ?? [],
+    paused: paused === true,
     confirming: pendingConfirm != null,
     manualSync,
     lastSyncAt: stat?.lastSyncAt

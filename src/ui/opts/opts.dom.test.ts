@@ -125,6 +125,7 @@ test('options: the status line follows each status the worker sends', async () =
   expect(page.byID('no-errors').hidden).toBe(false)
 
   // paused on a parse error, listed under Errors.
+  await page.store.setLocal('paused', true)
   const parse = synced({
     problems: [
       {type: 'Parse', line: 2, code: 'Indent', msg: 'odd indent', text: ' x'}
@@ -138,6 +139,7 @@ test('options: the status line follows each status the worker sends', async () =
   expect(page.byID('no-errors').hidden).toBe(true)
   expect(page.text('errors')).toBe('Line 2 (Indent): odd indent. The line: x')
 
+  await page.store.setLocal('paused', undefined)
   // a failure keeps syncing, with the error listed.
   const failed = synced({problems: [{type: 'Failure', msg: 'Disk full.'}]})
   await page.store.setLocal('status', failed)
