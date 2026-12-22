@@ -117,7 +117,7 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 
 None of these happen while **Manual syncs only.** is checked.
 
-One check does: while the question from Read File…, or from turning manual sync off, waits, Linear Tabs checks the file every second, even with another app focused, so a save updates the changes the question lists. A save that doesn't parse leaves the list as it was. Nothing applies until you answer.
+One check does: while the question from Read File…, or from turning manual sync off, waits, Linear Tabs checks the file every second, even with another app focused, since the save usually comes from an editor beside it, and updates the changes the question lists. A save that doesn't parse leaves the list as it was. Nothing applies until you answer.
 
 ## Develop
 
