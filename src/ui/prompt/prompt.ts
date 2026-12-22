@@ -136,9 +136,13 @@ async function render(confirmation: Readonly<Confirmation>): Promise<void> {
 function renderLine(line: Readonly<ListLine>): HTMLElement {
   const clickable = 'winID' in line
   const el = document.createElement('div')
-  const change = {'-': 'close', '+': 'open', '→': 'move', ' ': 'context'}[
-    line.mark
-  ]
+  const change = {
+    '-': 'close',
+    '+': 'open',
+    '→': 'move',
+    '←': 'move',
+    ' ': 'context'
+  }[line.mark]
   el.className = `line ${line.kind.toLowerCase()} ${change}`
   const mark = el.appendChild(document.createElement('span'))
   mark.className = 'mark'

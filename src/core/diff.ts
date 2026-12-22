@@ -61,7 +61,7 @@ export type Op =
     }
   | {type: 'CloseTabs'; tabs: TabRef[]}
 
-/** what a file edit would close, for the confirmation (readme: Safety). */
+/** what a file edit would close, for the confirmation. */
 export type Closing = {
   tabs: TabSnap[]
   wins: WinCount[]
@@ -355,7 +355,7 @@ export function readClosing(snap: Readonly<Snap>, doc: Readonly<Doc>): Closing {
   return {tabs, wins}
 }
 
-/** what a file edit would open: tabs and windows (readme: Safety). */
+/** what a file edit would open: tabs and windows. */
 export type Opening = {
   tabs: Tab[]
   wins: WinCount[]
@@ -390,8 +390,6 @@ export type OtherChanges = {
   moves: number
   /** existing tabs pinned or unpinned. */
   pins: number
-  /** tabs grouped or ungrouped, and groups renamed. */
-  groups: number
 }
 
 /**
@@ -405,14 +403,10 @@ export function readOtherChanges(
   ops: readonly Op[]
 ): OtherChanges {
   let pins = 0
-  let groups = 0
   for (const op of ops) {
     if (op.type === 'SetPinned' && typeof op.tab === 'number') pins++
-    else if (op.type === 'Group') groups += op.tabs.length
-    else if (op.type === 'Ungroup') groups += op.tabIDs.length
-    else if (op.type === 'SetGroupTitle') groups++
   }
-  return {moves: countMoves(snap, doc), pins, groups}
+  return {moves: countMoves(snap, doc), pins}
 }
 
 /**

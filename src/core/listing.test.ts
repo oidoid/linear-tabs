@@ -275,7 +275,7 @@ test(
   }
 )
 
-test('listing: only closing lines carry the IDs a click shows', async () => {
+test('listing: only closing and moving lines carry the IDs a click shows', async () => {
   const snap = await FakeBrowser.of(browserText).querySnap()
   const lines = listChanges(snap, read('https://c/ C\n'))
   const [first, second] = snap.wins
@@ -291,7 +291,7 @@ test('listing: only closing lines carry the IDs a click shows', async () => {
     // the file ungroups c, so its group closes with b.
     ['-', 'Group', undefined, undefined],
     ['-', 'Tab', first!.id, first!.tabs[2]!.id],
-    [' ', 'Tab', undefined, undefined],
+    ['←', 'Tab', first!.id, first!.tabs[3]!.id],
     ['-', 'Window', second!.id, undefined],
     ['-', 'Tab', second!.id, second!.tabs[0]!.id],
     ['-', 'Tab', second!.id, second!.tabs[1]!.id]
@@ -404,6 +404,119 @@ for (const row of [
       '    work',
       '-     https://c/ C'
     ]
+  },
+  {
+    name: 'a group that goes shows its name over the tabs that stay open',
+    browser: 'work\n  https://a/ A\n  https://b/ B\n  https://c/ C\n',
+    in: 'https://a/ A\nhttps://b/ B\n',
+    want: [
+      '  Window - A',
+      '-   work',
+      '←   https://a/ A',
+      '←   https://b/ B',
+      '-     https://c/ C'
+    ]
+  },
+  {
+    name: 'a group that opens around open tabs shows them joining',
+    browser: 'https://a/ A\nhttps://b/ B\n',
+    in: 'play\n  https://a/ A\n  https://b/ B\n',
+    want: [
+      '  Window - A',
+      '+   play',
+      '→     https://a/ A',
+      '→     https://b/ B'
+    ]
+  },
+  {
+    name: 'a tab going straight from one group to another shows once',
+    browser: 'work\n  https://a/ A\nplay\n  https://b/ B\n  https://c/ C\n',
+    in: 'play\n  https://a/ A\n  https://b/ B\n  https://c/ C\n',
+    want: [
+      '  Window - A',
+      '-   work',
+      '    play',
+      '→     https://a/ A',
+      '      https://b/ B',
+      '      https://c/ C'
+    ]
+  },
+  {
+    name: 'a renamed group shows both names, and its tabs as unchanged',
+    browser: 'work\n  https://a/ A\n  https://b/ B\n',
+    in: 'play\n  https://a/ A\n  https://b/ B\n',
+    want: [
+      '  Window - A',
+      '-   work',
+      '+   play',
+      '      https://a/ A',
+      '      https://b/ B'
+    ]
+  },
+  {
+    name: 'an unnamed group says so',
+    browser: '\n  https://a/ A\nhttps://b/ B\n',
+    in: 'https://a/ A\n\n  https://b/ B\n',
+    want: [
+      '  Window - A',
+      '-   (unnamed group)',
+      '←   https://a/ A',
+      '+   (unnamed group)',
+      '→     https://b/ B'
+    ]
+  },
+  {
+    name: 'pins work like a group',
+    browser: 'pin\n  https://a/ A\nwork\n  https://b/ B\n  https://c/ C\n',
+    in: 'pin\n  https://b/ B\nhttps://a/ A\nwork\n  https://c/ C\n',
+    want: [
+      '  Window - A',
+      '+   pin',
+      '→     https://b/ B',
+      '-   pin',
+      '←   https://a/ A',
+      '    work',
+      '      https://c/ C'
+    ]
+  },
+  {
+    name: 'a tab that changes both window and group shows once',
+    browser:
+      'https://a/ A\nhttps://b/ B\nwork\n  https://c/ C\n\n\nhttps://d/ D\n' +
+      'https://e/ E\n',
+    in:
+      'https://a/ A\nhttps://b/ B\n\nhttps://d/ D\nhttps://e/ E\nplay\n' +
+      '  https://c/ C\n',
+    want: [
+      '  Window - D',
+      '    https://d/ D',
+      '    https://e/ E',
+      '-   work',
+      '+   play',
+      '→     https://c/ C'
+    ]
+  },
+  {
+    name: 'every tab of a long run shows',
+    browser: `work\n${eight.map(ln => `  ${ln}`).join('')}`,
+    in: eight.join(''),
+    want: ['  Window - T0', '-   work', ...eight.map(ln => `←   ${ln.trim()}`)]
+  },
+  {
+    name: "a tab that closes doesn't read as in the group its mate joins",
+    browser:
+      'work\n  https://a/ A\n  https://b/ B\nplay\n  https://c/ C\n' +
+      '  https://d/ D\n',
+    in: 'play\n  https://a/ A\n  https://c/ C\n  https://d/ D\n',
+    want: [
+      '  Window - A',
+      '-   work',
+      '-     https://b/ B',
+      '    play',
+      '→     https://a/ A',
+      '      https://c/ C',
+      '      https://d/ D'
+    ]
   }
 ])
   test(`listing: ${row.name}`, async () => {
@@ -425,4 +538,21 @@ test('listing: a moving tab carries the IDs that show it where it is', async () 
     winID: from.id,
     tabID: from.tabs[0]!.id
   })
+})
+
+test('listing: a group that goes is listed though its tabs moved away', async () => {
+  const {text} = await changes(
+    'https://a/ A\nhttps://b/ B\n\nwork\n  https://c/ C\n',
+    'https://a/ A\nhttps://b/ B\nhttps://c/ C\n'
+  )
+  expect(text).toBe(
+    [
+      '  Window - A',
+      '    https://a/ A',
+      '    https://b/ B',
+      '→   https://c/ C',
+      '- Window - C',
+      '-   work'
+    ].join('\n')
+  )
 })

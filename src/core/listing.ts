@@ -1,25 +1,61 @@
 import type {Matching} from './match.ts'
 import {match, tabsOf} from './match.ts'
 import {escapeGroupName, escapeTitle, tabLineText} from './merge.ts'
-import type {Doc, Snap, Tab, TabSnap, Win, WinSnap} from './model.ts'
+import type {
+  Doc,
+  Group,
+  GroupSnap,
+  Snap,
+  Tab,
+  TabSnap,
+  Win,
+  WinSnap
+} from './model.ts'
 import {noGroupID} from './model.ts'
 import {trimName} from './parse.ts'
 import {collapseDiff, diffLines, lineEndingsNote} from './text-diff.ts'
 
 /**
  * one line of a confirm's unified diff: a window, tab, or tab group in .tabs
- * form, marked as closing (-), opening (+), moving here from another window
- * (→), or unchanged context; a gap where an unchanged run is collapsed; or,
- * for a Write File…'s diff of its text, a line of the file as is. a closing
- * window, or a closing or moving tab, carries the IDs a click shows it by.
+ * form, marked as closing (-), opening (+), moving into this window, group, or
+ * pin (→), leaving its group or pin (←), or unchanged context; a gap where an
+ * unchanged run is collapsed; or, for a Write File…'s diff of its text, a line
+ * of the file as is. a closing window, or a closing or moving tab, carries the
+ * IDs a click shows it by.
  */
 export type ListLine = {indent: string; text: string} & (
   | {mark: '-'; kind: 'Window'; winID: number}
-  | {mark: '-' | '→'; kind: 'Tab'; winID: number; tabID: number}
+  | {mark: '-' | '→' | '←'; kind: 'Tab'; winID: number; tabID: number}
   | {mark: '-'; kind: 'Group'}
   | {mark: '+' | ' '; kind: 'Window' | 'Group' | 'Tab'}
   | {mark: '-' | '+' | ' '; kind: 'Gap' | 'Text'}
 )
+
+/** a pin; a browser group, by its ID; or a group that opens. */
+type Block = 'Pin' | 'New' | number
+
+/** the file and browser, paired up. */
+type Pairs = {
+  tabs: ReadonlyMap<Tab, TabSnap>
+  /** where the file puts each browser tab that stays open. */
+  spots: ReadonlyMap<TabSnap, {win: Win; block: Block | undefined}>
+  /** each file group that keeps some tab of its browser group. */
+  groups: ReadonlyMap<Group, GroupSnap>
+  /** each browser tab's window. */
+  winIDs: ReadonlyMap<TabSnap, number>
+  groupsByID: ReadonlyMap<number, GroupSnap>
+}
+
+/**
+ * a window's tabs, side by side in one pin or group or in none, that close; or
+ * none, for a pin or group that goes though its tabs all moved to other windows.
+ */
+type Run = {
+  /** in the browser window's tabs. */
+  index: number
+  block: Block | undefined
+  tabs: TabSnap[]
+}
 
 /** unchanged lines kept on each side of a change. */
 export const ctxLines: number = 1
@@ -38,30 +74,21 @@ export function listText(lines: readonly ListLine[]): string {
  * window's from its active tab, a new one's from its first tab, and a closing
  * one's from its active tab. tabs that open are marked + in place; tabs that
  * close are marked - where they were, after the tab they followed in the
- * browser; and tabs that change window are marked → where they end up only, so
- * a tab that stays open never looks like it closes.
+ * browser; and tabs that change window, group, or pin are marked → or ← where
+ * they end up only, so a tab that stays open never looks like it closes.
  */
 export function listChanges(
   snap: Readonly<Snap>,
   doc: Readonly<Doc>
 ): ListLine[] {
   const matching = match(doc, snap)
-  const matchedTabs = new Set(matching.tabs.values())
+  const pairs = pair(snap, doc, matching)
   const docWinBySnap = new Map(
     [...matching.wins].map(([win, snapWin]) => [snapWin, win])
   )
-  const keptGroupIDs = readKeptGroupIDs(matching)
-  const winIDsByTab = new Map(
-    snap.wins.flatMap(snapWin =>
-      snapWin.tabs.map(tab => [tab, snapWin.id] as const)
-    )
+  const blocks = doc.wins.map(win =>
+    listWin(pairs, win, matching.wins.get(win))
   )
-  const blocks = doc.wins.map(win => {
-    const snapWin = matching.wins.get(win)
-    return snapWin
-      ? reusedWin(snap, win, snapWin, matching.tabs, keptGroupIDs, winIDsByTab)
-      : newWin(win, matching.tabs, winIDsByTab)
-  })
   // a closing window goes after the block of the browser window before it.
   let at = 0
   const placed: {after: number; lines: ListLine[]}[] = []
@@ -71,7 +98,7 @@ export function listChanges(
     else
       placed.push({
         after: at,
-        lines: closingWin(snap, snapWin, matchedTabs, keptGroupIDs)
+        lines: closingWin(pairs, snapWin)
       })
   }
   const lines: ListLine[] = []
@@ -84,279 +111,340 @@ export function listChanges(
   return lines
 }
 
-/**
- * a window the file reuses: the file's lines, with the browser's closing tabs
- * placed beside their pin or group mates that stay, after the one before or
- * else before the one after; a pin or group closing whole is its own block,
- * after the tab before it.
- */
-function reusedWin(
+function pair(
   snap: Readonly<Snap>,
-  win: Readonly<Win>,
-  snapWin: Readonly<WinSnap>,
-  tabMatches: ReadonlyMap<unknown, TabSnap>,
-  keptGroupIDs: ReadonlySet<number>,
-  winIDsByTab: ReadonlyMap<TabSnap, number>
-): ListLine[] {
-  const matchedTabs = new Set(tabMatches.values())
-  // undefined for a window with no tab a snap could read, eg all loading.
-  const active: TabSnap | undefined =
-    snapWin.tabs.find(tab => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0]
-  const after = new Map<TabSnap | undefined, ListLine[]>()
-  const before = new Map<TabSnap, ListLine[]>()
-  const add = (
-    map: Map<TabSnap | undefined, ListLine[]>,
-    key: Readonly<TabSnap> | undefined,
-    lines: readonly ListLine[]
-  ): void => void map.set(key, [...(map.get(key) ?? []), ...lines])
-  // a mate counts only while it's still in a pin or group in the file.
-  const blockedInFile = new Set<TabSnap>()
-  for (const node of win.nodes)
-    if (node.type === 'Group')
-      for (const tab of node.tabs) {
-        const snapTab = tabMatches.get(tab)
-        if (snapTab) blockedInFile.add(snapTab)
-      }
-  // tabs listed in this window, which a closing tab can follow; one that moves
-  // is listed elsewhere, so a tab placed after it would be left out.
-  const staying = new Set(tabsOf(win).map(tab => tabMatches.get(tab)))
-  const tabs = snapWin.tabs
-  for (let at = 0; at < tabs.length;) {
-    const tab = tabs[at]!
-    if (matchedTabs.has(tab)) {
-      at++
-      continue
-    }
-    const key = blockKey(tab)
-    // a closing run within one block.
-    let end = at + 1
-    while (
-      end < tabs.length &&
-      !matchedTabs.has(tabs[end]!) &&
-      blockKey(tabs[end]!) === key
+  doc: Readonly<Doc>,
+  matching: Readonly<Matching>
+): Pairs {
+  const groups = new Map(
+    [...matching.groups].filter(([group, groupSnap]) =>
+      group.tabs.some(tab => matching.tabs.get(tab)?.groupID === groupSnap.id)
     )
-      end++
-    const run = tabs.slice(at, end)
-    const mates =
-      key == null
-        ? []
-        : tabs.filter(
-            other =>
-              blockKey(other) === key &&
-              matchedTabs.has(other) &&
-              blockedInFile.has(other)
-          )
-    const prevMate = mates.findLast(mate => tabs.indexOf(mate) < at)
-    const nextMate = mates.find(mate => tabs.indexOf(mate) >= end)
-    const indentLvl = key == null ? 1 : 2
-    const lines = run.map(closing => closingTab(snapWin, closing, indentLvl))
-    if (prevMate) add(after, prevMate, lines)
-    else if (nextMate) add(before, nextMate, lines)
-    else {
-      const prev = tabs.slice(0, at).findLast(other => staying.has(other))
-      add(
-        after,
-        prev,
-        key == null ? lines : [closingGroup(snap, tab, keptGroupIDs), ...lines]
-      )
+  )
+  const spots = new Map<TabSnap, {win: Win; block: Block | undefined}>()
+  for (const win of doc.wins)
+    for (const node of win.nodes) {
+      const block =
+        node.type === 'Tab'
+          ? undefined
+          : node.pinned
+            ? 'Pin'
+            : (groups.get(node)?.id ?? 'New')
+      for (const tab of node.type === 'Tab' ? [node] : node.tabs) {
+        const snapTab = matching.tabs.get(tab)
+        if (snapTab) spots.set(snapTab, {win, block})
+      }
     }
-    at = end
-  }
-  const lines: ListLine[] = [
-    {
-      mark: ' ',
-      indent: '',
-      kind: 'Window',
-      text: `Window - ${active ? escapeTitle(active.title) || active.url : ''}`
-    },
-    ...(after.get(undefined) ?? [])
-  ]
-  const pushTab = (
-    text: string,
-    snapTab: Readonly<TabSnap> | undefined,
-    indentLvl: number
-  ): void => {
-    if (snapTab) lines.push(...(before.get(snapTab) ?? []))
-    lines.push(fileTab(text, snapTab, snapWin.id, winIDsByTab, indentLvl))
-    if (snapTab) lines.push(...(after.get(snapTab) ?? []))
-  }
-  for (const node of win.nodes) {
-    if (node.type === 'Tab') {
-      pushTab(node.line.text, tabMatches.get(node), 1)
-      continue
-    }
-    const opens = node.tabs.every(tab => !tabMatches.has(tab))
-    lines.push(fileGroup(node.pinned, node.heading?.text, node.name, opens))
-    for (const tab of node.tabs) pushTab(tab.line.text, tabMatches.get(tab), 2)
-  }
-  return lines
-}
-
-/**
- * a tab's pin or group block in the browser; undefined when it's in neither.
- */
-function blockKey(tab: Readonly<TabSnap>): string | undefined {
-  return tab.pinned
-    ? 'pin'
-    : tab.groupID !== noGroupID
-      ? `${tab.groupID}`
-      : undefined
-}
-
-/**
- * the line over a pin's or group's closing tabs: closing too, unless some of its
- * tabs keep it in another window.
- */
-function closingGroup(
-  snap: Readonly<Snap>,
-  tab: Readonly<TabSnap>,
-  keptGroupIDs: ReadonlySet<number>
-): ListLine {
-  const title = snap.groups.find(group => group.id === tab.groupID)?.title ?? ''
   return {
-    mark: !tab.pinned && keptGroupIDs.has(tab.groupID) ? ' ' : '-',
-    indent: unit,
-    kind: 'Group',
-    text: tab.pinned ? 'pin' : escapeGroupName(title)
+    tabs: matching.tabs,
+    spots,
+    groups,
+    winIDs: new Map(
+      snap.wins.flatMap(snapWin =>
+        snapWin.tabs.map(tab => [tab, snapWin.id] as const)
+      )
+    ),
+    groupsByID: new Map(snap.groups.map(group => [group.id, group]))
   }
 }
 
-/** a window the file opens, and any tabs that move to it. */
-function newWin(
+/**
+ * a window in the file, which the browser reuses or opens: the file's lines,
+ * with the browser's closing tabs in place. a pin or group that goes has its -
+ * line over the first of its tabs.
+ */
+function listWin(
+  pairs: Readonly<Pairs>,
   win: Readonly<Win>,
-  tabMatches: ReadonlyMap<unknown, TabSnap>,
-  winIDsByTab: ReadonlyMap<TabSnap, number>
+  snapWin: Readonly<WinSnap> | undefined
 ): ListLine[] {
+  const runs = placeRuns(pairs, win, snapWin)
   const first = tabsOf(win)[0]
   const lines: ListLine[] = [
-    {
-      mark: '+',
-      indent: '',
-      kind: 'Window',
-      text: `Window - ${first ? first.title || first.url : ''}`
-    }
+    snapWin
+      ? {mark: ' ', indent: '', kind: 'Window', text: winText(snapWin)}
+      : {
+          mark: '+',
+          indent: '',
+          kind: 'Window',
+          text: `Window - ${first ? first.title || first.url : ''}`
+        }
   ]
-  const pushTab = (tab: Readonly<Tab>, indentLvl: number): void =>
-    void lines.push(
-      fileTab(
-        tab.line.text,
-        tabMatches.get(tab),
-        undefined,
-        winIDsByTab,
-        indentLvl
-      )
-    )
+  // the pins and groups that go whose line is shown, and the one the last line
+  // is of, so its next closing tab needs no line of its own.
+  const shown = new Set<Block>()
+  let last: Block | undefined
+  const pushed = new Set<Run>()
+  const pushRun = (run: Readonly<Run>, placed: 'Beside' | 'Apart'): void => {
+    if (pushed.has(run)) return
+    pushed.add(run)
+    if (run.block != null && placed === 'Apart' && run.block !== last)
+      lines.push(blockLine(pairs, run.block, snapWin!))
+    for (const tab of run.tabs) lines.push(closingTab(pairs, tab))
+    if (placed === 'Beside' || run.block == null) return
+    shown.add(run.block)
+    last = run.block
+  }
+  for (const run of runs.first) pushRun(run, 'Apart')
   for (const node of win.nodes) {
-    if (node.type === 'Tab') {
-      pushTab(node, 1)
-      continue
+    const tabs = node.type === 'Tab' ? [node] : node.tabs
+    for (const tab of tabs) {
+      const block = goneBlock(pairs, pairs.tabs.get(tab), snapWin)
+      if (block == null || shown.has(block)) continue
+      lines.push(blockLine(pairs, block, snapWin!))
+      shown.add(block)
+      if (node.type === 'Tab') continue
+      // its tabs that stay open join this group, so those that close go here,
+      // not after it under a second line.
+      last = block
+      for (const run of [...runs.apart.values()].flat())
+        if (run.block === block) pushRun(run, 'Apart')
     }
-    const opens = node.tabs.every(tab => !tabMatches.has(tab))
-    lines.push(fileGroup(node.pinned, node.heading?.text, node.name, opens))
-    for (const tab of node.tabs) pushTab(tab, 2)
+    if (node.type === 'Group') lines.push(...groupLines(pairs, node))
+    for (const tab of tabs) {
+      const snapTab = pairs.tabs.get(tab)
+      for (const run of (snapTab && runs.before.get(snapTab)) ?? [])
+        pushRun(run, 'Beside')
+      lines.push(fileTab(pairs, tab, snapWin, node.type === 'Tab' ? 1 : 2))
+      last =
+        node.type === 'Tab' ? goneBlock(pairs, snapTab, snapWin) : undefined
+      for (const run of (snapTab && runs.after.get(snapTab)) ?? [])
+        pushRun(run, 'Beside')
+    }
+    for (const run of runs.apart.get(node) ?? []) pushRun(run, 'Apart')
   }
   return lines
 }
 
 /**
- * a browser window nothing in the file reuses: it and its closing tabs, in
- * browser order. a tab that moves to another window is listed there.
+ * where a reused window's closing tabs go: beside their pin or group mates that
+ * stay in it, after the one before or else before the one after; or else apart,
+ * after the file's tab, pin, or group that has the tab before them, or first.
+ */
+function placeRuns(
+  pairs: Readonly<Pairs>,
+  win: Readonly<Win>,
+  snapWin: Readonly<WinSnap> | undefined
+): {
+  first: Run[]
+  before: Map<TabSnap, Run[]>
+  after: Map<TabSnap, Run[]>
+  apart: Map<Win['nodes'][number], Run[]>
+} {
+  const places = {
+    first: [] as Run[],
+    before: new Map<TabSnap, Run[]>(),
+    after: new Map<TabSnap, Run[]>(),
+    apart: new Map<Win['nodes'][number], Run[]>()
+  }
+  if (!snapWin) return places
+  // a tab that moves is listed in its new window, so nothing is placed by it.
+  const here = snapWin.tabs.filter(tab => pairs.spots.get(tab)?.win === win)
+  const nodes = new Map(
+    win.nodes.flatMap(node =>
+      (node.type === 'Tab' ? [node] : node.tabs).map(
+        tab => [pairs.tabs.get(tab), node] as const
+      )
+    )
+  )
+  for (const run of readRuns(pairs, snapWin, here)) {
+    const mates = here.filter(
+      tab =>
+        run.block != null &&
+        blockOf(tab) === run.block &&
+        pairs.spots.get(tab)!.block === run.block
+    )
+    const isBefore = (tab: Readonly<TabSnap>): boolean =>
+      snapWin.tabs.indexOf(tab) < run.index
+    const prevMate = mates.findLast(isBefore)
+    const prev = here.findLast(isBefore)
+    if (prevMate) push(places.after, prevMate, run)
+    else if (mates[0]) push(places.before, mates[0], run)
+    else if (prev) push(places.apart, nodes.get(prev)!, run)
+    else places.first.push(run)
+  }
+  return places
+}
+
+/** a window's closing tabs, and its pins and groups that go, in order. */
+function readRuns(
+  pairs: Readonly<Pairs>,
+  snapWin: Readonly<WinSnap>,
+  /** the window's tabs that stay in it. */
+  here: readonly TabSnap[]
+): Run[] {
+  const runs: Run[] = []
+  // each listed by its closing tabs, or by one that stays in the window.
+  const listed = new Set(
+    [...here, ...snapWin.tabs.filter(tab => !pairs.spots.has(tab))].map(blockOf)
+  )
+  let run: Run | undefined
+  for (const [index, tab] of snapWin.tabs.entries()) {
+    const block = blockOf(tab)
+    if (pairs.spots.has(tab)) {
+      run = undefined
+      if (listed.has(block) || goneBlock(pairs, tab, snapWin) == null) continue
+      listed.add(block)
+      runs.push({index, block, tabs: []})
+      continue
+    }
+    if (!run || run.block !== block) {
+      run = {index, block, tabs: []}
+      runs.push(run)
+    }
+    run.tabs.push(tab)
+  }
+  return runs
+}
+
+/** a browser tab's pin or group; undefined when it's in neither. */
+function blockOf(tab: Readonly<TabSnap>): Block | undefined {
+  if (tab.pinned) return 'Pin'
+  return tab.groupID === noGroupID ? undefined : tab.groupID
+}
+
+/**
+ * a tab's pin or group in this browser window, if it goes: none of its tabs is
+ * in it in the file.
+ */
+function goneBlock(
+  pairs: Readonly<Pairs>,
+  tab: Readonly<TabSnap> | undefined,
+  snapWin: Readonly<WinSnap> | undefined
+): Block | undefined {
+  if (!tab || !snapWin?.tabs.includes(tab)) return
+  const block = blockOf(tab)
+  return block != null && !isKept(pairs, block, snapWin) ? block : undefined
+}
+
+/** whether some tab of a browser window's pin or group is in it in the file. */
+function isKept(
+  pairs: Readonly<Pairs>,
+  block: Block,
+  snapWin: Readonly<WinSnap>
+): boolean {
+  return snapWin.tabs.some(
+    tab => blockOf(tab) === block && pairs.spots.get(tab)?.block === block
+  )
+}
+
+/** a browser window's pin or group: going, or kept, eg in another window. */
+function blockLine(
+  pairs: Readonly<Pairs>,
+  block: Block,
+  snapWin: Readonly<WinSnap>
+): ListLine {
+  return {
+    mark: isKept(pairs, block, snapWin) ? ' ' : '-',
+    indent: unit,
+    kind: 'Group',
+    text:
+      typeof block === 'number'
+        ? groupText(pairs.groupsByID.get(block)?.title ?? '')
+        : 'pin'
+  }
+}
+
+/** a file's pin or group: kept or opening, or for a new name, both names. */
+function groupLines(
+  pairs: Readonly<Pairs>,
+  group: Readonly<Group>
+): ListLine[] {
+  const {heading, name, pinned, tabs} = group
+  const groupSnap = pairs.groups.get(group)
+  const renamed = groupSnap && groupSnap.title !== name
+  const kept = pinned
+    ? tabs.some(tab => pairs.tabs.get(tab)?.pinned)
+    : groupSnap && !renamed
+  const line = {indent: unit, kind: 'Group'} as const
+  return [
+    ...(renamed
+      ? [{...line, mark: '-', text: groupText(groupSnap.title)} as const]
+      : []),
+    {
+      ...line,
+      mark: kept ? ' ' : '+',
+      // the file's own spelling, eg Pin; a heading the merge adds reads pin.
+      text:
+        (heading && trimName(heading.text)) ||
+        (pinned ? 'pin' : groupText(name))
+    }
+  ]
+}
+
+function groupText(name: string): string {
+  return name ? escapeGroupName(name) : '(unnamed group)'
+}
+
+/**
+ * a browser window nothing in the file reuses: it, its closing tabs, and its
+ * pins and groups that go, in browser order. a tab that moves to another window
+ * is listed there.
  */
 function closingWin(
-  snap: Readonly<Snap>,
-  snapWin: Readonly<WinSnap>,
-  matchedTabs: ReadonlySet<TabSnap>,
-  keptGroupIDs: ReadonlySet<number>
+  pairs: Readonly<Pairs>,
+  snapWin: Readonly<WinSnap>
 ): ListLine[] {
-  const active =
-    snapWin.tabs.find(tab => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0]
   const lines: ListLine[] = [
     {
       mark: '-',
       indent: '',
       kind: 'Window',
-      text: `Window - ${active ? escapeTitle(active.title) || active.url : ''}`,
+      text: winText(snapWin),
       winID: snapWin.id
     }
   ]
-  let block: string | undefined
-  for (const tab of snapWin.tabs) {
-    if (matchedTabs.has(tab)) continue
-    const key = blockKey(tab)
-    if (key !== block && key != null)
-      lines.push(closingGroup(snap, tab, keptGroupIDs))
-    block = key
-    lines.push(closingTab(snapWin, tab, key == null ? 1 : 2))
+  let last: Block | undefined
+  for (const run of readRuns(pairs, snapWin, [])) {
+    if (run.block != null && run.block !== last)
+      lines.push(blockLine(pairs, run.block, snapWin))
+    last = run.block
+    for (const tab of run.tabs) lines.push(closingTab(pairs, tab))
   }
   return lines
 }
 
-function closingTab(
-  snapWin: Readonly<WinSnap>,
-  tab: Readonly<TabSnap>,
-  indentLvl: number
-): ListLine {
+/** a browser window's heading, by its active tab. */
+function winText(snapWin: Readonly<WinSnap>): string {
+  // undefined for a window with no tab a snap could read, eg all loading.
+  const active: TabSnap | undefined =
+    snapWin.tabs.find(tab => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0]
+  return `Window - ${active ? escapeTitle(active.title) || active.url : ''}`
+}
+
+function closingTab(pairs: Readonly<Pairs>, tab: Readonly<TabSnap>): ListLine {
   return {
     mark: '-',
-    indent: unit.repeat(indentLvl),
+    indent: unit.repeat(blockOf(tab) == null ? 1 : 2),
     kind: 'Tab',
     text: tabLineText(tab.url, tab.title),
-    winID: snapWin.id,
+    winID: pairs.winIDs.get(tab)!,
     tabID: tab.id
   }
 }
 
-/** a file's tab, by the browser tab it matches, if any, and its new window. */
 function fileTab(
-  text: string,
-  snapTab: Readonly<TabSnap> | undefined,
-  /** undefined for a window that opens. */
-  toWinID: number | undefined,
-  winIDsByTab: ReadonlyMap<TabSnap, number>,
+  pairs: Readonly<Pairs>,
+  tab: Readonly<Tab>,
+  snapWin: Readonly<WinSnap> | undefined,
   indentLvl: number
 ): ListLine {
   const line = {
     indent: unit.repeat(indentLvl),
     kind: 'Tab',
-    text: text.trim()
+    text: tab.line.text.trim()
   } as const
+  const snapTab = pairs.tabs.get(tab)
   if (!snapTab) return {...line, mark: '+'}
-  // every matched tab is in a snap window.
-  const winID = winIDsByTab.get(snapTab)!
-  return winID === toWinID
-    ? {...line, mark: ' '}
-    : {...line, mark: '→', winID, tabID: snapTab.id}
+  const ids = {winID: pairs.winIDs.get(snapTab)!, tabID: snapTab.id}
+  const {block} = pairs.spots.get(snapTab)!
+  if (ids.winID !== snapWin?.id) return {...line, ...ids, mark: '→'}
+  if (block === blockOf(snapTab)) return {...line, mark: ' '}
+  return {...line, ...ids, mark: block == null ? '←' : '→'}
 }
 
-function fileGroup(
-  pinned: boolean,
-  heading: string | undefined,
-  name: string,
-  opens: boolean
-): ListLine {
-  return {
-    mark: opens ? '+' : ' ',
-    indent: unit,
-    kind: 'Group',
-    // the file's own spelling, eg Pin; a heading the merge adds reads pin.
-    text:
-      heading == null
-        ? pinned
-          ? 'pin'
-          : escapeGroupName(name)
-        : trimName(heading)
-  }
-}
-
-/** the browser's groups that some tab stays in. */
-function readKeptGroupIDs(matching: Readonly<Matching>): Set<number> {
-  const ids = new Set<number>()
-  for (const [group, groupSnap] of matching.groups)
-    if (
-      group.tabs.some(tab => matching.tabs.get(tab)?.groupID === groupSnap.id)
-    )
-      ids.add(groupSnap.id)
-  return ids
+function push<K, V>(map: Map<K, V[]>, key: K, val: V): void {
+  map.set(key, [...(map.get(key) ?? []), val])
 }
 
 /**

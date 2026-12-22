@@ -17,7 +17,7 @@ import {
   side,
   sides
 } from '../test/sync-env.ts'
-import {formatConfirm} from '../ui/format.ts'
+import {formatConfirm, formatNoChanges} from '../ui/format.ts'
 import {confirmScope} from './confirm-scope.ts'
 import {badgeText} from './notify.ts'
 import type {Confirmation, ConfirmOrigin} from './store.ts'
@@ -872,6 +872,40 @@ test(
     expect(env.asked[0]!.lines).toStrictEqual([])
   }
 )
+
+test('sync: a Restore lists a group it undoes, and Apply leaves its tabs open', async () => {
+  const env = new Env(
+    'work\n  https://a/ A\n  https://b/ B\n',
+    'work\n  https://a/ A\n  https://b/ B\n'
+  )
+  env.backups.push('https://a/ A\nhttps://b/ B\n')
+  await env.sync.restore(0)
+  expect(listText(env.asked[0]!.lines)).toBe(
+    '  Window - A\n-   work\n←   https://a/ A\n←   https://b/ B'
+  )
+  await env.answer(0, true)
+  expect(env.asked.length).toBe(1)
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  expect(env.browser.closed).toStrictEqual([])
+  expect(env.browser.groups.size).toBe(0)
+})
+
+test('sync: a Restore that only reorders tabs counts them', async () => {
+  const text = 'https://a/ A\nhttps://b/ B\n'
+  const env = new Env(text, text)
+  env.backups.push('https://b/ B\nhttps://a/ A\n')
+  await env.sync.restore(0)
+  const [asked] = env.asked
+  expect(asked!.lines).toStrictEqual([])
+  expect(asked!.firstApply).toStrictEqual({
+    filename: 'linear.tabs',
+    moves: 1,
+    pins: 0
+  })
+  expect(formatNoChanges(asked!.origin, asked!.firstApply)).toBe(
+    'Nothing opens or closes.'
+  )
+})
 
 for (const how of ['Cancel', 'X'] as const)
   test(

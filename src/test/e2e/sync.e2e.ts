@@ -1268,6 +1268,45 @@ test(
 )
 
 test(
+  'sync: Restore… lists a group made by hand that it undoes, and its tabs ' +
+    'stay open',
+  async () => {
+    const urls = ['https://a.test/', 'https://b.test/']
+    await pick(urls.map(url => `${url} T\n`).join(''))
+    await waitForTabs([urls])
+    await waitForTitles()
+    await chromium.waitForQuiet()
+    const before = await tabIDs()
+    await chromium.evalWorker(`(async () => {
+      const tabs = await chrome.tabs.query({windowType: 'normal'})
+      const groupId = await chrome.tabs.group({tabIds: tabs.map(tab => tab.id)})
+      await chrome.tabGroups.update(groupId, {title: 'work'})
+    })()`)
+    await waitForFile(text => text.includes('work'))
+    await chromium.waitForQuiet()
+    await waitFor(async () => (await backupRows()) > 0 || undefined, 'a backup')
+    const backupID = (await backups()).findLast(
+      backup => !/^(work| {2})/m.test(backup.text)
+    )?.id
+    await chromium.evalPage(
+      `document.querySelector('#backups [aria-controls="backup-detail-${backupID}"]').closest('tr').querySelectorAll('button')[2].click()`
+    )
+    const confirm = await attachPrompt()
+    const {lines} = await confirmText(confirm)
+    expect(lines.slice(1).map(ln => ln.split(' https')[0])).toEqual([
+      '-   work',
+      '←  ',
+      '←  '
+    ])
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitForFile(text => !text.includes('work'))
+    expect(await chromium.tabs()).toEqual([urls])
+    expect(await tabIDs()).toEqual(before)
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: Restore… asks again on Apply about a tab opened since, not one ' +
     'only retitled',
   async () => {

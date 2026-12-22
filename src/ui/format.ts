@@ -253,7 +253,7 @@ export function formatConfirm(confirmation: Readonly<Confirmation>): {
 
 /**
  * the prompt window's line in place of a diff, when nothing opens or closes:
- * a first apply may still move, pin, or group tabs, as its Also list says.
+ * the browser may still reorder tabs, as the Also list says.
  */
 export function formatNoChanges(
   origin: Readonly<ConfirmOrigin>,
@@ -262,18 +262,18 @@ export function formatNoChanges(
   if (origin.type === 'Restore' && !origin.parses)
     return 'The backup has parse errors, so the browser stays as it is.'
   if (origin.type === 'Write') return "No changes: the file wouldn't change."
-  if (firstApply && firstApply.moves + firstApply.pins + firstApply.groups)
-    return 'Nothing opens or closes.'
+  if (firstApply?.moves) return 'Nothing opens or closes.'
   return "No changes: the browser wouldn't change."
 }
 
 /**
  * a listed line's mark in words, for screen readers, which may skip a - or say
- * only "right arrow"; undefined for an unchanged line.
+ * only "left arrow"; undefined for an unchanged line.
  */
 export function formatMark(line: Readonly<ListLine>): string | undefined {
   if (line.mark === ' ') return
   if (line.mark === '→') return 'moves here'
+  if (line.mark === '←') return 'leaves its group'
   const shows = line.kind === 'Tab' || line.kind === 'Window'
   if (line.mark === '-') return shows ? 'closes' : 'removed'
   return shows ? 'opens' : 'added'
@@ -288,7 +288,7 @@ export function formatConfirmButtonClass(
     : 'primary'
 }
 
-/** the prompt window's line under the question (readme: Safety). */
+/** the prompt window's line under the question. */
 export function formatConfirmIntro(
   confirmation: Readonly<Confirmation>
 ): FileStatus {
@@ -400,7 +400,7 @@ export function formatClearBackupsButton(count: number): {
     : {disabled: true, title: 'No backups to clear.'}
 }
 
-/** a newly loaded file's other changes, as the prompt window lists them. */
+/** a question's other changes, as the prompt window lists them under Also. */
 export function formatOtherItems(firstApply: Readonly<FirstApply>): string[] {
   const items: string[] = []
   const tabs = (count: number): string =>
@@ -411,10 +411,6 @@ export function formatOtherItems(firstApply: Readonly<FirstApply>): string[] {
         `${firstApply.moves === 1 ? 'tab or group' : 'tabs or groups'}.`
     )
   if (firstApply.pins) items.push(`Pins or unpins ${tabs(firstApply.pins)}.`)
-  if (firstApply.groups)
-    items.push(
-      `Groups, ungroups, or renames the groups of ${tabs(firstApply.groups)}.`
-    )
   return items
 }
 
