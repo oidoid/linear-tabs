@@ -3,10 +3,9 @@ import type {Confirmation} from './store.ts'
 /**
  * what an answer to a question covers, as a key: the file version, what
  * asked, and which tabs and windows close, open, or move, but not the titles
- * shown,
- * which change under a waiting question, eg a tab's unread count. a pending
- * question is rebuilt on each read, so an answer with this key still answers
- * it after a retitle, but not after it changes what it applies.
+ * shown, which change under a waiting question, eg a tab's unread count. a
+ * pending question is rebuilt on each read, so an answer with this key still
+ * answers it after a retitle, but not after it changes what it applies.
  */
 export function confirmScope(confirmation: Readonly<Confirmation>): string {
   const {lines, ...rest} = confirmation
