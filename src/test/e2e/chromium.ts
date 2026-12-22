@@ -87,6 +87,9 @@ export class Chromium {
     await Bun.write(
       join(profile, prefsPath),
       JSON.stringify({
+        // DevTools gets its own window. asked once open, it can dock again as
+        // it finishes starting.
+        devtools: {preferences: {currentDockState: '"undocked"'}},
         extensions: {ui: {developer_mode: true}},
         session: {restore_on_startup: opts.restoreSession ? 1 : 5}
       })
@@ -293,27 +296,15 @@ export class Chromium {
     const targetId = (await this.targets()).find(
       info => info.type === 'page' && info.url === url
     )?.targetId
-    const devTools = (await this.#send('Target.openDevTools', {targetId}))
-      .result?.targetId
-    const session = (
-      await this.#send('Target.attachToTarget', {
-        targetId: devTools,
-        flatten: true
-      })
-    ).result?.sessionId
-    if (!session) throw Error(`no DevTools for ${url}`)
-    await waitFor(
-      async () =>
-        ((await this.evalIn(
-          session,
-          `typeof InspectorFrontendHost === 'object' && document.readyState === 'complete'`
-        )) as boolean) || undefined,
-      'DevTools to load'
-    )
-    await this.evalIn(
-      session,
-      `new Promise(resolve => InspectorFrontendHost.setIsDocked(false, () => resolve(undefined)))`
-    )
+    const rsp = await this.#send('Target.openDevTools', {targetId})
+    if (!rsp.result?.targetId) throw Error(`no DevTools for ${url}`)
+  }
+
+  /** closes any DevTools, which `chrome.windows.remove()` can fail to. */
+  async closeDevTools(): Promise<void> {
+    for (const {url, targetId} of await this.targets())
+      if (url.startsWith('devtools:'))
+        await this.#send('Target.closeTarget', {targetId})
   }
 
   /**
