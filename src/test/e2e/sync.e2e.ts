@@ -750,14 +750,21 @@ test(
     await chromium.evalWorker(
       `chrome.tabs.create({url: 'https://b.test/', active: false})`
     )
-    await waitForFile(text => text.includes('https://b.test/'))
-    await settle()
+    // the confirm lists b.test by the title it loads with, which is written
+    // too.
+    await waitForTitles()
+    await waitForFile(text => text.includes('https://b.test/ b.test'))
+    await chromium.waitForQuiet()
     const written = await chromium.readFile()
     await waitFor(async () => (await backupRows()) > 0 || undefined, 'a backup')
-    // the newest backup is the text before b.test was written.
+    // the newest backup from before b.test was written. it's not always the
+    // newest: a title loading after the tab's write takes a write of its own.
+    const backupID = (await backups()).findLast(
+      backup => !backup.text.includes('https://b.test/')
+    )?.id
     const restore = (): Promise<unknown> =>
       chromium.evalPage(
-        `document.querySelector('#backups tr.backup').querySelectorAll('button')[2].click()`
+        `document.querySelector('#backups [aria-controls="backup-detail-${backupID}"]').closest('tr').querySelectorAll('button')[2].click()`
       )
     await restore()
     let confirm = await attachPrompt()
@@ -1133,6 +1140,17 @@ async function backupRows(): Promise<number> {
   return (await chromium.evalPage(
     `document.querySelectorAll('#backups tr.backup').length`
   )) as number
+}
+
+/** the saved backups, oldest first, as the store keeps them. */
+async function backups(): Promise<{id: number; text: string}[]> {
+  return (await chromium.evalPage(`new Promise(resolve => {
+    const req = indexedDB.open('linear-tabs')
+    req.onsuccess = () => {
+      const get = req.result.transaction('backups').objectStore('backups').getAll()
+      get.onsuccess = () => resolve(get.result)
+    }
+  })`)) as {id: number; text: string}[]
 }
 
 test(
