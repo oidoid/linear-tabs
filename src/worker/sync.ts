@@ -2,7 +2,7 @@ import type {AskSettings, ChangeOrigin} from '../core/ask.ts'
 import {asksFirst} from '../core/ask.ts'
 import type {Closing, Opening} from '../core/diff.ts'
 import {diff, readClosing, readOpening, readOtherChanges} from '../core/diff.ts'
-import type {OpFailure} from '../core/execute.ts'
+import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
 import {forgetStaleTabs, merge, readSession} from '../core/merge.ts'
@@ -877,7 +877,11 @@ export class Sync {
     if (!file) return
     const parsed = parse((read ?? (await file.readText())).text)
     if (parsed.type === 'Failed') return
-    const session = readSession(parsed, await this.#strip.querySnap())
+    const session = readSession(
+      parsed,
+      await this.#strip.querySnap(),
+      new Map()
+    )
     await this.#store.setSession('commentsByTabID', session.commentsByTabID)
     await this.#store.setSession('gapsByWinID', session.gapsByWinID)
     await this.#store.setSession('urlsByTabID', session.urlsByTabID)
@@ -934,7 +938,7 @@ export class Sync {
       await this.#store.setSession('lastWriteAt', Date.now())
     }
     await this.#store.setSession('paused', false)
-    await this.#wrote(doc, snap, changes)
+    await this.#wrote(doc, snap, changes, new Map())
     await this.#report('Synced', [])
   }
 
@@ -1039,20 +1043,35 @@ export class Sync {
     // used up: the same text later, eg by undo, is a new edit, so it asks.
     await this.#store.setLocal('approval', undefined)
     await this.#store.setSession('applying', true)
-    let failures: OpFailure[]
+    let applied: Applied
     try {
-      failures = await apply(doc, this.#strip)
+      applied = await apply(doc, this.#strip)
     } finally {
       await this.#store.setSession('applying', false)
     }
+    const {failures, urlsByTabID} = applied
     if (failures.length) {
       // the browser doesn't match the file, so writing the browser would
       // undo the edit: the file stays as written, and read.
       await this.#synced(current.stamp, current.text)
       const changes = this.#changes
-      await this.#wrote(doc, await this.#strip.querySnap(), changes)
+      await this.#wrote(
+        doc,
+        await this.#strip.querySnap(),
+        changes,
+        urlsByTabID
+      )
     } else {
-      const session = readSession(doc, await this.#strip.querySnap())
+      const session = readSession(
+        doc,
+        await this.#strip.querySnap(),
+        urlsByTabID
+      )
+      // the browser holds this text now, so a save landing before the write
+      // merges against it, and a redirected tab isn't opened again.
+      await this.#store.setLocal('rawBase', current.text)
+      await this.#store.setSession('commentsByTabID', session.commentsByTabID)
+      await this.#store.setSession('gapsByWinID', session.gapsByWinID)
       await this.#toFile(
         file,
         doc,
@@ -1101,7 +1120,7 @@ export class Sync {
       await this.#synced(await file.writeText(text), text)
       await this.#store.setSession('lastWriteAt', Date.now())
     }
-    await this.#wrote(doc, snap, changes)
+    await this.#wrote(doc, snap, changes, new Map())
   }
 
   /**
@@ -1112,9 +1131,10 @@ export class Sync {
   async #wrote(
     doc: Readonly<Doc>,
     snap: Readonly<Snap>,
-    changes: number
+    changes: number,
+    appliedURLsByTabID: ReadonlyMap<number, string>
   ): Promise<void> {
-    const session = readSession(doc, snap)
+    const session = readSession(doc, snap, appliedURLsByTabID)
     await this.#store.setSession('commentsByTabID', session.commentsByTabID)
     await this.#store.setSession('gapsByWinID', session.gapsByWinID)
     await this.#store.setSession('urlsByTabID', session.urlsByTabID)

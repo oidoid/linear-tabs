@@ -66,7 +66,7 @@ test(
     const chrome = new FakeChrome(browser)
     ;(globalThis as {browser?: typeof globalThis.browser}).browser = chrome.api
     const doc = read('https://b/ B\nWork\n  https://c/ C\n')
-    expect(await apply(doc, new ChromeStrip())).toStrictEqual([])
+    expect((await apply(doc, new ChromeStrip())).failures).toStrictEqual([])
     expect(incognito()).toBe(before)
     expect(chrome.touched).toStrictEqual([])
     const normal = browser.wins.filter(win => !win.incognito)

@@ -1,4 +1,4 @@
-import {match} from './match.ts'
+import {match, withURLs} from './match.ts'
 import type {
   Comment,
   Doc,
@@ -133,15 +133,25 @@ export function merge(
   }
 }
 
-/** remembers comments and gaps by browser ID, for the next merge. */
-export function readSession(doc: Readonly<Doc>, snap: Readonly<Snap>): Session {
-  const matching = match(doc, snap)
+/**
+ * remembers comments and gaps by browser ID, for the next merge.
+ * appliedURLsByTabID is `apply()`'s, so a tab redirected meanwhile keeps its
+ * comments; empty when nothing was just applied.
+ */
+export function readSession(
+  doc: Readonly<Doc>,
+  snap: Readonly<Snap>,
+  appliedURLsByTabID: ReadonlyMap<number, string>
+): Session {
+  const matching = match(doc, withURLs(snap, appliedURLsByTabID))
   const commentsByTabID = new Map<number, Comment[]>()
   for (const [tab, tabSnap] of matching.tabs)
     commentsByTabID.set(tabSnap.id, tab.comments)
   const urlsByTabID = new Map<number, string>()
-  for (const tabSnap of matching.tabs.values())
-    urlsByTabID.set(tabSnap.id, tabSnap.url)
+  const matchedIDs = new Set([...matching.tabs.values()].map(tab => tab.id))
+  // the URLs shown now, not those applied, for `forgetStaleTabs()`.
+  for (const tab of snap.wins.flatMap(win => win.tabs))
+    if (matchedIDs.has(tab.id)) urlsByTabID.set(tab.id, tab.url)
   const gapsByWinID = new Map<number, Line[]>()
   for (const [win, winSnap] of matching.wins)
     gapsByWinID.set(winSnap.id, win.gap)

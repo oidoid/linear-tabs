@@ -451,7 +451,7 @@ test(
       'https://a/ A\n  on a\nhttps://b/ B\n  on b\nwork\n  https://c/ C\n' +
         '    on c\n'
     )
-    const session = readSession(prev, await browser.querySnap())
+    const session = readSession(prev, await browser.querySnap(), new Map())
     const [a, b, c] = browser.wins[0]!.tabs.map(tab => tab.id)
     await browser.moveTab(a!, browser.wins[0]!.id, 3)
     await browser.group([b!], undefined, browser.wins[0]!.id)
@@ -470,7 +470,7 @@ test(
 test('comments: remember the URL of each tab matched to the file', async () => {
   const browser = FakeBrowser.of('https://a/ A\nhttps://b/ B\n')
   const doc = read('https://a/ A\n  on a\n')
-  const session = readSession(doc, await browser.querySnap())
+  const session = readSession(doc, await browser.querySnap(), new Map())
   const a = browser.wins[0]!.tabs[0]!.id
   expect(session.urlsByTabID).toStrictEqual(new Map([[a, 'https://a/']]))
 })

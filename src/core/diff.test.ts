@@ -30,7 +30,7 @@ for (const row of [
   test(`diff: a group is renamed exactly ${JSON.stringify(row.want)} once, then matches`, async () => {
     const browser = FakeBrowser.of('https://x/\nw\n  https://a/\n')
     const doc = read(`https://x/\n${row.in}\n  https://a/\n`)
-    expect(await apply(doc, browser)).toStrictEqual([])
+    expect((await apply(doc, browser)).failures).toStrictEqual([])
     const snap = await browser.querySnap()
     expect(snap.groups.map(group => group.title)).toStrictEqual([row.want])
     expect(diff(snap, doc)).toStrictEqual([])
@@ -325,7 +325,7 @@ async function sync(from: string | FakeBrowser, to: string): Promise<void> {
   const doc = read(to)
   const before = await browser.querySnap()
   const matching = match(doc, before)
-  expect(await apply(doc, browser)).toStrictEqual([])
+  expect((await apply(doc, browser)).failures).toStrictEqual([])
   const after = await browser.querySnap()
   const written = merge(doc, after, new Map(), new Map())
   expect(untitled(written)).toBe(untitled(doc))
@@ -529,10 +529,12 @@ test(
       return await createTab(winID, url)
     }
     expect(
-      await apply(
-        read('https://a/\nabout:blank\nedge://newtab/\nhttps://b/\n'),
-        browser
-      )
+      (
+        await apply(
+          read('https://a/\nabout:blank\nedge://newtab/\nhttps://b/\n'),
+          browser
+        )
+      ).failures
     ).toStrictEqual([])
     expect(created).toStrictEqual([undefined, undefined, 'https://b/'])
     expect(browser.wins[0]!.tabs.map(tab => tab.url)).toStrictEqual([

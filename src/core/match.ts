@@ -26,6 +26,23 @@ export function match(doc: Readonly<Doc>, snap: Readonly<Snap>): Matching {
   return {wins, tabs, groups: matchGroups(doc, snap, wins, tabs)}
 }
 
+/** the snap with each tab in urlsByTabID showing that URL instead. */
+export function withURLs(
+  snap: Readonly<Snap>,
+  urlsByTabID: ReadonlyMap<number, string>
+): Snap {
+  return {
+    ...snap,
+    wins: snap.wins.map(win => ({
+      ...win,
+      tabs: win.tabs.map(tab => ({
+        ...tab,
+        url: urlsByTabID.get(tab.id) ?? tab.url
+      }))
+    }))
+  }
+}
+
 /** a window's tabs in order, pinned first. */
 export function tabsOf(win: Readonly<Win>): Tab[] {
   return win.nodes.flatMap(node => (node.type === 'Tab' ? [node] : node.tabs))
