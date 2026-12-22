@@ -2,7 +2,7 @@
 import {afterAll, expect, test} from 'bun:test'
 import {access, readlink} from 'node:fs/promises'
 import {dirname, join} from 'node:path'
-import {Chromium, killRunning} from './chromium.ts'
+import {Chromium, killRunning, waitFor} from './chromium.ts'
 
 afterAll(killRunning)
 
@@ -54,7 +54,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
       [
         process.execPath,
         '--eval',
-        `import {Chromium} from './chromium.ts'
+        `import {Chromium, waitFor} from './chromium.ts'
         console.log((await Chromium.launch()).profile)
         await Bun.sleep(60_000)`
       ],
@@ -97,6 +97,22 @@ test("e2e: headless Chromium can't reach the desktop", async () => {
     .map(val => val.split('=')[0])
   expect(names).toContain('HOME')
   expect(names.filter(name => name && desktop[name])).toStrictEqual([])
+}, 60_000)
+
+test('e2e: DevTools keeps its own window, even the first time', async () => {
+  await using chromium = await Chromium.launch()
+  await chromium.servePages(() => 'A')
+  await chromium.openPage('https://a.test/')
+  await chromium.openDevTools('https://a.test/')
+  // it could dock as it finished starting, so its window went away again.
+  await Bun.sleep(2000)
+  const count = `chrome.windows.getAll({windowTypes: ['devtools']}).then(wins => wins.length)`
+  expect(await chromium.evalPage(count)).toBe(1)
+  await chromium.closeDevTools()
+  await waitFor(
+    async () => (await chromium.evalPage(count)) === 0 || undefined,
+    'the DevTools window to close'
+  )
 }, 60_000)
 
 async function exists(path: string): Promise<boolean> {

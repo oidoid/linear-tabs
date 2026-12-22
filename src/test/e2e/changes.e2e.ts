@@ -249,33 +249,29 @@ test(
     await closeOtherWins()
     await sync('a b')
     const savedAt = await fileSavedAt()
-    await change(
-      `chrome.windows.create({incognito: true, url: 'https://private.test/'})`
-    )
-    await change(
-      `chrome.windows.create({type: 'popup', url: 'https://popup.test/'})`
-    )
-    await chromium.openDevTools('https://a.test/')
-    await waitFor(
-      async () =>
-        Bun.deepEquals(await otherWins(), [
-          'devtools',
-          'popup',
-          'private normal'
-        ]) || undefined,
-      'the windows'
-    )
-    // a tab changing in each window Linear Tabs could take for its own.
-    await chromium.evalPage(`(async () => {
+    try {
+      await change(
+        `chrome.windows.create({incognito: true, url: 'https://private.test/'})`
+      )
+      await change(
+        `chrome.windows.create({type: 'popup', url: 'https://popup.test/'})`
+      )
+      await chromium.openDevTools('https://a.test/')
+      await waitForOtherWins(['devtools', 'popup', 'private normal'])
+      // a tab changing in each window Linear Tabs could take for its own.
+      await chromium.evalPage(`(async () => {
       for (const tab of await chrome.tabs.query({}))
         if (/private|popup/.test(tab.url)) await chrome.tabs.update(tab.id, {url: tab.url + 'next'})
     })()`)
-    await Bun.sleep(settleMillis)
-    expect(await fileSavedAt()).toBe(savedAt)
-    // a change to its own window writes only that window.
-    await change(`chrome.tabs.move(id('a'), {index: 1})`)
-    await waitForFile(toFile('b a'))
-    await closeOtherWins()
+      await Bun.sleep(settleMillis)
+      expect(await fileSavedAt()).toBe(savedAt)
+      // a change to its own window writes only that window.
+      await change(`chrome.tabs.move(id('a'), {index: 1})`)
+      await waitForFile(toFile('b a'))
+    } finally {
+      // left open, they'd fail the tests after this too.
+      await closeOtherWins()
+    }
     await Bun.sleep(settleMillis)
     expect(await chromium.readFile()).toBe(toFile('b a'))
   },
@@ -397,11 +393,25 @@ async function otherWins(): Promise<string[]> {
   })()`)) as string[]
 }
 
+async function waitForOtherWins(want: readonly string[]): Promise<void> {
+  try {
+    await waitFor(
+      async () => Bun.deepEquals(await otherWins(), want) || undefined,
+      'the windows'
+    )
+  } catch {
+    // shows which is missing.
+    expect(await otherWins()).toEqual([...want])
+  }
+}
+
 async function closeOtherWins(): Promise<void> {
+  await chromium.closeDevTools()
   await chromium.evalPage(`(async () => {
-    const wins = await chrome.windows.getAll({populate: true, windowTypes: ['normal', 'popup', 'app', 'devtools']})
+    const wins = await chrome.windows.getAll({populate: true, windowTypes: ['normal', 'popup', 'app']})
     for (const win of wins.filter(${isOther})) await chrome.windows.remove(win.id)
   })()`)
+  await waitForOtherWins([])
 }
 
 /** saves the strip as the file and waits for the browser to match. */
