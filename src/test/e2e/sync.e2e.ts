@@ -1237,6 +1237,72 @@ test(
 )
 
 test(
+  'sync: a waiting question blocks the options page until it ends, and a ' +
+    'click that beats the dialog leaves it waiting',
+  async () => {
+    const urls = Array.from({length: 12}, (_, i) => `https://t${i}.test/`)
+    await allowBigOpens()
+    await pick(urls.map(url => `${url} T\n`).join(''))
+    await waitForTabs([urls])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://b.test/'))
+    await chromium.waitForQuiet()
+    const saved = await backupRows()
+    expect(saved).toBeGreaterThan(0)
+    expect(await isBlocked()).toBe(false)
+
+    // the X ends a button's question, and unblocks the page.
+    await clickClearBackups()
+    await waitForBlocked(true)
+    await chromium.closePage('prompt.html')
+    await waitForBlocked(false)
+
+    await askBigApplies()
+    await save(`${urls[0]} T\n`)
+    await chromium.resume()
+    const prompt = await attachPrompt()
+    await waitForBlocked(true)
+    const question = await confirmText(prompt)
+    // twice, since a page can stop only the first Escape without a click between.
+    for (let i = 0; i < 2; i++) await chromium.pressEscape(chromium.page)
+    // the mouse can't reach the button, and a click sent anyway asks nothing.
+    await chromium.click(chromium.page, '#clear-backups')
+    await chromium.sendMsg({type: 'ClearBackups'})
+    await settle()
+    expect(await isBlocked()).toBe(true)
+    expect(await confirmText(prompt)).toEqual(question)
+    // blocked on a fresh load too.
+    await chromium.reload(chromium.page)
+    await waitForBlocked(true)
+    await chromium.click(chromium.page, '#show-question')
+    await settle()
+    expect(await chromium.hasPage('prompt.html')).toBe(true)
+
+    await chromium.evalIn(prompt, `document.getElementById('cancel').click()`)
+    await waitForBlocked(false)
+    expect(await chromium.readFile()).toBe(`${urls[0]} T\n`)
+    expect(await backupRows()).toBe(saved)
+  },
+  testTimeoutMillis
+)
+
+/** whether the options page's dialog blocks it. */
+async function isBlocked(): Promise<boolean> {
+  return (await chromium.evalPage(
+    `document.getElementById('waiting').matches(':modal')`
+  )) as boolean
+}
+
+async function waitForBlocked(want: boolean): Promise<void> {
+  await waitFor(
+    async () => (await isBlocked()) === want || undefined,
+    `the options page to be ${want ? 'blocked' : 'unblocked'}`
+  )
+}
+
+test(
   "sync: after Unlink File, Clear Backups…' Cancel and Delete each close " +
     'the prompt window',
   async () => {

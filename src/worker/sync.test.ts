@@ -19,7 +19,8 @@ import {
 import {formatConfirm} from '../ui/format.ts'
 import {confirmScope} from './confirm-scope.ts'
 import {badgeText} from './notify.ts'
-import type {Confirmation} from './store.ts'
+import type {Confirmation, ConfirmOrigin} from './store.ts'
+import type {Sync} from './sync.ts'
 import {
   fileAskHash,
   isApproved,
@@ -27,7 +28,8 @@ import {
   lostAccessStatus,
   needsRecheck,
   noWinID,
-  readsOnResume
+  readsOnResume,
+  replaces
 } from './sync.ts'
 
 // readme: Use. Chromium reports private windows to an extension allowed in
@@ -1364,7 +1366,7 @@ test(
 
 test(
   "confirm: an edit read racing a Restore prompt's X is the Restore's " +
-    'cancel, which keeps the file, and the edit asks on the next poll',
+    'cancel, which keeps the file, and the edit asks in a new window',
   async () => {
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
@@ -1376,10 +1378,6 @@ test(
     env.closePrompt()
     env.file.edit('https://t0/ T\n', Date.now() + 1_000)
     await env.sync.onFocusChanged(env.browser.wins[0]!.id)
-    expect(env.prompts).toStrictEqual(['Open'])
-    expect(env.session.has('pendingConfirm')).toBe(false)
-    expect(await env.removePrompt()).toBe(false)
-    await env.poll.tick()
     expect(env.prompts).toStrictEqual(['Open', 'Open'])
     expect(env.asked.at(-1)?.origin.type).toBe('Edit')
     expect(env.local.has('handle')).toBe(true)
@@ -2522,6 +2520,167 @@ test('Lock: a failed run never skips the run queued after it', async () => {
   expect(ran).toStrictEqual(['next'])
 })
 
+const origins = {
+  edit: {type: 'Edit', filename: 'a.tabs'},
+  firstApply: {type: 'FirstApply', filename: 'a.tabs'},
+  read: {type: 'Read', filename: 'a.tabs'},
+  endManualSync: {type: 'EndManualSync', filename: 'a.tabs'},
+  write: {type: 'Write', filename: 'a.tabs', backsUp: true},
+  clear: {type: 'ClearBackups', count: 1},
+  newerClear: {type: 'ClearBackups', count: 2},
+  restore: newRestore(1),
+  otherRestore: newRestore(2)
+} as const satisfies {readonly [name: string]: ConfirmOrigin}
+
+for (const [next, waiting, want] of [
+  // a button's never replaces a file's question, or another button's.
+  ['clear', 'edit', false],
+  ['restore', 'edit', false],
+  ['read', 'edit', false],
+  ['endManualSync', 'edit', false],
+  ['write', 'edit', false],
+  ['clear', 'firstApply', false],
+  ['restore', 'firstApply', false],
+  ['read', 'firstApply', false],
+  ['endManualSync', 'firstApply', false],
+  ['write', 'firstApply', false],
+  ['clear', 'restore', false],
+  ['restore', 'clear', false],
+  ['otherRestore', 'restore', false],
+  ['write', 'read', false],
+  ['read', 'write', false],
+  ['endManualSync', 'read', false],
+  // a newer version of the same question does.
+  ['edit', 'edit', true],
+  ['firstApply', 'firstApply', true],
+  ['newerClear', 'clear', true],
+  ['restore', 'restore', true],
+  ['read', 'read', true],
+  ['write', 'write', true],
+  ['endManualSync', 'endManualSync', true],
+  // a file's takes over a button's.
+  ['edit', 'clear', true],
+  ['edit', 'restore', true],
+  ['edit', 'write', true],
+  ['edit', 'read', true],
+  ['edit', 'endManualSync', true],
+  ['firstApply', 'clear', true],
+  ['firstApply', 'restore', true]
+] as const)
+  test(`replaces(): ${next} ${want ? 'replaces' : 'leaves'} a waiting ${waiting}`, () =>
+    expect(replaces(origins[next], origins[waiting])).toBe(want))
+
+for (const button of ['Clear Backups…', 'Restore…'] as const)
+  test(
+    `confirm: ${button} while a browser start's question waits shows that ` +
+      'question, and the file is never overwritten',
+    async () => {
+      const {env, worker, text} = await startNearlyEmpty()
+      await worker.start('Startup', Promise.resolve())
+      if (button === 'Restore…') await worker.restore(0)
+      else await worker.clearBackups()
+      expect(env.asked.map(asked => asked.origin.type)).toStrictEqual([
+        'Edit',
+        'Edit'
+      ])
+      expect(env.prompts).toStrictEqual(['Open', 'Focus'])
+      await worker.onBrowserEvent()
+      await worker.flush()
+      expect(env.file.text).toBe(text)
+      // Cancel on what the prompt shows now, as when the bug overwrote it.
+      await worker.answer(confirmScope(env.asked.at(-1)!), false)
+      await worker.onBrowserEvent()
+      await worker.flush()
+      expect(env.file.text).toBe(text)
+      expect(env.backups).toStrictEqual(['https://old/ Old\n'])
+    }
+  )
+
+for (const prompt of ['Open', 'Closed'] as const)
+  test(
+    "confirm: a browser start's question takes over a waiting Clear " +
+      `Backups…, its window ${prompt.toLowerCase()}, and the file is never overwritten`,
+    async () => {
+      const {env, worker, text} = await startNearlyEmpty()
+      await worker.clearBackups()
+      // the X, before its event lands.
+      if (prompt === 'Closed') env.closePrompt()
+      await worker.start('Startup', Promise.resolve())
+      expect(env.prompts).toStrictEqual([
+        'Open',
+        prompt === 'Open' ? 'Focus' : 'Open'
+      ])
+      expect(env.session.get('pendingConfirm')).toMatchObject({
+        origin: {type: 'Edit'}
+      })
+      await worker.onBrowserEvent()
+      await worker.flush()
+      expect(env.file.text).toBe(text)
+      expect(env.backups).toStrictEqual(['https://old/ Old\n'])
+      await worker.answer(confirmScope(env.asked.at(-1)!), true)
+      expect(env.urls()).toHaveLength(12)
+    }
+  )
+
+test('confirm: a newer edit still updates the waiting question', async () => {
+  const tabs = Array.from({length: 13}, (_, i) => `https://t${i}/ T\n`)
+  const env = new Env(tabs.join(''), tabs.join(''), 'Confirm')
+  await env.sync.readFromFile('Force')
+  for (const kept of [2, 1]) {
+    env.file.edit(tabs.slice(0, kept).join(''), Date.now() + 10_000 / kept)
+    await env.sync.readFromFile('IfChanged')
+  }
+  expect(env.asked.map(asked => asked.closing?.tabs)).toStrictEqual([11, 12])
+})
+
+test("showQuestion(): brings the waiting question's window forward", async () => {
+  const env = await askToClear()
+  await env.sync.showQuestion()
+  expect(env.prompts).toStrictEqual(['Open', 'Focus'])
+})
+
+test(
+  'showQuestion(): opens another window when it is gone, and its X still ' +
+    'cancels',
+  async () => {
+    const env = await askToClear()
+    env.closePrompt()
+    await env.sync.showQuestion()
+    expect(env.prompts).toStrictEqual(['Open', 'Open'])
+    expect(env.session.has('pendingConfirm')).toBe(true)
+    expect(await env.removePrompt()).toBe(true)
+    expect(env.session.has('pendingConfirm')).toBe(false)
+  }
+)
+
+test('showQuestion(): with none waiting, only has pages catch up', async () => {
+  const env = await askToClear()
+  env.pagesWait = true
+  env.session.clear()
+  await env.sync.showQuestion()
+  expect(env.prompts).toStrictEqual(['Open'])
+  expect(env.pagesWait).toBe(false)
+})
+
+test("confirm: the prompt window's X has pages read that none waits", async () => {
+  const env = await askToClear()
+  env.pagesWait = true
+  await env.removePrompt()
+  expect(env.pagesWait).toBe(false)
+})
+
+test(
+  'start: pages restored with the browser read that no question waits, even ' +
+    'with no file linked',
+  async () => {
+    const env = await askToClear()
+    env.local.delete('handle')
+    env.pagesWait = true
+    await env.startBrowser()
+    expect(env.pagesWait).toBe(false)
+  }
+)
+
 test("fileAskHash(): only a file-side question holds the file's version", () => {
   const ask = (type: 'Edit' | 'FirstApply' | 'Write'): Confirmation =>
     ({hash: 'h', origin: {type}}) as Confirmation
@@ -2811,4 +2970,42 @@ test(
 /** every tab's ID, in order. */
 function tabIDs(env: Readonly<Env>): number[] {
   return env.browser.wins.flatMap(win => win.tabs.map(tab => tab.id))
+}
+
+/** a Clear Backups… question waiting in its window. */
+async function askToClear(): Promise<Env> {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  env.backups.push('https://b/ B\n')
+  await env.sync.clearBackups()
+  return env
+}
+
+function newRestore(backupID: number): ConfirmOrigin {
+  return {
+    type: 'Restore',
+    backupID,
+    savedAt: 0,
+    filename: 'a.tabs',
+    parses: true,
+    backsUp: true
+  }
+}
+
+/**
+ * a browser starting with one of the file's 12 tabs, a worker yet to start, and
+ * a backup to clear or restore.
+ */
+async function startNearlyEmpty(): Promise<{
+  env: Env
+  worker: Sync
+  text: string
+}> {
+  const text = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join('')
+  const env = new Env(text, text, 'Confirm')
+  await env.sync.readFromFile('Force')
+  env.backups.push('https://old/ Old\n')
+  const [, ...rest] = env.browser.wins[0]!.tabs
+  await env.browser.closeTabs(rest.map(tab => tab.id))
+  env.session.clear()
+  return {env, worker: env.restartWorker(), text}
 }

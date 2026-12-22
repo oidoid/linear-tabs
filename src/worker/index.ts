@@ -29,7 +29,7 @@ const store: Store = Store.open()
 const sync: Sync = new Sync(
   store,
   new ChromeStrip(),
-  {showStatus, openPrompt, showPrompt},
+  {showStatus, openPrompt, showPrompt, refreshPages},
   openFile
 )
 
@@ -178,6 +178,8 @@ async function onMsg(msg: Readonly<Msg>): Promise<void> {
       return await sync.restore(msg.backupID)
     case 'ClearBackups':
       return await sync.clearBackups()
+    case 'ShowQuestion':
+      return await sync.showQuestion()
     case 'ConfirmAnswer':
       await sync.answer(msg.key, msg.ok)
       return await refreshPages()

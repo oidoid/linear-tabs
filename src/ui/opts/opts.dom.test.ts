@@ -492,3 +492,62 @@ test('options: Create File… links the new file and sends Picked', async () => 
   expect(page.store.local.get('handle')).toBe(handle)
   expect(page.sent).toEqual([{type: 'Picked'}])
 })
+
+test('options: a question waiting as the page opens blocks it', async () => {
+  const page = await open({}, {pendingConfirm: {} as never})
+  expect(page.byID<HTMLDialogElement>('waiting').open).toBe(true)
+  expect(document.activeElement?.id).toBe('show-question')
+  expect(page.text('waiting')).toBe(
+    'Question Waiting Answer the question in the prompt window to keep using ' +
+      'this page. Show Question'
+  )
+})
+
+test('options: the dialog opens and closes as a question starts and ends', async () => {
+  const page = await open()
+  const dialog = page.byID<HTMLDialogElement>('waiting')
+  expect(dialog.open).toBe(false)
+  await page.store.setSession('pendingConfirm', {} as never)
+  // twice, as a retitled tab updates the question.
+  for (let i = 0; i < 2; i++) {
+    await page.receive({type: 'Status', status: synced()})
+    expect(dialog.open).toBe(true)
+  }
+  await page.store.setSession('pendingConfirm', undefined)
+  await page.receive({type: 'Status', status: synced()})
+  expect(dialog.open).toBe(false)
+})
+
+test(
+  'options: Show Question asks the worker, and unblocks the page if no ' +
+    'question waits anymore',
+  async () => {
+    const page = await open({}, {pendingConfirm: {} as never})
+    const dialog = page.byID<HTMLDialogElement>('waiting')
+    await page.click('show-question')
+    expect(page.sent).toEqual([{type: 'ShowQuestion'}])
+    expect(dialog.open).toBe(true)
+    // ended with no word from the worker.
+    await page.store.setSession('pendingConfirm', undefined)
+    await page.click('show-question')
+    expect(dialog.open).toBe(false)
+  }
+)
+
+test('options: a render stuck reading the file still unblocks the page', async () => {
+  const handle = linked()
+  const page = await open(
+    {handle: handle.api, status: synced()},
+    {pendingConfirm: {} as never}
+  )
+  handle.queryPermission = async () => await new Promise(() => {})
+  await page.store.setSession('pendingConfirm', undefined)
+  await page.receive({type: 'Status', status: synced()})
+  expect(page.byID<HTMLDialogElement>('waiting').open).toBe(false)
+})
+
+test("options: Escape can't dismiss the dialog", async () => {
+  // jsdom has no close watcher; the e2e test presses the key.
+  const page = await open()
+  expect(page.byID('waiting').getAttribute('closedby')).toBe('none')
+})

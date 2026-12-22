@@ -149,5 +149,21 @@
         <tbody id="backups"></tbody>
       </table>
     </section>
+
+    <!-- closedby: Escape can't dismiss it while the question waits. -->
+    <dialog
+      id="waiting"
+      closedby="none"
+      aria-labelledby="waiting-name"
+      aria-describedby="waiting-detail"
+    >
+      <h2 id="waiting-name">Question Waiting</h2>
+      <p id="waiting-detail">
+        Answer the question in the prompt window to keep using this page.
+      </p>
+      <p class="actions">
+        <button id="show-question" class="primary">Show Question</button>
+      </p>
+    </dialog>
   </body>
 </html>
