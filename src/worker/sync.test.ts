@@ -4653,6 +4653,30 @@ test(
   }
 )
 
+for (const [name, line] of [
+  ['a tab', 'file:///x\n'],
+  ['a window', '\nfile:///x\n']
+] as const)
+  test(`sync: ${name} refused for a file: URL says where the setting is`, async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    const refuse = (): never => {
+      throw Error('refused')
+    }
+    env.browser.createTab = refuse
+    env.browser.createWin = refuse
+    env.file.edit(`https://a/ A\n${line}`, Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    expect(env.status()?.problems).toStrictEqual([
+      {
+        type: 'Failure',
+        msg:
+          "couldn't open file:///x: open chrome://extensions, click Details " +
+          'under Linear Tabs, and turn on "Allow access to file URLs" (refused)'
+      }
+    ])
+  })
+
 /** every tab's ID, in order. */
 function tabIDs(env: Readonly<Env>): number[] {
   return env.browser.wins.flatMap(win => win.tabs.map(tab => tab.id))
