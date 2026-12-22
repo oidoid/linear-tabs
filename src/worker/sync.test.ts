@@ -1545,19 +1545,85 @@ test("focus: a save made while Chromium is away isn't read until the return", as
 })
 
 test(
-  'focus: a poll of an unchanged file only stats it, and writes nothing to ' +
-    'the store',
+  'focus: a poll of an unchanged file only stats it, and reads and writes ' +
+    'nothing in the store',
   async () => {
     const env = new Env('https://a/ A\n', 'https://a/ A\n')
     await env.sync.readFromFile('Force')
     await env.poll.tick()
     const {reads, writes} = env.file
-    const {sets} = env.store
+    const {gets, sets} = env.store
     for (let i = 0; i < 3; i++) await env.poll.tick()
-    expect([env.file.reads, env.file.writes, env.store.sets]).toStrictEqual([
-      reads,
-      writes,
-      sets
+    expect([
+      env.file.reads,
+      env.file.writes,
+      env.store.gets,
+      env.store.sets
+    ]).toStrictEqual([reads, writes, gets, sets])
+  }
+)
+
+for (const row of [
+  {name: 'a read', file: 'https://a/ A\n', write: false},
+  {name: 'a write', file: 'https://a/ A\n', write: true},
+  {name: 'a parse error', file: 'work\n', write: false}
+])
+  test(
+    `focus: a check after ${row.name} reads nothing from the store until the ` +
+      'file changes, since a read each poll costs Chromium CPU',
+    async () => {
+      const env = new Env('https://a/ A\n', row.file)
+      await env.sync.readFromFile('Force')
+      if (row.write) {
+        await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+        await env.sync.onBrowserEvent()
+        await env.sync.flush()
+      }
+      const {gets} = env.store
+      const {reads} = env.file
+      for (let i = 0; i < 3; i++) await env.sync.checkFile(env.file)
+      expect([env.store.gets - gets, env.file.reads - reads]).toStrictEqual([
+        0, 0
+      ])
+      env.file.edit('https://c/ C\n')
+      await env.sync.checkFile(env.file)
+      expect(env.urls()).toStrictEqual(['https://c/'])
+    }
+  )
+
+test(
+  "focus: a stamp written during a new worker's first read of it isn't " +
+    'replaced by that older read',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    const worker = env.restartWorker()
+    const read = Promise.withResolvers<void>()
+    env.store.holdNextGet = {key: 'stamp', until: read.promise}
+    const check = worker.checkFile(env.file)
+    // a save applied while the check reads the stamp writes a newer one.
+    env.file.edit('https://b/ B\n')
+    await worker.readFromFile('Force')
+    read.resolve()
+    await check
+    const {gets} = env.store
+    for (let i = 0; i < 3; i++) await worker.checkFile(env.file)
+    expect(env.store.gets).toBe(gets)
+  }
+)
+
+test(
+  "focus: a new worker's first check reads the stamp from the store, and " +
+    'later checks reuse it',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    const worker = env.restartWorker()
+    const {gets} = env.store
+    const {reads} = env.file
+    for (let i = 0; i < 3; i++) await worker.checkFile(env.file)
+    expect([env.store.gets - gets, env.file.reads - reads]).toStrictEqual([
+      1, 0
     ])
   }
 )

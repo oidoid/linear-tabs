@@ -174,6 +174,12 @@ export class Sync {
    * a stat while its question waits, rather than reading it each poll.
    */
   #askedStamp: Stamp | undefined
+  /**
+   * the stored stamp, kept in step by `#writeStamp()`, so a poll's
+   * `checkFile()` reads no store. it can't go stale, since nothing but this
+   * worker writes the stamp. undefined until first read.
+   */
+  #stamp: {val: Stamp | undefined} | undefined
   #lastCreatedAt: number = 0
   /** start() ran, so resume() has nothing to finish. */
   #started: boolean = false
@@ -314,7 +320,7 @@ export class Sync {
       // filled even in manual sync.
       if (!blank && (await this.#manualSync())) {
         await this.#store.setLocal('firstApplyPending', false)
-        await this.#store.setLocal('stamp', undefined)
+        await this.#writeStamp(undefined)
         await this.#matchFile(current)
         return await this.#report('Linked', [])
       }
@@ -593,8 +599,7 @@ export class Sync {
    */
   async checkFile(file: Readonly<SyncFile>): Promise<void> {
     if (this.#settling > 0) return
-    if (!(await readChangedQuietly(file, await this.#store.getLocal('stamp'))))
-      return
+    if (!(await readChangedQuietly(file, await this.#readStamp()))) return
     const asked = this.#askedStamp
     if (
       asked &&
@@ -816,6 +821,20 @@ export class Sync {
     return (await this.#store.getLocal('manualSyncOnly')) === true
   }
 
+  /** the stored stamp, read from the store at most once per worker. */
+  async #readStamp(): Promise<Stamp | undefined> {
+    if (this.#stamp) return this.#stamp.val
+    const val = await this.#store.getLocal('stamp')
+    // a write meanwhile is newer than this read.
+    this.#stamp ??= {val}
+    return this.#stamp.val
+  }
+
+  async #writeStamp(stamp: Readonly<Stamp> | undefined): Promise<void> {
+    await this.#store.setLocal('stamp', stamp)
+    this.#stamp = {val: stamp}
+  }
+
   /**
    * matches the file's comments and gaps to the browser without changing
    * either, as manual sync does at start and on linking a file, so the
@@ -926,7 +945,7 @@ export class Sync {
     // and its Cancel would unlink the file just synced.
     await this.#dropOlderAsk(current.stamp.hash)
     if (result.type === 'Failed') {
-      await this.#store.setLocal('stamp', current.stamp)
+      await this.#writeStamp(current.stamp)
       await this.#store.setSession('paused', true)
       const lines = current.text.split(/\r?\n/)
       return await this.#report(
@@ -1090,7 +1109,7 @@ export class Sync {
    * isn't read again, and the raw text, as the next merge's base.
    */
   async #synced(stamp: Readonly<Stamp>, rawText: string): Promise<void> {
-    await this.#store.setLocal('stamp', stamp)
+    await this.#writeStamp(stamp)
     await this.#store.setLocal('rawBase', rawText)
   }
 

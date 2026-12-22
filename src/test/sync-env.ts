@@ -277,7 +277,7 @@ export class Env {
 
   /**
    * focus moves to the window, or -1 for another app, with the poll running
-   * before and after, as it does every half second. Chromium reports the
+   * before and after, as it does every second. Chromium reports the
    * change only when Reported.
    */
   async focus(winID: number, report: 'Reported' | 'Unreported'): Promise<void> {

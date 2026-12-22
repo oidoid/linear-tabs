@@ -20,8 +20,19 @@ export type FocusPollDeps = {
   reportError: (err: unknown) => void
 }
 
-/** how soon a return to Chromium, or a save after it, applies. */
-export const focusPollMillis: number = 500
+/**
+ * how soon a return to Chromium, or a save after it, applies. each poll costs
+ * CPU, so not sooner (readme: The Focus Loop).
+ */
+export const focusPollMillis: number = 1_000
+
+/**
+ * polls in a row that reuse the file `autoSyncFile()` found, since each find
+ * reads the store, which costs Chromium CPU. so manual sync begun on the
+ * options page, which sends no message, stops polling within this many polls;
+ * a message or lost access finds the file again at the next poll.
+ */
+export const reuseFilePolls: number = 10
 
 /**
  * the focused window as `getLastFocused()` reports it, which is right even
@@ -61,6 +72,12 @@ export class FocusPoll {
   #running: boolean = false
   /** run() was called while polling, so polling checks once more on stopping. */
   #again: boolean = false
+  /** the file the last find returned, reused for a few polls. */
+  #file: SyncFile | undefined
+  /** polls since the file was found. */
+  #filePolls: number = 0
+  /** run() calls, so a find that raced one, eg Unlink File, isn't reused. */
+  #runs: number = 0
 
   constructor(deps: Readonly<FocusPollDeps>) {
     this.#deps = deps
@@ -69,9 +86,13 @@ export class FocusPoll {
   /**
    * polls until sync stops running on its own, eg on Unlink File. a call
    * while polling makes the poll check once more before it stops, so sync
-   * turned back on just as it stopped still polls. never rejects.
+   * turned back on just as it stopped still polls. the next poll finds the
+   * file again, since a call follows each message, which may change it. never
+   * rejects.
    */
   async run(): Promise<void> {
+    this.#runs++
+    this.#file = undefined
     this.#again = true
     if (this.#running) return
     this.#running = true
@@ -98,9 +119,7 @@ export class FocusPoll {
    * check is reported, and polling goes on.
    */
   async tick(): Promise<boolean> {
-    // found once a poll, for both the check and polling on: each read of it
-    // costs Chromium CPU every half second.
-    const file = await this.#deps.autoSyncFile()
+    const file = await this.#findFile()
     if (!file) return false
     await this.#lock.run(async () => {
       try {
@@ -129,5 +148,25 @@ export class FocusPoll {
       this.#last = now
       await this.#deps.onFocusChanged(now)
     })
+  }
+
+  /**
+   * the file sync runs on by itself, reused from the last find for
+   * reuseFilePolls polls while access holds, since a find reads the store.
+   * lost access finds it again, which reports the loss.
+   */
+  async #findFile(): Promise<SyncFile | undefined> {
+    const kept = this.#file
+    if (kept && this.#filePolls < reuseFilePolls && (await kept.hasAccess())) {
+      this.#filePolls++
+      return kept
+    }
+    const runs = this.#runs
+    const file = await this.#deps.autoSyncFile()
+    if (runs === this.#runs) {
+      this.#file = file
+      this.#filePolls = 1
+    }
+    return file
   }
 }

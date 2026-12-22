@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import type {LastFocused} from './focus-poll.ts'
-import {FocusPoll, focusPollMillis, readFocusedWinID} from './focus-poll.ts'
+import {FocusPoll, readFocusedWinID, reuseFilePolls} from './focus-poll.ts'
 import type {SyncFile} from './sync.ts'
 
 /**
@@ -10,10 +10,16 @@ import type {SyncFile} from './sync.ts'
 class World {
   /** the focused window, or -1 for another app. */
   focus: number = 1
+  /** a file is linked, outside manual sync. */
   autoSyncs: boolean = true
+  /** Chromium allows the file. */
+  access: boolean = true
   /** what autoSyncFile() finds while sync runs on its own. */
-  readonly file: SyncFile = {name: 'linear.tabs'} as unknown as SyncFile
-  /** runs as autoSyncFile() reads, as a message racing the check would. */
+  readonly file: SyncFile = {
+    name: 'linear.tabs',
+    hasAccess: async () => await Promise.resolve(this.access)
+  } as unknown as SyncFile
+  /** runs once as autoSyncFile() reads, as a message racing a find would. */
   onAutoSyncs: (() => void) | undefined
   autoSyncFileThrows: boolean = false
   autoSyncFileReads: number = 0
@@ -21,7 +27,7 @@ class World {
   checkThrows: boolean = false
   /** what checkFile() waits on after it starts, eg a slow stat. */
   checkGate: Promise<void> = Promise.resolve()
-  /** what happens during each sleep; polling stops after the last. */
+  /** what happens during each sleep; after the last, the file is unlinked. */
   readonly steps: (() => void)[] = []
   readonly calls: string[] = []
   /** each file checkFile() checked. */
@@ -33,9 +39,10 @@ class World {
     autoSyncFile: async () => {
       this.autoSyncFileReads++
       if (this.autoSyncFileThrows) throw Error('autoSyncFile() failed')
-      const ret = this.autoSyncs ? this.file : undefined
-      this.onAutoSyncs?.()
+      const ret = this.autoSyncs && this.access ? this.file : undefined
+      const hook = this.onAutoSyncs
       this.onAutoSyncs = undefined
+      hook?.()
       return await Promise.resolve(ret)
     },
     onFocusChanged: async winID => {
@@ -55,13 +62,19 @@ class World {
       this.sleeps.push(millis)
       const step = this.steps.shift()
       if (step) step()
-      else this.autoSyncs = false
+      else this.unlink()
       await Promise.resolve()
     },
     reportError: err => {
       this.errors.push(err)
     }
   })
+
+  /** sync stops, as on Unlink File, whose message calls run(). */
+  unlink(): void {
+    this.autoSyncs = false
+    void this.poll.run()
+  }
 }
 
 for (const row of [
@@ -179,7 +192,7 @@ test('focus poll: an event during a slow poll waits for it', async () => {
   expect(world.calls).toStrictEqual(['Check', 'Focus 2'])
 })
 
-test('focus poll: polls every half second until sync stops running on its own', async () => {
+test('focus poll: polls every second until sync stops running on its own', async () => {
   const world = new World()
   world.steps.push(
     () => (world.focus = -1),
@@ -187,11 +200,7 @@ test('focus poll: polls every half second until sync stops running on its own', 
   )
   await world.poll.run()
   expect(world.calls).toStrictEqual(['Check', 'Focus -1', 'Focus 1'])
-  expect(world.sleeps).toStrictEqual([
-    focusPollMillis,
-    focusPollMillis,
-    focusPollMillis
-  ])
+  expect(world.sleeps).toStrictEqual([1_000, 1_000, 1_000])
 })
 
 test('focus poll: a run() while polling starts no second poll', async () => {
@@ -212,10 +221,10 @@ test(
   async () => {
     const world = new World()
     world.steps.push(() => {
-      world.autoSyncs = false
+      world.access = false
       // eg Open File… allowing the file again just as the poll found it lost.
       world.onAutoSyncs = () => {
-        world.autoSyncs = true
+        world.access = true
         void world.poll.run()
       }
     })
@@ -264,16 +273,64 @@ test(
 )
 
 test(
-  'focus poll: a poll finds the file once, for both polling on and the ' +
-    'check, since each read costs Chromium CPU',
+  'focus poll: a poll reuses the file it found for 10 polls and checks it, ' +
+    'since each find reads the store, which costs Chromium CPU',
   async () => {
     const world = new World()
-    expect(await world.poll.tick()).toBe(true)
-    expect(world.autoSyncFileReads).toBe(1)
-    expect(world.checked).toStrictEqual([world.file])
+    for (let i = 0; i < 21; i++) expect(await world.poll.tick()).toBe(true)
+    expect(reuseFilePolls).toBe(10)
+    expect(world.autoSyncFileReads).toBe(3)
+    expect(world.checked).toStrictEqual(
+      Array.from({length: 21}, () => world.file)
+    )
+  }
+)
+
+test(
+  'focus poll: manual sync begun on the options page, which sends no ' +
+    'message, stops polling within 10 polls',
+  async () => {
+    const world = new World()
+    await world.poll.tick()
     world.autoSyncs = false
+    let polls = 1
+    while (await world.poll.tick()) polls++
+    expect(polls).toBe(10)
+  }
+)
+
+test(
+  'focus poll: run() has the next poll find the file again, since its ' +
+    'message, eg Unlink File, may change it',
+  async () => {
+    const world = new World()
+    world.steps.push(() => world.unlink())
+    await world.poll.run()
+    expect(world.calls).toStrictEqual(['Check'])
+  }
+)
+
+test(
+  'focus poll: a find that raced a run(), eg Unlink File, is used once, ' +
+    'not reused',
+  async () => {
+    const world = new World()
+    world.onAutoSyncs = () => world.unlink()
+    // a poll with nothing else calling run(), so only the race unlinks.
+    world.steps.push(() => {})
+    await world.poll.run()
+    expect(world.calls).toStrictEqual(['Check'])
+  }
+)
+
+test(
+  'focus poll: lost access has the next poll find the file again, which ' +
+    'reports the loss and stops polling',
+  async () => {
+    const world = new World()
+    await world.poll.tick()
+    world.access = false
     expect(await world.poll.tick()).toBe(false)
     expect(world.autoSyncFileReads).toBe(2)
-    expect(world.calls).toStrictEqual(['Check'])
   }
 )
