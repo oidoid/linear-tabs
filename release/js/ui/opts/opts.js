@@ -1059,6 +1059,8 @@ function formatFileStatus(state) {
   const file = { name };
   const when = state.lastSyncAt && formatTime(state.lastSyncAt);
   const last = when ? ` Last synced ${when}.` : "";
+  if (state.lostAccess)
+    return [file, ` lost access: Open File… to pick it again.${last}`];
   if (state.problems.some((problem) => problem.type === "Parse"))
     return [file, ` paused: fix the errors below.${last}`];
   if (state.confirming)
@@ -1966,7 +1968,8 @@ async function render() {
   const manualSync = manualSyncSetting === true;
   const filename = await readUsableName(handle);
   const fileStatus = formatFileStatus({
-    filename,
+    filename: handle?.name,
+    lostAccess: handle != null && filename == null,
     problems: stat?.problems ?? [],
     confirming: pendingConfirm != null,
     manualSync,
@@ -2129,5 +2132,5 @@ function byID(id) {
   return el;
 }
 
-//# debugId=685F50E3BC14183B64756E2164756E21
+//# debugId=509207F7825F16BE64756E2164756E21
 //# sourceMappingURL=opts.js.map

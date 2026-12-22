@@ -186,151 +186,6 @@ function fire(work) {
   })();
 }
 
-// src/worker/msgs.ts
-async function sendMsg(msg) {
-  try {
-    await browser.runtime.sendMessage(msg);
-  } catch {}
-}
-function isMsg(val) {
-  return typeof val === "object" && val != null && "type" in val && typeof val.type === "string";
-}
-
-// src/worker/notify.ts
-function badgeText(stat) {
-  return stat.problems.length ? String(stat.problems.length) : "";
-}
-
-// src/worker/start.ts
-function startKind(reason) {
-  if (reason === "update")
-    return "Reload";
-  if (reason === "install")
-    return "Install";
-  return "Startup";
-}
-
-// src/worker/store.ts
-var maxBackups = 50;
-var dbName = "linear-tabs";
-var dbVersion = 1;
-function upgradeDB(db) {
-  db.createObjectStore("local");
-  db.createObjectStore("session");
-  db.createObjectStore("backups", { keyPath: "id", autoIncrement: true });
-}
-
-class Store {
-  static open() {
-    return new Store(new Connection(async () => {
-      const req = indexedDB.open(dbName, dbVersion);
-      req.addEventListener("upgradeneeded", () => upgradeDB(req.result));
-      return await done(req);
-    }));
-  }
-  #db;
-  constructor(db) {
-    this.#db = db;
-  }
-  async getLocal(key) {
-    return await done((await this.#tx("local", "readonly")).get(key));
-  }
-  async setLocal(key, val) {
-    const store = await this.#tx("local", "readwrite");
-    if (val === undefined)
-      await done(store.delete(key));
-    else
-      await done(store.put(val, key));
-  }
-  async getSession(key) {
-    return await done((await this.#tx("session", "readonly")).get(key));
-  }
-  async setSession(key, val) {
-    const store = await this.#tx("session", "readwrite");
-    if (val === undefined)
-      await done(store.delete(key));
-    else
-      await done(store.put(val, key));
-  }
-  async clearSession() {
-    await done((await this.#tx("session", "readwrite")).clear());
-  }
-  async addBackup(filename, text) {
-    const store = await this.#tx("backups", "readwrite");
-    store.add({ savedAt: Date.now(), filename, text });
-    const keys = await done(store.getAllKeys());
-    for (const key of keysToPrune(keys))
-      store.delete(key);
-    await committed(store.transaction);
-  }
-  async clearBackups() {
-    await done((await this.#tx("backups", "readwrite")).clear());
-  }
-  async queryBackups() {
-    const backups = await done((await this.#tx("backups", "readonly")).getAll());
-    return backups.reverse();
-  }
-  async newestBackup() {
-    const cursor = await done((await this.#tx("backups", "readonly")).openCursor(null, "prev"));
-    return cursor?.value ?? undefined;
-  }
-  async getBackup(backupID) {
-    return await done((await this.#tx("backups", "readonly")).get(backupID));
-  }
-  async #tx(name, mode) {
-    return (await this.#db.get()).transaction(name, mode).objectStore(name);
-  }
-}
-function keysToPrune(keys) {
-  return keys.slice(0, Math.max(0, keys.length - maxBackups));
-}
-function committed(tx) {
-  return new Promise((resolve, reject) => {
-    const fail = () => reject(tx.error ?? Error("IndexedDB write failed"));
-    tx.addEventListener("complete", () => resolve());
-    tx.addEventListener("error", fail);
-    tx.addEventListener("abort", fail);
-  });
-}
-function done(req) {
-  return new Promise((resolve, reject) => {
-    req.addEventListener("success", () => resolve(req.result));
-    req.addEventListener("error", () => reject(req.error ?? Error("IndexedDB request failed")));
-  });
-}
-
-class Connection {
-  #open;
-  #db;
-  constructor(open) {
-    this.#open = open;
-  }
-  async get() {
-    this.#db ??= this.#connect();
-    return await this.#db;
-  }
-  async #connect() {
-    let db;
-    try {
-      db = await this.#open();
-    } catch (err) {
-      this.#db = undefined;
-      throw err;
-    }
-    const opened = this.#db;
-    const drop = () => {
-      if (this.#db === opened)
-        this.#db = undefined;
-    };
-    db.addEventListener("close", drop);
-    db.addEventListener("versionchange", () => {
-      db.close();
-      drop();
-    });
-    return db;
-  }
-}
-
 // src/core/ask.ts
 var bigEditTabs = 10;
 function asksFirst(origin, size, settings) {
@@ -1899,6 +1754,21 @@ function isBlank(ln) {
   return !ln.trim();
 }
 
+// src/worker/confirm-scope.ts
+function confirmScope(confirmation) {
+  const { lines, ...rest } = confirmation;
+  return JSON.stringify({
+    ...rest,
+    lines: lines.filter((ln) => ln.mark !== " ").map((ln) => ({
+      mark: ln.mark,
+      kind: ln.kind,
+      text: ln.mark === "-" && ln.kind !== "Gap" && ln.kind !== "Text" ? undefined : ln.text,
+      winID: "winID" in ln ? ln.winID : undefined,
+      tabID: "tabID" in ln ? ln.tabID : undefined
+    }))
+  });
+}
+
 // src/worker/sync.ts
 var settleMillis = 1000;
 var parseRecheckMillis = 300;
@@ -1927,6 +1797,7 @@ var storedKinds = {
   lastWriteAt: "Session",
   paused: "Session",
   pendingConfirm: "Session",
+  promptWinID: "Session",
   commentsByTabID: "Session",
   gapsByWinID: "Session",
   urlsByTabID: "Session"
@@ -1942,10 +1813,12 @@ class Sync {
   #parseRecheckMillis;
   #settleMillis;
   #lock = new Lock;
-  #answering = new Set;
   #timer;
   #focusedWinID;
+  #askedStamp;
+  #stamp;
   #lastCreatedAt = 0;
+  #changes = 0;
   #started = false;
   #worked = false;
   #settling = 0;
@@ -1959,14 +1832,7 @@ class Sync {
     this.#settleMillis = restoreSettleMillis;
   }
   async readFromFile(force, reask = "Focus", by = "Auto", sides = "Merge") {
-    await this.#locked(async () => {
-      const file = await this.#accessFile();
-      if (!file)
-        return;
-      if (force === "IfChanged" && !await file.readChanged(await this.#store.getLocal("stamp")))
-        return;
-      await this.#fromFile(file, await file.readText(), reask, by, sides);
-    });
+    await this.#locked(async () => await this.#readFile(force, reask, by, sides));
   }
   async read() {
     if (!await this.#manualSync())
@@ -2019,7 +1885,7 @@ class Sync {
       const blank = /^\s*$/.test(current.text);
       if (!blank && await this.#manualSync()) {
         await this.#store.setLocal("firstApplyPending", false);
-        await this.#store.setLocal("stamp", undefined);
+        await this.#writeStamp(undefined);
         await this.#matchFile(current);
         return await this.#report("Linked", []);
       }
@@ -2063,11 +1929,7 @@ class Sync {
         },
         closingTabIDs: readTabIDs(closing)
       };
-      const pending = await this.#store.getSession("pendingConfirm");
-      const kind = pending?.origin.type === "Restore" && pending.hash === confirmation.hash ? "Reask" : "Ask";
-      await this.#store.setSession("pendingConfirm", confirmation);
-      if (await this.#ui.askConfirm(confirmation, kind) === "Closed")
-        await this.#store.setSession("pendingConfirm", undefined);
+      await this.#ask(confirmation, "Focus");
     });
   }
   async clearBackups() {
@@ -2092,54 +1954,29 @@ class Sync {
       origin: { type: "ClearBackups", count: backups.length },
       closingTabIDs: []
     };
-    const pending = await this.#store.getSession("pendingConfirm");
-    const kind = pending?.origin.type === "ClearBackups" && pending.hash === confirmation.hash ? "Reask" : "Ask";
-    await this.#store.setSession("pendingConfirm", confirmation);
-    if (await this.#ui.askConfirm(confirmation, kind) === "Closed")
-      await this.#store.setSession("pendingConfirm", undefined);
+    await this.#ask(confirmation, "Focus");
   }
-  async answerConfirm(hash, ok) {
-    if (this.#answering.has(hash))
-      return;
-    this.#answering.add(hash);
-    let pending;
-    try {
-      pending = await this.#store.getSession("pendingConfirm");
-      if (pending?.hash !== hash)
+  async answer(key, ok) {
+    await this.#locked(async () => {
+      const pending = await this.#store.getSession("pendingConfirm");
+      if (!pending || confirmScope(pending) !== key)
         return;
+      if (!ok)
+        return await this.#cancel(pending);
       await this.#store.setSession("pendingConfirm", undefined);
-    } finally {
-      this.#answering.delete(hash);
-    }
-    const origin = pending.origin;
-    const approval = { hash, closingTabIDs: pending.closingTabIDs };
-    if (origin.type === "Read" || origin.type === "EndManualSync") {
-      if (ok)
-        await this.readFromFile("Force", "Focus", {
-          origin: origin.type,
-          approved: approval
-        });
-      return;
-    }
-    if (origin.type === "Write") {
-      if (ok)
-        await this.#locked(async () => await this.#write(hash));
-      return;
-    }
-    if (origin.type === "Restore") {
-      if (ok)
-        await this.#locked(async () => await this.#writeBackup(origin.backupID, pending.closingTabIDs));
-      return;
-    }
-    if (origin.type === "ClearBackups") {
-      if (ok)
-        await this.#locked(async () => await this.#askClear(hash));
-      return;
-    }
-    if (!ok)
-      return await this.#locked(async () => await this.#unlink());
-    await this.#store.setLocal("approval", approval);
-    await this.readFromFile("Force");
+      const { hash, origin } = pending;
+      const approval = { hash, closingTabIDs: pending.closingTabIDs };
+      if (origin.type === "Read" || origin.type === "EndManualSync")
+        return await this.#readFile("Force", "Focus", { origin: origin.type, approved: approval }, "Merge");
+      if (origin.type === "Write")
+        return await this.#write(hash);
+      if (origin.type === "Restore")
+        return await this.#writeBackup(origin.backupID, pending.closingTabIDs);
+      if (origin.type === "ClearBackups")
+        return await this.#askClear(hash);
+      await this.#store.setLocal("approval", approval);
+      await this.#readFile("Force", "Focus", "Auto", "Merge");
+    });
   }
   async #writeBackup(backupID, closingTabIDs) {
     const backup = await this.#store.getBackup(backupID);
@@ -2160,16 +1997,46 @@ class Sync {
       dontAskBigApplies: await this.#store.getLocal("dontAskBigApplies") === true
     };
   }
-  async onPromptClosed() {
+  async #ask(confirmation, reask) {
     const pending = await this.#store.getSession("pendingConfirm");
-    if (pending)
-      await this.answerConfirm(pending.hash, false);
+    const winID = await this.#store.getSession("promptWinID");
+    await this.#store.setSession("pendingConfirm", confirmation);
+    if (winID != null) {
+      const same = pending?.origin.type === confirmation.origin.type && pending.hash === confirmation.hash;
+      if (await this.#ui.showPrompt(winID, same ? reask : "Focus"))
+        return;
+      await this.#store.setSession("promptWinID", undefined);
+      if (pending)
+        return await this.#cancel(pending);
+    }
+    await this.#store.setSession("promptWinID", await this.#ui.openPrompt());
+  }
+  async #cancel(confirmation) {
+    if (confirmation.origin.type === "Edit" || confirmation.origin.type === "FirstApply")
+      return await this.#unlink();
+    await this.#store.setSession("pendingConfirm", undefined);
+  }
+  async onWinRemoved(winID) {
+    if (await this.#store.getSession("promptWinID") !== winID)
+      return false;
+    await this.#lock.run(async () => {
+      if (await this.#store.getSession("promptWinID") !== winID)
+        return;
+      await this.#store.setSession("promptWinID", undefined);
+      const pending = await this.#store.getSession("pendingConfirm");
+      if (pending)
+        await this.#cancel(pending);
+    });
+    return true;
   }
   async onBrowserEvent() {
     if (await this.#store.getSession("applying"))
       return;
     if (await this.#manualSync())
       return;
+    if (!await this.#openFile())
+      return;
+    this.#changes++;
     await this.#store.setSession("dirty", true);
     await this.#store.setSession("lastEventAt", Date.now());
     await this.#schedule("Kept");
@@ -2195,6 +2062,29 @@ class Sync {
     if (winID === noWinID)
       return await this.#schedule("Lost");
     await this.readFromFile("IfChanged", prev == null || prev === noWinID ? "Focus" : "Check");
+  }
+  async autoSyncFile() {
+    if (await this.#manualSync())
+      return;
+    const file = await this.#openFile();
+    if (!file)
+      return;
+    if (await file.hasAccess())
+      return file;
+    await this.#locked(async () => void await this.#accessFile());
+    return;
+  }
+  async checkFile(file) {
+    if (this.#settling > 0)
+      return;
+    if (!await readChangedQuietly(file, await this.#readStamp()))
+      return;
+    const asked = this.#askedStamp;
+    if (asked && !await readChangedQuietly(file, asked) && await this.#holds(asked.hash))
+      return;
+    if (await this.#manualSync())
+      return;
+    await this.readFromFile("IfChanged", "Check");
   }
   async start(kind, cleared) {
     this.#started = true;
@@ -2291,9 +2181,8 @@ class Sync {
       await this.#report("Synced", []);
     });
   }
-  async #dropOlderAsk(hash) {
-    const asked = fileAskHash(await this.#store.getSession("pendingConfirm"));
-    if (asked != null && asked !== hash)
+  async #dropFileAsk() {
+    if (fileAskHash(await this.#store.getSession("pendingConfirm")) != null)
       await this.#store.setSession("pendingConfirm", undefined);
   }
   async #holds(hash) {
@@ -2328,6 +2217,14 @@ class Sync {
       }
     });
   }
+  async #readFile(force, reask, by, sides) {
+    const file = await this.#accessFile();
+    if (!file)
+      return;
+    if (force === "IfChanged" && !await file.readChanged(await this.#store.getLocal("stamp")))
+      return;
+    await this.#fromFile(file, await file.readText(), reask, by, sides);
+  }
   async #accessFile() {
     const file = await this.#openFile();
     if (!file)
@@ -2341,6 +2238,17 @@ class Sync {
   }
   async #manualSync() {
     return await this.#store.getLocal("manualSyncOnly") === true;
+  }
+  async #readStamp() {
+    if (this.#stamp)
+      return this.#stamp.val;
+    const val = await this.#store.getLocal("stamp");
+    this.#stamp ??= { val };
+    return this.#stamp.val;
+  }
+  async #writeStamp(stamp) {
+    await this.#store.setLocal("stamp", stamp);
+    this.#stamp = { val: stamp };
   }
   async #matchFile(read) {
     const file = await this.#accessFile();
@@ -2360,6 +2268,7 @@ class Sync {
       return;
     const current = await file.readText();
     const parsed = parse(current.text);
+    const changes = this.#changes;
     const snap = await this.#strip.querySnap();
     const doc = merge(parsed.type === "Doc" ? parsed : undefined, snap, await this.#store.getSession("commentsByTabID") ?? new Map, await this.#store.getSession("gapsByWinID") ?? new Map);
     const text = serialize(doc);
@@ -2381,12 +2290,7 @@ ${text}`);
         },
         closingTabIDs: []
       };
-      const pending = await this.#store.getSession("pendingConfirm");
-      const kind = pending?.origin.type === "Write" && pending.hash === hash2 ? "Reask" : "Ask";
-      await this.#store.setSession("pendingConfirm", confirmation);
-      if (await this.#ui.askConfirm(confirmation, kind) === "Closed")
-        await this.#store.setSession("pendingConfirm", undefined);
-      return;
+      return await this.#ask(confirmation, "Focus");
     }
     if (text === current.text)
       await this.#synced(current.stamp, text);
@@ -2396,7 +2300,7 @@ ${text}`);
       await this.#store.setSession("lastWriteAt", Date.now());
     }
     await this.#store.setSession("paused", false);
-    await this.#wrote(doc, snap);
+    await this.#wrote(doc, snap, changes);
     await this.#report("Synced", []);
   }
   async #fromFile(file, current, reask = "Focus", by = "Auto", sides = "Merge") {
@@ -2412,9 +2316,9 @@ ${text}`);
       current = await file.readText();
       result = parse(current.text);
     }
-    await this.#dropOlderAsk(current.stamp.hash);
     if (result.type === "Failed") {
-      await this.#store.setLocal("stamp", current.stamp);
+      await this.#dropFileAsk();
+      await this.#writeStamp(current.stamp);
       await this.#store.setSession("paused", true);
       const lines = current.text.split(/\r?\n/);
       return await this.#report("NotSynced", result.errors.map((err) => ({
@@ -2447,17 +2351,10 @@ ${text}`);
         origin: { type: origin, filename: file.name },
         closingTabIDs: readTabIDs(closing)
       };
-      const pending = await this.#store.getSession("pendingConfirm");
-      const kind = pending?.origin.type === origin && pending.hash === confirmation.hash ? reask === "Focus" ? "Reask" : "Check" : "Ask";
-      await this.#store.setSession("pendingConfirm", confirmation);
-      if (await this.#ui.askConfirm(confirmation, kind) !== "Closed")
-        return;
-      if (by === "Auto")
-        await this.#unlink();
-      else
-        await this.#store.setSession("pendingConfirm", undefined);
-      return;
+      this.#askedStamp = current.stamp;
+      return await this.#ask(confirmation, reask);
     }
+    await this.#dropFileAsk();
     if (lost != null)
       await this.#backup(file.name, lost);
     if (origin === "EndManualSync")
@@ -2473,7 +2370,8 @@ ${text}`);
     }
     if (failures.length) {
       await this.#synced(current.stamp, current.text);
-      await this.#wrote(doc, await this.#strip.querySnap());
+      const changes = this.#changes;
+      await this.#wrote(doc, await this.#strip.querySnap(), changes);
     } else {
       const session = readSession(doc, await this.#strip.querySnap());
       await this.#toFile(file, doc, current, session.commentsByTabID, session.gapsByWinID, by);
@@ -2484,6 +2382,7 @@ ${text}`);
     })));
   }
   async #toFile(file, prev, read, commentsByTabID, gapsByWinID, by = "Auto") {
+    const changes = this.#changes;
     const snap = await this.#strip.querySnap();
     const doc = merge(prev, snap, commentsByTabID, gapsByWinID);
     const text = serialize(doc);
@@ -2496,18 +2395,20 @@ ${text}`);
       await this.#synced(await file.writeText(text), text);
       await this.#store.setSession("lastWriteAt", Date.now());
     }
-    await this.#wrote(doc, snap);
+    await this.#wrote(doc, snap, changes);
   }
-  async #wrote(doc, snap) {
+  async #wrote(doc, snap, changes) {
     const session = readSession(doc, snap);
     await this.#store.setSession("commentsByTabID", session.commentsByTabID);
     await this.#store.setSession("gapsByWinID", session.gapsByWinID);
     await this.#store.setSession("urlsByTabID", session.urlsByTabID);
+    if (changes !== this.#changes)
+      return;
     await this.#store.setSession("dirty", false);
     await this.#store.setSession("lastEventAt", undefined);
   }
   async #synced(stamp, rawText) {
-    await this.#store.setLocal("stamp", stamp);
+    await this.#writeStamp(stamp);
     await this.#store.setLocal("rawBase", rawText);
   }
   async #mergeBrowser(fileDoc, snap) {
@@ -2616,11 +2517,251 @@ function lostAccessStatus(filename, prev) {
     ]
   };
 }
+async function readChangedQuietly(file, stamp) {
+  try {
+    return await file.readChanged(stamp);
+  } catch {
+    return false;
+  }
+}
 function readLines2(doc, like) {
   const text = serialize({ ...doc, indent: like.indent, eol: `
 ` });
   return text ? text.replace(/\n$/, "").split(`
 `) : [];
+}
+
+// src/worker/focus-poll.ts
+var focusPollMillis = 1000;
+var reuseFilePolls = 10;
+async function readFocusedWinID(getLastFocused) {
+  try {
+    const win = await getLastFocused();
+    return win.focused && win.id != null ? win.id : noWinID;
+  } catch {
+    return noWinID;
+  }
+}
+
+class FocusPoll {
+  #deps;
+  #lock = new Lock;
+  #last;
+  #running = false;
+  #again = false;
+  #file;
+  #filePolls = 0;
+  #runs = 0;
+  constructor(deps) {
+    this.#deps = deps;
+  }
+  async run() {
+    this.#runs++;
+    this.#file = undefined;
+    this.#again = true;
+    if (this.#running)
+      return;
+    this.#running = true;
+    try {
+      while (this.#again) {
+        this.#again = false;
+        this.#last = undefined;
+        while (await this.tick())
+          await this.#deps.sleep(focusPollMillis);
+      }
+    } catch (err) {
+      this.#deps.reportError(err);
+    } finally {
+      this.#running = false;
+    }
+  }
+  async tick() {
+    const file = await this.#findFile();
+    if (!file)
+      return false;
+    await this.#lock.run(async () => {
+      try {
+        const winID = await this.#deps.focusedWinID();
+        const last = this.#last;
+        this.#last = winID;
+        if (last != null && winID !== last)
+          return await this.#deps.onFocusChanged(winID);
+        if (winID !== noWinID)
+          await this.#deps.checkFile(file);
+      } catch (err) {
+        this.#deps.reportError(err);
+      }
+    });
+    return true;
+  }
+  async onFocusEvent(winID) {
+    await this.#lock.run(async () => {
+      const now = winID === noWinID ? await this.#deps.focusedWinID() : winID;
+      if (winID === noWinID && now === this.#last)
+        return;
+      this.#last = now;
+      await this.#deps.onFocusChanged(now);
+    });
+  }
+  async #findFile() {
+    const kept = this.#file;
+    if (kept && this.#filePolls < reuseFilePolls && await kept.hasAccess()) {
+      this.#filePolls++;
+      return kept;
+    }
+    const runs = this.#runs;
+    const file = await this.#deps.autoSyncFile();
+    if (runs === this.#runs) {
+      this.#file = file;
+      this.#filePolls = 1;
+    }
+    return file;
+  }
+}
+
+// src/worker/msgs.ts
+async function sendMsg(msg) {
+  try {
+    await browser.runtime.sendMessage(msg);
+  } catch {}
+}
+function isMsg(val) {
+  return typeof val === "object" && val != null && "type" in val && typeof val.type === "string";
+}
+
+// src/worker/notify.ts
+function badgeText(stat) {
+  return stat.problems.length ? String(stat.problems.length) : "";
+}
+
+// src/worker/start.ts
+function startKind(reason) {
+  if (reason === "update")
+    return "Reload";
+  if (reason === "install")
+    return "Install";
+  return "Startup";
+}
+
+// src/worker/store.ts
+var maxBackups = 50;
+var dbName = "linear-tabs";
+var dbVersion = 1;
+function upgradeDB(db) {
+  db.createObjectStore("local");
+  db.createObjectStore("session");
+  db.createObjectStore("backups", { keyPath: "id", autoIncrement: true });
+}
+
+class Store {
+  static open() {
+    return new Store(new Connection(async () => {
+      const req = indexedDB.open(dbName, dbVersion);
+      req.addEventListener("upgradeneeded", () => upgradeDB(req.result));
+      return await done(req);
+    }));
+  }
+  #db;
+  constructor(db) {
+    this.#db = db;
+  }
+  async getLocal(key) {
+    return await done((await this.#tx("local", "readonly")).get(key));
+  }
+  async setLocal(key, val) {
+    const store = await this.#tx("local", "readwrite");
+    if (val === undefined)
+      await done(store.delete(key));
+    else
+      await done(store.put(val, key));
+  }
+  async getSession(key) {
+    return await done((await this.#tx("session", "readonly")).get(key));
+  }
+  async setSession(key, val) {
+    const store = await this.#tx("session", "readwrite");
+    if (val === undefined)
+      await done(store.delete(key));
+    else
+      await done(store.put(val, key));
+  }
+  async clearSession() {
+    await done((await this.#tx("session", "readwrite")).clear());
+  }
+  async addBackup(filename, text) {
+    const store = await this.#tx("backups", "readwrite");
+    store.add({ savedAt: Date.now(), filename, text });
+    const keys = await done(store.getAllKeys());
+    for (const key of keysToPrune(keys))
+      store.delete(key);
+    await committed(store.transaction);
+  }
+  async clearBackups() {
+    await done((await this.#tx("backups", "readwrite")).clear());
+  }
+  async queryBackups() {
+    const backups = await done((await this.#tx("backups", "readonly")).getAll());
+    return backups.reverse();
+  }
+  async newestBackup() {
+    const cursor = await done((await this.#tx("backups", "readonly")).openCursor(null, "prev"));
+    return cursor?.value ?? undefined;
+  }
+  async getBackup(backupID) {
+    return await done((await this.#tx("backups", "readonly")).get(backupID));
+  }
+  async #tx(name, mode) {
+    return (await this.#db.get()).transaction(name, mode).objectStore(name);
+  }
+}
+function keysToPrune(keys) {
+  return keys.slice(0, Math.max(0, keys.length - maxBackups));
+}
+function committed(tx) {
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(tx.error ?? Error("IndexedDB write failed"));
+    tx.addEventListener("complete", () => resolve());
+    tx.addEventListener("error", fail);
+    tx.addEventListener("abort", fail);
+  });
+}
+function done(req) {
+  return new Promise((resolve, reject) => {
+    req.addEventListener("success", () => resolve(req.result));
+    req.addEventListener("error", () => reject(req.error ?? Error("IndexedDB request failed")));
+  });
+}
+
+class Connection {
+  #open;
+  #db;
+  constructor(open) {
+    this.#open = open;
+  }
+  async get() {
+    this.#db ??= this.#connect();
+    return await this.#db;
+  }
+  async #connect() {
+    let db;
+    try {
+      db = await this.#open();
+    } catch (err) {
+      this.#db = undefined;
+      throw err;
+    }
+    const opened = this.#db;
+    const drop = () => {
+      if (this.#db === opened)
+        this.#db = undefined;
+    };
+    db.addEventListener("close", drop);
+    db.addEventListener("versionchange", () => {
+      db.close();
+      drop();
+    });
+    return db;
+  }
 }
 
 // src/worker/windows.ts
@@ -2663,8 +2804,8 @@ class WinWatch {
   async onRemoved(winID) {
     await this.#ready;
     const ignored = this.#ignored.delete(winID);
-    if (await this.#deps.confirmPending() && !await this.#deps.promptPageOpen())
-      return await this.#deps.onPromptClosed();
+    if (await this.#deps.onWinRemoved(winID))
+      return;
     if (!ignored)
       await this.#deps.onBrowserEvent();
   }
@@ -2676,35 +2817,24 @@ class WinWatch {
 function isIgnoredWin(win) {
   return win.type !== "normal" || win.incognito;
 }
-function hasPage(tabs, url) {
-  return findPage(tabs, url) != null;
-}
-function findPage(tabs, url) {
-  return tabs.find((tab) => (tab.url || tab.pendingUrl) === url);
-}
 
 // src/worker/index.ts
 var resumeDelayMillis = 500;
 var store = Store.open();
-var sync = new Sync(store, new ChromeStrip, {
-  showStatus,
-  askConfirm: async (_confirmation, kind) => {
-    if (kind !== "Ask" && !openingPrompt && !await promptPageOpen())
-      return "Closed";
-    if (kind === "Check")
-      return "Shown";
-    await openPrompt();
-    await refreshPages();
-    return "Shown";
-  }
-}, openFile);
+var sync = new Sync(store, new ChromeStrip, { showStatus, openPrompt, showPrompt }, openFile);
+var focusPoll = new FocusPoll({
+  focusedWinID: async () => await readFocusedWinID(async () => await browser.windows.getLastFocused()),
+  autoSyncFile: async () => await sync.autoSyncFile(),
+  onFocusChanged: async (winID) => await sync.onFocusChanged(winID),
+  checkFile: async (file) => await sync.checkFile(file),
+  sleep: async (millis) => await new Promise((resolve) => setTimeout(resolve, millis)),
+  reportError
+});
 var winWatch = new WinWatch({
   getAll: async () => await browser.windows.getAll({ windowTypes: winTypes }),
-  promptPageOpen,
-  confirmPending: async () => await store.getSession("pendingConfirm") != null,
   onBrowserEvent: async () => await sync.onBrowserEvent(),
   onTabCreated: () => sync.onTabCreated(),
-  onPromptClosed: async () => await sync.onPromptClosed()
+  onWinRemoved: async (winID) => await sync.onWinRemoved(winID)
 });
 browser.runtime.onStartup.addListener(fire(async () => await sync.start("Startup", store.clearSession())));
 browser.runtime.onInstalled.addListener(fire(async (details) => await sync.start(startKind(details.reason), store.clearSession())));
@@ -2712,30 +2842,10 @@ browser.action.onClicked.addListener(() => void browser.runtime.openOptionsPage(
 browser.runtime.onMessage.addListener(async (msg) => {
   if (!isMsg(msg))
     return;
-  switch (msg.type) {
-    case "Picked":
-      return await sync.switchFile();
-    case "Regranted":
-      return await sync.regranted();
-    case "Unlink":
-      await sync.unlinkFile();
-      return await refreshPages();
-    case "Read":
-      return await sync.read();
-    case "Write":
-      return await sync.write();
-    case "EndManualSync":
-      await sync.endManualSync();
-      return await refreshPages();
-    case "Restore":
-      return await sync.restore(msg.backupID);
-    case "ClearBackups":
-      return await sync.clearBackups();
-    case "ConfirmAnswer":
-      await sync.answerConfirm(msg.hash, msg.ok);
-      return await refreshPages();
-    case "Status":
-      return;
+  try {
+    await onMsg(msg);
+  } finally {
+    focusPoll.run();
   }
 });
 browser.windows.onCreated.addListener(fire(async (win) => await winWatch.onCreated(win)), { windowTypes: winTypes });
@@ -2764,8 +2874,41 @@ for (const ev of [
 ])
   ev.addListener((group) => fire(async () => await winWatch.onWinEvent(group.windowId, "Change"))());
 browser.tabGroups.onUpdated.addListener((group) => fire(async () => await winWatch.onWinEvent(group.windowId, "Change"))());
-browser.windows.onFocusChanged.addListener((winID) => void sync.onFocusChanged(winID));
-setTimeout(() => void sync.resume(), resumeDelayMillis);
+browser.windows.onFocusChanged.addListener(fire(async (winID) => await focusPoll.onFocusEvent(winID)));
+setTimeout(fire(async () => {
+  try {
+    await sync.resume();
+  } finally {
+    focusPoll.run();
+  }
+}), resumeDelayMillis);
+async function onMsg(msg) {
+  switch (msg.type) {
+    case "Picked":
+      return await sync.switchFile();
+    case "Regranted":
+      return await sync.regranted();
+    case "Unlink":
+      await sync.unlinkFile();
+      return await refreshPages();
+    case "Read":
+      return await sync.read();
+    case "Write":
+      return await sync.write();
+    case "EndManualSync":
+      await sync.endManualSync();
+      return await refreshPages();
+    case "Restore":
+      return await sync.restore(msg.backupID);
+    case "ClearBackups":
+      return await sync.clearBackups();
+    case "ConfirmAnswer":
+      await sync.answer(msg.key, msg.ok);
+      return await refreshPages();
+    case "Status":
+      return;
+  }
+}
 async function openFile() {
   const handle = await store.getLocal("handle");
   if (!handle)
@@ -2784,34 +2927,37 @@ async function showStatus(stat) {
   await sendMsg({ type: "Status", status: stat });
 }
 async function refreshPages() {
-  const stat = await store.getLocal("status");
-  if (stat)
-    await sendMsg({ type: "Status", status: stat });
-}
-var openingPrompt;
-async function promptPageOpen() {
-  return hasPage(await browser.tabs.query({}), browser.runtime.getURL("prompt.html"));
+  await sendMsg({
+    type: "Status",
+    status: await store.getLocal("status") ?? {
+      filename: undefined,
+      lastSyncAt: undefined,
+      problems: []
+    }
+  });
 }
 async function openPrompt() {
-  openingPrompt ??= (async () => {
-    try {
-      const url = browser.runtime.getURL("prompt.html");
-      const tab = findPage(await browser.tabs.query({}), url);
-      if (tab)
-        await browser.windows.update(tab.windowId, { focused: true });
-      else
-        await browser.windows.create({
-          url,
-          type: "popup",
-          width: 520,
-          height: 560
-        });
-    } finally {
-      openingPrompt = undefined;
-    }
-  })();
-  await openingPrompt;
+  const win = await browser.windows.create({
+    url: browser.runtime.getURL("prompt.html"),
+    type: "popup",
+    width: 520,
+    height: 560
+  });
+  await refreshPages();
+  return win?.id;
+}
+async function showPrompt(winID, reask) {
+  try {
+    if (reask === "Focus")
+      await browser.windows.update(winID, { focused: true });
+    else
+      await browser.windows.get(winID);
+  } catch {
+    return false;
+  }
+  await refreshPages();
+  return true;
 }
 
-//# debugId=248E70F8A122AB8C64756E2164756E21
+//# debugId=51457DD36D1D290664756E2164756E21
 //# sourceMappingURL=index.js.map

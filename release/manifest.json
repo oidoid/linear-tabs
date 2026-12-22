@@ -5,7 +5,7 @@
   "minimum_chrome_version": "156",
   "homepage_url": "https://github.com/oidoid/linear-tabs/",
   "background": {
-    "service_worker": "dist/worker/index.js",
+    "service_worker": "js/worker/index.js",
     "type": "module"
   },
   "options_ui": {
@@ -29,6 +29,6 @@
     "tabs",
     "tabGroups"
   ],
-  "version": "0.1.2",
-  "version_name": "v0.1.2+20261221T1824Z.2045dda"
+  "version": "0.1.3",
+  "version_name": "v0.1.3+20261222T0602Z.5693205"
 }

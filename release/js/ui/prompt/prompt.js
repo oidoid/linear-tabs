@@ -829,6 +829,21 @@ function formatTime(millis) {
   return `${day} ${weekdays[date.getDay()]} ${clock}`;
 }
 
+// src/worker/confirm-scope.ts
+function confirmScope(confirmation) {
+  const { lines, ...rest } = confirmation;
+  return JSON.stringify({
+    ...rest,
+    lines: lines.filter((ln) => ln.mark !== " ").map((ln) => ({
+      mark: ln.mark,
+      kind: ln.kind,
+      text: ln.mark === "-" && ln.kind !== "Gap" && ln.kind !== "Text" ? undefined : ln.text,
+      winID: "winID" in ln ? ln.winID : undefined,
+      tabID: "tabID" in ln ? ln.tabID : undefined
+    }))
+  });
+}
+
 // src/worker/fire.ts
 function fire(work) {
   return (...args) => void (async () => {
@@ -1007,6 +1022,8 @@ function formatFileStatus(state) {
   const file = { name };
   const when = state.lastSyncAt && formatTime(state.lastSyncAt);
   const last = when ? ` Last synced ${when}.` : "";
+  if (state.lostAccess)
+    return [file, ` lost access: Open File… to pick it again.${last}`];
   if (state.problems.some((problem) => problem.type === "Parse"))
     return [file, ` paused: fix the errors below.${last}`];
   if (state.confirming)
@@ -1235,6 +1252,9 @@ async function showLine(line, focuser) {
   const shown = "tabID" in line ? await focuser.focusTab(line.tabID, line.winID) : "winID" in line ? await focuser.focusWin(line.winID) : true;
   return shown ? undefined : `Already closed: ${line.text}`;
 }
+function activatesButton(key) {
+  return key === "Enter" || key === " ";
+}
 var chromeFocuser = {
   async focusTab(tabID, winID) {
     try {
@@ -1255,76 +1275,74 @@ var chromeFocuser = {
   }
 };
 
-// src/ui/prompt/prompt-state.ts
-function readPromptPage(shown, pending) {
-  if (!pending)
-    return "Close";
-  return JSON.stringify(pending) === JSON.stringify(shown) ? "Answer" : "Reload";
-}
-function activatesButton(key) {
-  return key === "Enter" || key === " ";
-}
-
 // src/ui/prompt/prompt.ts
 var store = Store.open();
-var confirmation = await store.getSession("pendingConfirm");
-if (!confirmation)
+var shown = await store.getSession("pendingConfirm");
+var answered;
+var buttons = [
+  ["yes", true],
+  ["cancel", false]
+];
+if (!shown)
   await closeWin();
 else {
   try {
-    const { question, button } = formatConfirm(confirmation);
-    document.title = `Linear Tabs: ${statusText(question)}`;
-    byID("question").replaceChildren(...statusNodes(question, document));
-    byID("intro").replaceChildren(...statusNodes(formatConfirmIntro(confirmation), document));
-    const changes = byID("changes");
-    const clearing = confirmation.origin.type === "ClearBackups";
-    changes.querySelector("h2").textContent = clearing ? "Backups" : formatChangesLabel(confirmation.closing, confirmation.opening);
-    changes.querySelector(".list").replaceChildren(...clearing ? (await store.queryBackups()).map(renderBackup) : confirmation.lines.length ? confirmation.lines.map(renderLine) : [noChanges(confirmation)]);
-    const others = confirmation.firstApply ? formatOtherItems(confirmation.firstApply) : [];
-    byID("other").hidden = !others.length;
-    byID("other").querySelector("ul").replaceChildren(...others.map((text) => {
-      const item = document.createElement("li");
-      item.textContent = text;
-      return item;
-    }));
-    const yes = byID("yes");
-    yes.textContent = button;
-    yes.className = formatConfirmButtonClass(confirmation);
-    const buttons = [
-      ["yes", true],
-      ["cancel", false]
-    ];
+    await render(shown);
     for (const [id, ok] of buttons) {
       const el = byID(id);
       el.addEventListener("click", fire(async () => {
-        for (const [other] of buttons)
-          byID(other).disabled = true;
-        if (await followPending(confirmation))
-          return;
-        await sendMsg({ type: "ConfirmAnswer", hash: confirmation.hash, ok });
-        await closeWin();
+        answered = confirmScope(shown);
+        enableButtons(false);
+        await sendMsg({ type: "ConfirmAnswer", key: answered, ok });
       }));
-      el.disabled = false;
     }
+    enableButtons(true);
     browser.runtime.onMessage.addListener((msg) => {
       if (isMsg(msg) && msg.type === "Status")
-        fire(async () => await followPending(confirmation))();
+        fire(update)();
     });
   } finally {
     document.body.removeAttribute("data-loading");
   }
 }
-async function followPending(shown) {
-  switch (readPromptPage(shown, await store.getSession("pendingConfirm"))) {
-    case "Answer":
-      return false;
-    case "Reload":
-      location.reload();
-      return true;
-    case "Close":
-      await closeWin();
-      return true;
+async function update() {
+  const pending = await store.getSession("pendingConfirm");
+  if (!pending)
+    return await closeWin();
+  if (JSON.stringify(pending) !== JSON.stringify(shown)) {
+    await render(pending);
+    shown = pending;
   }
+  enableButtons(confirmScope(pending) !== answered);
+}
+function enableButtons(enabled) {
+  for (const [id] of buttons)
+    byID(id).disabled = !enabled;
+}
+async function render(confirmation) {
+  const clearing = confirmation.origin.type === "ClearBackups";
+  const lines = clearing ? (await store.queryBackups()).map(renderBackup) : confirmation.lines.length ? confirmation.lines.map(renderLine) : [noChanges(confirmation)];
+  const { question, button } = formatConfirm(confirmation);
+  document.title = `Linear Tabs: ${statusText(question)}`;
+  byID("question").replaceChildren(...statusNodes(question, document));
+  byID("intro").replaceChildren(...statusNodes(formatConfirmIntro(confirmation), document));
+  const changes = byID("changes");
+  changes.querySelector("h2").textContent = clearing ? "Backups" : formatChangesLabel(confirmation.closing, confirmation.opening);
+  const list = changes.querySelector(".list");
+  const focused = [...list.children].indexOf(document.activeElement);
+  list.replaceChildren(...lines);
+  if (focused >= 0)
+    list.children[focused]?.focus();
+  const others = confirmation.firstApply ? formatOtherItems(confirmation.firstApply) : [];
+  byID("other").hidden = !others.length;
+  byID("other").querySelector("ul").replaceChildren(...others.map((text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+  const yes = byID("yes");
+  yes.textContent = button;
+  yes.className = formatConfirmButtonClass(confirmation);
 }
 function renderLine(line) {
   const clickable = "winID" in line;
@@ -1397,5 +1415,5 @@ function noChanges(confirmation) {
   return el;
 }
 
-//# debugId=41B58D8AAE29E9F464756E2164756E21
+//# debugId=1B34BB5B2C5080C264756E2164756E21
 //# sourceMappingURL=prompt.js.map
