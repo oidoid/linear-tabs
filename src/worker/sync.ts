@@ -12,7 +12,7 @@ import type {Focus} from '../core/schedule.ts'
 import {nextFlushAt} from '../core/schedule.ts'
 import {serialize} from '../core/serialize.ts'
 import {mergeThreeWay} from '../core/three-way.ts'
-import {parseURL} from '../core/url.ts'
+import {isNewTab, parseURL} from '../core/url.ts'
 import {confirmScope} from './confirm-scope.ts'
 import type {FileText} from './file.ts'
 import {hash as hashText} from './file.ts'
@@ -197,6 +197,8 @@ export class Sync {
    * overwrites the file.
    */
   #settling: number = 0
+  /** `#checkBrowser()` ran. */
+  #checkedBrowser: boolean = false
   /** runtime.onStartup fired: this worker came up with the browser. */
   #browserStarted: boolean = false
 
@@ -276,8 +278,9 @@ export class Sync {
   }
 
   /**
-   * Open File…'s regained access: merges, as a reload does, so browser
-   * changes since startup and file edits meanwhile both count. in manual
+   * Open File…'s regained access: merges, as a reload does, so browser and
+   * file changes since access was lost both count. lost since the browser
+   * started, there's no base, so the file wins, as at any start. in manual
    * sync, only matches comments again.
    */
   async regranted(): Promise<void> {
@@ -556,6 +559,7 @@ export class Sync {
     const parsed = parseURL(url)
     if (parsed == null) return
     await this.#lock.run(async () => {
+      await this.#checkBrowser()
       const urls = await this.#store.getSession('urlsByTabID')
       if (urls)
         await this.#store.setSession(
@@ -649,6 +653,9 @@ export class Sync {
     let manualSync: boolean
     try {
       await cleared
+      // before the wait, so whatever syncs first takes the file whole, eg Open
+      // File… regaining access, or the next worker if this one is stopped.
+      if (kind === 'Startup') await this.#store.setLocal('rawBase', undefined)
       manualSync = await this.#manualSync()
       if (kind !== 'Install' || manualSync) await this.#settle()
     } finally {
@@ -657,10 +664,19 @@ export class Sync {
     if (kind === 'Install' && !manualSync)
       return await this.readFromFile('Force')
     if (kind === 'Reload' && this.#browserStarted) return
-    if (manualSync)
+    await this.#readAtStart(kind === 'Startup' ? 'FileWins' : 'Merge')
+  }
+
+  /** a start's sync: a read, or in manual sync, only matching comments. */
+  async #readAtStart(sides: Sides): Promise<void> {
+    if (await this.#manualSync())
       return await this.#locked(async () => await this.#matchFile(undefined))
-    if (kind === 'Reload') return await this.readFromFile('Force')
-    await this.readFromFile('Force', 'Focus', 'Auto', 'FileWins')
+    await this.readFromFile('Force', 'Focus', 'Auto', sides)
+  }
+
+  /** a call, since a field read twice across an await looks constant. */
+  #hasStarted(): boolean {
+    return this.#started
   }
 
   /** waits until session restore stops opening tabs, or the most to wait. */
@@ -692,18 +708,28 @@ export class Sync {
     // no start event clears the session when the extension is re-enabled,
     // even past a browser restart, so tab IDs may now be other tabs'.
     await this.#lock.run(async () => {
+      await this.#checkBrowser()
+      const urlsByTabID = await this.#store.getSession('urlsByTabID')
       const kept = forgetStaleTabs(
         {
           commentsByTabID:
             (await this.#store.getSession('commentsByTabID')) ?? new Map(),
-          urlsByTabID:
-            (await this.#store.getSession('urlsByTabID')) ?? new Map()
+          urlsByTabID: urlsByTabID ?? new Map()
         },
         await this.#strip.querySnap()
       )
       await this.#store.setSession('commentsByTabID', kept.commentsByTabID)
-      await this.#store.setSession('urlsByTabID', kept.urlsByTabID)
+      // left unset until a sync or match sets it: `#awaitsStart()` reads that.
+      if (urlsByTabID)
+        await this.#store.setSession('urlsByTabID', kept.urlsByTabID)
     })
+    if (await this.#awaitsStart()) {
+      await this.#settle()
+      // a late onStartup reads by itself.
+      if (this.#hasStarted()) return
+      // asked again, since eg Open File… may have synced meanwhile.
+      if (await this.#awaitsStart()) return await this.#readAtStart('Merge')
+    }
     if (await this.#manualSync()) {
       await this.#store.setSession('applying', false)
       return
@@ -747,6 +773,9 @@ export class Sync {
       if (changed) return
       // paused by a parse error: the fix merges in the browser's changes.
       if (await this.#store.getSession('paused')) return
+      // not synced since the browser started, so the file wins.
+      if ((await this.#store.getLocal('rawBase')) == null)
+        return await this.#fromFile(file, current)
       const parsed = parse(current.text)
       await this.#toFile(
         file,
@@ -798,8 +827,9 @@ export class Sync {
   async #locked(work: () => Promise<void>): Promise<void> {
     this.#worked = true
     await this.#lock.run(async () => {
-      await this.#store.setSession('syncing', true)
       try {
+        await this.#checkBrowser()
+        await this.#store.setSession('syncing', true)
         await work()
       } catch (err) {
         await this.#report('NotSynced', [
@@ -1156,7 +1186,8 @@ export class Sync {
   /**
    * the file's doc with the browser's changes since the last sync merged in,
    * and the browser's text to back up when a conflict dropped one of them.
-   * with no base, the file wins whole.
+   * with no base, the file wins whole, and any tab it closes but a new tab
+   * counts as dropped, since you may have opened it since the browser started.
    */
   async #mergeBrowser(
     fileDoc: Readonly<Doc>,
@@ -1164,7 +1195,15 @@ export class Sync {
   ): Promise<{doc: Doc; lost: string | undefined}> {
     const rawBase = await this.#store.getLocal('rawBase')
     const baseDoc = rawBase == null ? undefined : parse(rawBase)
-    if (baseDoc?.type !== 'Doc') return {doc: fileDoc, lost: undefined}
+    if (baseDoc?.type !== 'Doc') {
+      const closing = readClosing(snap, fileDoc)
+      return {
+        doc: fileDoc,
+        lost: closing.tabs.some(tab => !isNewTab(tab.url))
+          ? serialize(merge(undefined, snap, new Map(), new Map()))
+          : undefined
+      }
+    }
     const browserDoc = merge(
       baseDoc,
       snap,
@@ -1185,6 +1224,39 @@ export class Sync {
       doc: {...result, eol: fileDoc.eol, eof: fileDoc.eof},
       lost: merged.lost.length ? serialize(browserDoc) : undefined
     }
+  }
+
+  /**
+   * whether a browser start never got to the file, eg its worker was stopped.
+   * a question or a parse error means it did. manual sync keeps no base, so
+   * there it's whether the file's comments were matched.
+   */
+  async #awaitsStart(): Promise<boolean> {
+    if (!(await this.#openFile())) return false
+    if (await this.#manualSync())
+      return (await this.#store.getSession('urlsByTabID')) == null
+    return (
+      (await this.#store.getLocal('rawBase')) == null &&
+      !(await this.#store.getSession('pendingConfirm')) &&
+      !(await this.#store.getSession('paused'))
+    )
+  }
+
+  /**
+   * once per worker, before any other work: forgets what a browser start does,
+   * for one no event reported, eg so a question whose window went with the last
+   * session isn't taken for cancelled, which would unlink the file.
+   */
+  async #checkBrowser(): Promise<void> {
+    if (this.#checkedBrowser || this.#started) return
+    this.#checkedBrowser = true
+    const urlsByTabID = await this.#store.getSession('urlsByTabID')
+    const gapsByWinID = await this.#store.getSession('gapsByWinID')
+    if (!urlsByTabID || !gapsByWinID) return
+    const snap = await this.#strip.querySnap()
+    if (!isNewBrowser({urlsByTabID, gapsByWinID}, snap)) return
+    for (const key of sessionKeys) await this.#store.setSession(key, undefined)
+    await this.#store.setLocal('rawBase', undefined)
   }
 
   /** forgets the file and its state; the options page shows no file. */
@@ -1333,6 +1405,31 @@ export function needsRecheck(
   snap: Readonly<Snap>
 ): boolean {
   return result.type === 'Failed' || readClosing(snap, result).tabs.length > 0
+}
+
+/**
+ * whether Chromium restarted since the last sync with no start event, as when
+ * the extension was off, or none yet, as on a slow start: no tab or window
+ * synced then is still open. IDs count on past a restart rather than starting
+ * over, and `onTabURL()` saves a tab opened since, so replacing every tab isn't
+ * a restart.
+ */
+export function isNewBrowser(
+  synced: {
+    readonly urlsByTabID: ReadonlyMap<number, string>
+    readonly gapsByWinID: ReadonlyMap<number, unknown>
+  },
+  snap: Readonly<Snap>
+): boolean {
+  return (
+    synced.urlsByTabID.size > 0 &&
+    snap.wins.length > 0 &&
+    !snap.wins.some(
+      win =>
+        synced.gapsByWinID.has(win.id) ||
+        win.tabs.some(tab => synced.urlsByTabID.has(tab.id))
+    )
+  )
 }
 
 /**

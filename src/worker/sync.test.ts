@@ -23,6 +23,7 @@ import type {Confirmation} from './store.ts'
 import {
   fileAskHash,
   isApproved,
+  isNewBrowser,
   Lock,
   lostAccessStatus,
   needsRecheck,
@@ -2406,6 +2407,180 @@ test(
   }
 )
 
+for (const count of [3, 12])
+  test(
+    `startup: Open File… allowing the file again after a restart to one new ` +
+      `tab opens its ${count} tabs, rather than emptying it`,
+    async () => {
+      const {env, text} = await newRestartEnv(count)
+      env.file.access = false
+      const worker = env.restartWorker()
+      await worker.start('Startup', Promise.resolve())
+      expect(env.file.text).toBe(text)
+      env.file.access = true
+      await worker.regranted()
+      if (count > 10) {
+        expect(env.asked.length).toBe(1)
+        expect(env.file.text).toBe(text)
+        await worker.answer(confirmScope(env.asked[0]!), true)
+      }
+      expect(env.urls()).toStrictEqual(toURLs(count))
+      expect(readURLs(env.file.text)).toStrictEqual(toURLs(count))
+    }
+  )
+
+for (const next of ['Resume', 'Flush', 'Regranted'] as const)
+  test(
+    `startup: a worker stopped while session restore settles, then ${next}, ` +
+      'still reads the file',
+    async () => {
+      const {env} = await newRestartEnv(3)
+      await stopWhileSettling(env)
+      const worker = env.restartWorker()
+      await worker.onBrowserEvent()
+      if (next === 'Resume') await worker.resume()
+      else if (next === 'Flush') await worker.flush()
+      else await worker.regranted()
+      expect(env.urls()).toStrictEqual(toURLs(3))
+      expect(readURLs(env.file.text)).toStrictEqual(toURLs(3))
+    }
+  )
+
+test(
+  'startup: a worker resuming before a slow start is reported, with a change ' +
+    'left from the last session, reads the file',
+  async () => {
+    const {env} = await newRestartEnv(3)
+    env.session.set('dirty', true)
+    const worker = env.restartWorker()
+    await worker.resume()
+    await worker.flush()
+    expect(env.urls()).toStrictEqual(toURLs(3))
+    env.session.clear()
+    await worker.start('Startup', Promise.resolve())
+    expect(env.urls()).toStrictEqual(toURLs(3))
+    expect(readURLs(env.file.text)).toStrictEqual(toURLs(3))
+  }
+)
+
+for (const first of ['Resume', 'Focus', 'TabURL'] as const)
+  test(
+    'resume: the extension turned on again after a restart drops the ' +
+      `question left from before, and reads the file, ${first} first`,
+    async () => {
+      const env = new Env('https://a/ A\n', 'https://a/ A\n', 'Confirm')
+      await env.sync.readFromFile('Force')
+      env.file.edit(toText(12), Date.now() + 1_000)
+      await env.sync.readFromFile('Force')
+      expect(env.asked.length).toBe(1)
+      await restartToNewTab(env)
+      env.closePrompt()
+      const worker = env.restartWorker()
+      const win = env.browser.wins[0]!
+      if (first === 'Focus') await worker.onFocusChanged(win.id)
+      if (first === 'TabURL')
+        await worker.onTabURL(win.tabs[0]!.id, 'chrome://newtab/')
+      await worker.resume()
+      expect(env.local.has('handle')).toBe(true)
+      expect(env.asked.length).toBe(2)
+      expect(env.file.text).toBe(toText(12))
+    }
+  )
+
+test(
+  'resume: replacing every tab while no worker ran, in the same session, is ' +
+    'written',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    const old = env.browser.wins[0]!.tabs[0]!.id
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+    await env.browser.closeTabs([old])
+    const worker = env.restartWorker()
+    await worker.onTabURL(env.browser.wins[0]!.tabs[0]!.id, 'https://b/')
+    await worker.onBrowserEvent()
+    await worker.resume()
+    await worker.flush()
+    expect(env.urls()).toStrictEqual(['https://b/'])
+    expect(env.file.text).toBe('https://b/\n')
+  }
+)
+
+test(
+  'startup: Open File… allowing the file again backs up a tab opened since, ' +
+    'which the file closes',
+  async () => {
+    const {env} = await newRestartEnv(3)
+    env.file.access = false
+    const worker = env.restartWorker()
+    await worker.start('Startup', Promise.resolve())
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+    await worker.onBrowserEvent()
+    env.file.access = true
+    await worker.regranted()
+    expect(env.urls()).toStrictEqual(toURLs(3))
+    expect(env.backups.some(text => text.includes('https://new/'))).toBe(true)
+  }
+)
+
+test(
+  'startup: a worker stopped while session restore settles, over a file that ' +
+    "doesn't parse, reads the file whole once it's fixed",
+  async () => {
+    const {env} = await newRestartEnv(3)
+    env.file.edit('work\n', Date.now() + 1_000)
+    await stopWhileSettling(env)
+    const worker = env.restartWorker()
+    await worker.resume()
+    expect(env.problems()).toStrictEqual(['Parse 1 E1 work'])
+    await worker.onBrowserEvent()
+    await worker.flush()
+    expect(env.file.text).toBe('work\n')
+    env.file.edit(toText(3), Date.now() + 2_000)
+    await env.restartWorker().readFromFile('IfChanged')
+    expect(env.urls()).toStrictEqual(toURLs(3))
+  }
+)
+
+test(
+  'manual sync: a worker stopped while session restore settles still matches ' +
+    "the file's comments, for the next Write File…",
+  async () => {
+    const env = await newManualSyncEnv(
+      'https://a/ A\n',
+      'https://a/ A\n  note\n'
+    )
+    await stopWhileSettling(env)
+    const worker = env.restartWorker()
+    await worker.resume()
+    env.browser.wins[0]!.tabs[0]!.url = 'https://a2/'
+    await worker.write()
+    await worker.answer(confirmScope(env.asked.at(-1)!), true)
+    expect(env.file.text).toBe('https://a2/ A\n  note\n')
+  }
+)
+
+for (const row of [
+  {name: 'no synced tab or window open', tabs: [1, 2], wins: [7], want: true},
+  {name: 'a synced tab open', tabs: [1, 3], wins: [7], want: false},
+  {name: 'a synced window open', tabs: [1, 2], wins: [8], want: false},
+  {name: 'nothing synced', tabs: [], wins: [], want: false}
+])
+  test(`isNewBrowser(): ${row.name}`, async () => {
+    const browser = FakeBrowser.of('https://a/ A\n')
+    browser.wins[0]!.id = 8
+    browser.wins[0]!.tabs[0]!.id = 3
+    expect(
+      isNewBrowser(
+        {
+          urlsByTabID: new Map(row.tabs.map(id => [id, 'https://a/'])),
+          gapsByWinID: new Map(row.wins.map(id => [id, []]))
+        },
+        await browser.querySnap()
+      )
+    ).toBe(row.want)
+  })
+
 test(
   'resume: a worker stopped mid-write writes the browser change again, ' +
     'rather than reverting it',
@@ -2843,4 +3018,44 @@ test(
 /** every tab's ID, in order. */
 function tabIDs(env: Readonly<Env>): number[] {
   return env.browser.wins.flatMap(win => win.tabs.map(tab => tab.id))
+}
+
+function readURLs(text: string): string[] {
+  return text.split('\n').flatMap(ln => (ln ? [ln.split(' ')[0]!] : []))
+}
+
+/** Chromium restarted to one new tab: every old tab and window ID is gone. */
+async function restartToNewTab(env: Readonly<Env>): Promise<void> {
+  const win = env.browser.wins[0]!
+  const old = win.tabs.map(tab => tab.id)
+  await env.browser.createTab(win.id, 'chrome://newtab/')
+  await env.browser.closeTabs(old)
+  win.id += 1_000
+}
+
+/** a browser start whose worker is stopped before session restore settles. */
+async function stopWhileSettling(env: Env): Promise<void> {
+  env.session.clear()
+  // never settles within the test, as a stopped worker's timer never fires.
+  void env.restartWorker(60_000).start('Startup', Promise.resolve())
+  await Bun.sleep(0)
+}
+
+/** count tabs synced, then a restart to one new tab, with no event yet. */
+async function newRestartEnv(count: number): Promise<{env: Env; text: string}> {
+  const text = toText(count)
+  const env = new Env(text, text, 'Confirm')
+  await env.sync.readFromFile('Force')
+  await restartToNewTab(env)
+  return {env, text}
+}
+
+function toText(count: number): string {
+  return toURLs(count)
+    .map(url => `${url} T\n`)
+    .join('')
+}
+
+function toURLs(count: number): string[] {
+  return Array.from({length: count}, (_, i) => `https://t${i}/`)
 }
