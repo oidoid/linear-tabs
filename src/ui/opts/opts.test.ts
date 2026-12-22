@@ -174,7 +174,8 @@ test(
       'Read File…',
       'Write File…',
       'Unlink File',
-      'Clear Backups…'
+      'Clear Backups…',
+      'Show Question'
     ])
     expect(await labels('prompt.html')).toStrictEqual(['Cancel', 'Apply'])
   }

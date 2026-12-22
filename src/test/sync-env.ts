@@ -222,6 +222,8 @@ export class Env {
    * not.
    */
   readonly prompts: ('Open' | Reask)[] = []
+  /** whether a question waited when open pages last read it. */
+  pagesWait: boolean = false
   /** how many prompt windows fail to open, as when `windows.create()` throws. */
   failedOpens: number = 0
   readonly backups: string[]
@@ -349,6 +351,11 @@ export class Env {
           if (!this.#promptOpen || winID !== this.#promptWinID) return false
           this.#showPrompt(reask)
           return true
+        },
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        refreshPages: async () => {
+          this.pagesWait = this.session.has('pendingConfirm')
         }
       },
       // fakes an async API.

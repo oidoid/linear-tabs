@@ -9,6 +9,14 @@ export type WinInfo = {
   incognito: boolean
 }
 
+/** what the worker reads of the prompt window's tab. */
+export type TabInfo = {
+  id?: number | undefined
+  url?: string | undefined
+  /** where it's going, until the page commits. */
+  pendingUrl?: string | undefined
+}
+
 /**
  * every window type, for windows.getAll() and its events, which otherwise
  * report only normal and popup windows: an app or DevTools window never
@@ -89,6 +97,19 @@ export class WinWatch {
     await this.#ready
     return this.#ignored.has(winID)
   }
+}
+
+/**
+ * the prompt window's tab when it no longer shows the prompt page: disabling
+ * the extension leaves the window open on a new tab page.
+ */
+export function findLostTab(
+  tabs: readonly Readonly<TabInfo>[],
+  promptURL: string
+): number | undefined {
+  const tab = tabs[0]
+  // a tab on its way elsewhere still has the old page's URL.
+  return (tab?.pendingUrl ?? tab?.url) === promptURL ? undefined : tab?.id
 }
 
 function isIgnoredWin(win: Readonly<WinInfo>): boolean {

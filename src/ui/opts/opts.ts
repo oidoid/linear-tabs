@@ -129,16 +129,28 @@ byID('clear-backups').addEventListener(
   'click',
   fire(async () => await sendMsg({type: 'ClearBackups'}))
 )
+byID('show-question').addEventListener(
+  'click',
+  fire(async () => {
+    await sendMsg({type: 'ShowQuestion'})
+    // even if no worker answered, a question no longer waiting unblocks the page.
+    await renderWaiting()
+  })
+)
 // a plain listener: an async one returns a promise, which Chromium takes as a
 // reply, so another page could answer a sendMsg() before the worker.
 browser.runtime.onMessage.addListener((msg: unknown) => {
-  if (isMsg(msg) && msg.type === 'Status') void render()
+  if (!isMsg(msg) || msg.type !== 'Status') return
+  void renderWaiting()
+  void render()
 })
 try {
-  await render()
+  await Promise.all([renderWaiting(), render()])
 } finally {
   // shown once rendered, so the page first paints at its final layout.
   document.body.removeAttribute('data-loading')
+  // a hidden button can't take the focus as the dialog opens.
+  if (byID<HTMLDialogElement>('waiting').open) byID('show-question').focus()
 }
 
 /** View File's text, under the whole list of file buttons. */
@@ -191,6 +203,19 @@ async function pick(handle: FileSystemFileHandle): Promise<void> {
     async () => await sendMsg(msg)
   )
   await render()
+}
+
+/**
+ * blocks the page with a dialog while a question waits. apart from `render()`,
+ * and with nothing awaited after the read, so a slow or failed render never
+ * leaves the page blocked.
+ */
+async function renderWaiting(): Promise<void> {
+  const waiting = (await store.getSession('pendingConfirm')) != null
+  const dialog = byID<HTMLDialogElement>('waiting')
+  if (waiting === dialog.open) return
+  if (waiting) dialog.showModal()
+  else dialog.close()
 }
 
 async function render(): Promise<void> {

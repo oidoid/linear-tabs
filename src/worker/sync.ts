@@ -64,6 +64,8 @@ export type SyncUI = {
    * when it's gone, eg closed by its X.
    */
   showPrompt(winID: number, reask: Reask): Promise<boolean>
+  /** has open pages read the pending question again. */
+  refreshPages(): Promise<void>
 }
 
 /**
@@ -500,9 +502,11 @@ export class Sync {
 
   /**
    * stores the question and shows it: in a new prompt window, or the one
-   * open, brought forward unless a Check read the same question again. a
-   * window gone while a question waits was closed by its X, so this cancels
-   * that question instead, and asks nothing until the next read.
+   * open, brought forward unless a Check read the same question again. one it
+   * can't replace stays instead, and is brought forward. a window gone while a
+   * question waits was closed by its X, so this cancels that question instead,
+   * and asks nothing until the next read, unless a file's question took over a
+   * button's: a browser start may not read again until a tab changes.
    */
   async #ask(
     confirmation: Readonly<Confirmation>,
@@ -510,7 +514,8 @@ export class Sync {
   ): Promise<void> {
     const pending = await this.#store.getSession('pendingConfirm')
     const winID = await this.#store.getSession('promptWinID')
-    await this.#store.setSession('pendingConfirm', confirmation)
+    if (!pending || replaces(confirmation.origin, pending.origin))
+      await this.#store.setSession('pendingConfirm', confirmation)
     if (winID != null) {
       const same =
         pending?.origin.type === confirmation.origin.type &&
@@ -519,9 +524,34 @@ export class Sync {
       // forgotten before opening another, so if that fails, the gone
       // window's close event cancels nothing.
       await this.#store.setSession('promptWinID', undefined)
-      if (pending) return await this.#cancel(pending)
+      if (pending) {
+        await this.#cancel(pending)
+        if (
+          !cancelUnlinks(confirmation.origin) ||
+          cancelUnlinks(pending.origin)
+        )
+          return
+        await this.#store.setSession('pendingConfirm', confirmation)
+      }
     }
     await this.#store.setSession('promptWinID', await this.#ui.openPrompt())
+  }
+
+  /**
+   * the options page's Show Question: brings the waiting question's window
+   * forward, or opens another if it's gone, so the question can always be
+   * answered. with none waiting, has the page catch up.
+   */
+  async showQuestion(): Promise<void> {
+    await this.#locked(async () => {
+      if (!(await this.#store.getSession('pendingConfirm')))
+        return await this.#ui.refreshPages()
+      const winID = await this.#store.getSession('promptWinID')
+      if (winID != null && (await this.#ui.showPrompt(winID, 'Focus'))) return
+      // forgotten first, as in #ask().
+      await this.#store.setSession('promptWinID', undefined)
+      await this.#store.setSession('promptWinID', await this.#ui.openPrompt())
+    })
   }
 
   /**
@@ -529,12 +559,9 @@ export class Sync {
    * Cancel unlinks the file, and any other changes nothing (readme: Safety).
    */
   async #cancel(confirmation: Readonly<Confirmation>): Promise<void> {
-    if (
-      confirmation.origin.type === 'Edit' ||
-      confirmation.origin.type === 'FirstApply'
-    )
-      return await this.#unlink()
+    if (cancelUnlinks(confirmation.origin)) return await this.#unlink()
     await this.#store.setSession('pendingConfirm', undefined)
+    await this.#ui.refreshPages()
   }
 
   /**
@@ -671,6 +698,8 @@ export class Sync {
       // before the wait, so whatever syncs first takes the file whole, eg Open
       // File… regaining access, or the next worker if this one is stopped.
       if (kind === 'Startup') await this.#store.setLocal('rawBase', undefined)
+      // a page restored with the browser may show the last session's question.
+      await this.#ui.refreshPages()
       manualSync = await this.#manualSync()
       if (kind !== 'Install' || manualSync) await this.#settle()
     } finally {
@@ -1255,7 +1284,7 @@ export class Sync {
 
   /**
    * whether a browser start never got to the file, eg its worker was stopped.
-   * a question or a parse error means it did. manual sync keeps no base, so
+   * a file's question or a parse error means it did. manual sync keeps no base, so
    * there it's whether the file's comments were matched.
    */
   async #awaitsStart(): Promise<boolean> {
@@ -1264,7 +1293,7 @@ export class Sync {
       return (await this.#store.getSession('urlsByTabID')) == null
     return (
       (await this.#store.getLocal('rawBase')) == null &&
-      !(await this.#store.getSession('pendingConfirm')) &&
+      fileAskHash(await this.#store.getSession('pendingConfirm')) == null &&
       !(await this.#store.getSession('paused'))
     )
   }
@@ -1284,6 +1313,7 @@ export class Sync {
     if (!isNewBrowser({urlsByTabID, gapsByWinID}, snap)) return
     for (const key of sessionKeys) await this.#store.setSession(key, undefined)
     await this.#store.setLocal('rawBase', undefined)
+    await this.#ui.refreshPages()
   }
 
   /** forgets the file and its state; the options page shows no file. */
@@ -1405,6 +1435,27 @@ export function fileAskHash(
   return pending && fileSideOrigins.has(pending.origin.type)
     ? pending.hash
     : undefined
+}
+
+/**
+ * whether a new question replaces the one waiting. a file edit's or first
+ * apply's always does, since the file is safe only while its question waits,
+ * and the button's question it drops changed nothing. a button's replaces only
+ * a waiting one it asks again, eg as tabs change.
+ */
+export function replaces(
+  next: Readonly<ConfirmOrigin>,
+  waiting: Readonly<ConfirmOrigin>
+): boolean {
+  if (cancelUnlinks(next)) return true
+  if (next.type === 'Restore' && waiting.type === 'Restore')
+    return next.backupID === waiting.backupID
+  return next.type === waiting.type
+}
+
+/** whether a file change asked, not a button: its Cancel unlinks the file. */
+function cancelUnlinks(origin: Readonly<ConfirmOrigin>): boolean {
+  return origin.type === 'Edit' || origin.type === 'FirstApply'
 }
 
 /**

@@ -23,6 +23,8 @@ export type Msg =
    * again.
    */
   | {type: 'EndManualSync'}
+  /** Show Question, on the dialog blocking the options page. */
+  | {type: 'ShowQuestion'}
   | {
       type: 'ConfirmAnswer'
       /**
