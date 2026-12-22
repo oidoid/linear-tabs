@@ -1,4 +1,5 @@
 import type {BackupChange} from '../core/backup-change.ts'
+import type {ListLine} from '../core/listing.ts'
 import {formatTime} from '../core/time.ts'
 import type {
   Change,
@@ -264,6 +265,18 @@ export function formatNoChanges(
   if (firstApply && firstApply.moves + firstApply.pins + firstApply.groups)
     return 'Nothing opens or closes.'
   return "No changes: the browser wouldn't change."
+}
+
+/**
+ * a listed line's mark in words, for screen readers, which may skip a - or say
+ * only "right arrow"; undefined for an unchanged line.
+ */
+export function formatMark(line: Readonly<ListLine>): string | undefined {
+  if (line.mark === ' ') return
+  if (line.mark === '→') return 'moves here'
+  const shows = line.kind === 'Tab' || line.kind === 'Window'
+  if (line.mark === '-') return shows ? 'closes' : 'removed'
+  return shows ? 'opens' : 'added'
 }
 
 /** the yes button's classes: red for Clear Backups…, blue for the rest. */

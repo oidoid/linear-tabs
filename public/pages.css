@@ -12,6 +12,7 @@
   --error-fill: #fee7e6;
   --added: #14866d;
   --added-fill: #dcf3ec;
+  --moved-fill: #eaf3ff;
   /* destructive red, darker on hover and focus; white text on each
      passes 4.5:1. */
   --destructive: #d73333;
@@ -33,6 +34,7 @@
     --error-fill: #3b1f1d;
     --added: #3cbd9e;
     --added-fill: #173029;
+    --moved-fill: #1f2a44;
   }
 }
 /* hidden, not display: none, so the layout is computed but unpainted until the
@@ -137,11 +139,17 @@ button:disabled {
 .line.open {
   background: var(--added-fill);
 }
+.line.move {
+  background: var(--moved-fill);
+}
 .line.close .mark {
   color: var(--error);
 }
 .line.open .mark {
   color: var(--added);
+}
+.line.move .mark {
+  color: var(--primary);
 }
 .line.context,
 .line.gap {
