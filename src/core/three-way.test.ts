@@ -1,4 +1,5 @@
 import {expect, test} from 'bun:test'
+import {parse} from './parse.ts'
 import {mergeThreeWay, readUnits} from './three-way.ts'
 
 /** merges texts; lost lists each dropped browser change as its lines. */
@@ -77,6 +78,20 @@ for (const name of ['Work: Q3', 'Work:\tQ3', 'Work:\u00a0Q3', 'Work:'])
       text: browser.replace('/ A', '/ A\n    note'),
       lost: []
     })
+  })
+
+// the parser ends a URL at a space or tab only, so one with other whitespace in
+// it is a group name. the merge must agree, or the group merges as one tab.
+for (const space of ['\u00a0', '\u2003', '\u3000', '\ufeff'])
+  test(`three-way: a URL with U+${space.charCodeAt(0).toString(16)} in it is a heading, as parsed`, () => {
+    const text = `https://a.example/${space}b\n  https://c.example/ C\n`
+    const result = parse(text)
+    const node = result.type === 'Doc' ? result.wins[0]?.nodes[0] : undefined
+    expect(node?.type).toBe('Group')
+    expect(readUnits(lines(text)).map(unit => unit.kind)).toStrictEqual([
+      'Heading',
+      'Tab'
+    ])
   })
 
 test('three-way: closing two tabs while the file edits one closes the other', () => {
