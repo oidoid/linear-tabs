@@ -59,6 +59,9 @@ export async function readFocusedWinID(
  * reads the file. while Chromium has focus, each poll also stats the file,
  * so a save landing just after the return, eg an editor saving as it loses
  * focus, applies too. the event stays as the fast path where it fires.
+ *
+ * TODO: delete the poll once Chromium's fix ships, in 162 at the earliest
+ * (https://chromium-review.googlesource.com/c/chromium/src/+/9005018).
  */
 export class FocusPoll {
   readonly #deps: FocusPollDeps
