@@ -29,6 +29,23 @@ for (const text of [
   })
 
 for (const [text, want] of [
+  ['Work:', undefined],
+  ['data:', undefined],
+  // `URL` reads these as file:/// and work:.
+  ['File:', undefined],
+  ['Work:\u0001', undefined],
+  ['data:,', 'data:,'],
+  ['about:blank', 'about:blank'],
+  ['Todo:later', 'todo:later'],
+  ['localhost:3000', 'localhost:3000']
+] as const)
+  test(`url: ${JSON.stringify(text)} is${want ? '' : ' not'} a URL`, () => {
+    expect(URL.canParse(text)).toBe(true)
+    expect(parseURL(text)).toBe(want)
+    expect(isURL(text)).toBe(want != null)
+  })
+
+for (const [text, want] of [
   ['chrome://settings', 'chrome://settings/'],
   ['chrome://settings?a=1', 'chrome://settings/?a=1'],
   ['edge://settings', 'edge://settings/'],

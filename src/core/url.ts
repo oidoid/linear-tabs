@@ -27,7 +27,7 @@ export function isNewTab(url: string): boolean {
 
 /** whether text is a URL the format accepts: no whitespace, and parseable. */
 export function isURL(text: string): boolean {
-  return !/\s/.test(text) && URL.canParse(text)
+  return !/\s/.test(text) && parseURL(text) != null
 }
 
 /**
@@ -46,7 +46,8 @@ const chromiumSchemes: ReadonlySet<string> = new Set([
 
 /**
  * normalized form, with whitespace percent-encoded so the URL fits on a tab
- * line, or undefined if it doesn't parse.
+ * line, or undefined if it doesn't parse or is only a scheme, eg `Work:`,
+ * which is a group name.
  */
 export function parseURL(text: string): string | undefined {
   // encode first, since the parser strips leading and trailing spaces.
@@ -56,6 +57,9 @@ export function parseURL(text: string): string | undefined {
   )
   if (!URL.canParse(encoded)) return
   const url = new URL(encoded)
+  // `File:` is only a scheme too, though `URL` reads it as file:///.
+  if (url.href === url.protocol || encoded.toLowerCase() === url.protocol)
+    return
   // so a typed chrome://settings matches the chrome://settings/ Chromium
   // reports.
   if (chromiumSchemes.has(url.protocol) && url.host && !url.pathname)

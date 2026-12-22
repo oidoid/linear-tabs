@@ -68,6 +68,16 @@ test('three-way: edits to neighboring tabs both apply', () => {
   })
 })
 
+test('three-way: Work: Q3 is a heading, so edits to its tabs merge', () => {
+  const named = base.replace('Work', 'Work: Q3')
+  const file = named.replace('/ A', '/ A\n    note')
+  const browser = named.replace('  https://b.example/ B\n', '')
+  expect(merge3(named, file, browser)).toStrictEqual({
+    text: browser.replace('/ A', '/ A\n    note'),
+    lost: []
+  })
+})
+
 test('three-way: closing two tabs while the file edits one closes the other', () => {
   const tabs = 'https://a/ A\nhttps://b/ B\nhttps://c/ C\n'
   const file = 'https://a/ A\nhttps://b/ B\n  keep\nhttps://c/ C\n'

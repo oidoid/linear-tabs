@@ -284,6 +284,10 @@ test(
     const names = [
       'Work:',
       'Todo: later',
+      'File: taxes',
+      'Todo:later',
+      'localhost:3000',
+      'C:\\dev',
       'https://x.example/ notes',
       'Pin',
       'a\\b',
@@ -301,8 +305,12 @@ test(
     )
     const text = serialize(merge(undefined, snap, new Map(), new Map()))
     expect(text.split('\n').filter(ln => !ln.startsWith(' '))).toStrictEqual([
-      'Work\\:',
-      'Todo\\: later',
+      'Work:',
+      'Todo: later',
+      'File: taxes',
+      'Todo\\:later',
+      'localhost\\:3000',
+      'C\\:\\\\dev',
       'https\\://x.example/ notes',
       '\\Pin',
       'a\\\\b',
@@ -317,6 +325,12 @@ test(
     ).toStrictEqual(names.map(name => [name, false]))
   }
 )
+
+test('writing: group escapes: one no longer needed is kept', async () => {
+  expect(
+    await write('Work\\: Q3\n  https://a/ A\n', 'Work: Q3\n  https://a/ A2\n')
+  ).toBe('Work\\: Q3\n  https://a/ A2\n')
+})
 
 test(
   'writing: group escapes: an ordinary group named pin that becomes first ' +
