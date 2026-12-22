@@ -1452,8 +1452,13 @@ test(
     const prompt = await attachPrompt()
     await waitForBlocked(true)
     const question = await confirmText(prompt)
-    // the mouse can't reach the button, and a click sent anyway asks nothing.
+    // the mouse can't reach the button, and Escape can't dismiss the dialog,
+    // even twice, since a page can stop only the first. checked before the next
+    // status, which would open it again.
     await chromium.click(chromium.page, '#clear-backups')
+    for (let i = 0; i < 2; i++) await chromium.pressEscape(chromium.page)
+    expect(await isBlocked()).toBe(true)
+    // a click sent anyway asks nothing.
     await chromium.sendMsg({type: 'ClearBackups'})
     await settle()
     expect(await isBlocked()).toBe(true)
