@@ -8,6 +8,8 @@ import {fmtReading} from './reading.ts'
  * in source: `⇥` a tab, `␣` a space, `␍` at a line's end a CR LF ending, and
  * `␄` at the end no final newline. every other line ends with LF, and the
  * first line break, after the backtick, is dropped. backslashes are literal.
+ * text can sit at its code's indent: the closing backtick's is cut from every
+ * line.
  */
 export function tabs(strings: TemplateStringsArray): string {
   // Bun 1.4.5's raw strings escape non-ASCII characters as \uXXXX, so
@@ -16,7 +18,8 @@ export function tabs(strings: TemplateStringsArray): string {
     /\\u([0-9a-fA-F]{4})/g,
     (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))
   )
-  return readMarkers(raw.replace(/^\n/, ''))
+  const indent = /\n( *)$/.exec(raw)?.[1] ?? ''
+  return readMarkers(raw.replaceAll(`\n${indent}`, '\n').replace(/^\n/, ''))
 }
 
 /** turns markers into the characters they stand for. */

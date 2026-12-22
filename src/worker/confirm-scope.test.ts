@@ -96,25 +96,27 @@ test(
   "confirm: an answer names a question rebuilt with a moving tab's new " +
     'title, but not one that moves another tab',
   () => {
-    const moving = (tabID: number, title: string): Confirmation => ({
-      ...edit,
-      lines: [
-        {mark: '+', kind: 'Window', indent: '', text: `Window - ${title}`},
-        {
-          mark: '→',
-          kind: 'Tab',
-          indent: '  ',
-          text: `https://m.test/ ${title}`,
-          winID: 1,
-          tabID
-        }
-      ]
-    })
-    expect(confirmScope(moving(12, 'M (1)'))).toBe(
-      confirmScope(moving(12, 'M'))
-    )
-    expect(confirmScope(moving(13, 'M'))).not.toBe(
-      confirmScope(moving(12, 'M'))
-    )
+    for (const mark of ['→', '↔', '←'] as const) {
+      const moving = (tabID: number, title: string): Confirmation => ({
+        ...edit,
+        lines: [
+          {mark: '+', kind: 'Window', indent: '', text: `Window - ${title}`},
+          {
+            mark,
+            kind: 'Tab',
+            indent: '  ',
+            text: `https://m.test/ ${title}`,
+            winID: 1,
+            tabID
+          }
+        ]
+      })
+      expect(confirmScope(moving(12, 'M (1)'))).toBe(
+        confirmScope(moving(12, 'M'))
+      )
+      expect(confirmScope(moving(13, 'M'))).not.toBe(
+        confirmScope(moving(12, 'M'))
+      )
+    }
   }
 )

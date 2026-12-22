@@ -61,7 +61,7 @@ export type Op =
     }
   | {type: 'CloseTabs'; tabs: TabRef[]}
 
-/** what a file edit would close, for the confirmation (readme: Safety). */
+/** what a file edit would close, for the confirmation. */
 export type Closing = {
   tabs: TabSnap[]
   wins: WinCount[]
@@ -355,7 +355,7 @@ export function readClosing(snap: Readonly<Snap>, doc: Readonly<Doc>): Closing {
   return {tabs, wins}
 }
 
-/** what a file edit would open: tabs and windows (readme: Safety). */
+/** what a file edit would open: tabs and windows. */
 export type Opening = {
   tabs: Tab[]
   wins: WinCount[]
@@ -383,44 +383,14 @@ export function readOpening(snap: Readonly<Snap>, doc: Readonly<Doc>): Opening {
 }
 
 /**
- * the changes a confirm lists as counts: they have no URL list of their own.
- */
-export type OtherChanges = {
-  /** existing tabs that change place, a moved group's included. */
-  moves: number
-  /** existing tabs pinned or unpinned. */
-  pins: number
-  /** tabs grouped or ungrouped, and groups renamed. */
-  groups: number
-}
-
-/**
- * counts what a change does besides open and close, for a confirm's summary.
- * moves come from the snap and doc, not the ops, since diff moves every tab
- * of a window it touches, even ones already in place.
- */
-export function readOtherChanges(
-  snap: Readonly<Snap>,
-  doc: Readonly<Doc>,
-  ops: readonly Op[]
-): OtherChanges {
-  let pins = 0
-  let groups = 0
-  for (const op of ops) {
-    if (op.type === 'SetPinned' && typeof op.tab === 'number') pins++
-    else if (op.type === 'Group') groups += op.tabs.length
-    else if (op.type === 'Ungroup') groups += op.tabIDs.length
-    else if (op.type === 'SetGroupTitle') groups++
-  }
-  return {moves: countMoves(snap, doc), pins, groups}
-}
-
-/**
  * existing tabs that change place: each that changes window, plus the fewest
  * within a window that must move for the rest to keep their order. opens,
- * closes, and one tab moving past others don't count the others.
+ * closes, and one tab moving past others don't count the others. a confirm
+ * counts these, since its list has no line for a tab that only changes order.
+ * they come from the snap and doc, not the ops, since diff moves every tab of a
+ * window it touches, even ones already in place.
  */
-function countMoves(snap: Readonly<Snap>, doc: Readonly<Doc>): number {
+export function countMoves(snap: Readonly<Snap>, doc: Readonly<Doc>): number {
   const matching = match(doc, snap)
   const was = new Map<TabSnap, {winID: number; index: number}>()
   for (const winSnap of snap.wins)
