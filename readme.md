@@ -111,12 +111,11 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 | A window, tab, or tab group changes                 | Writes the file 500 ms after the last change, at most once a second.                       |
 | Chromium loses focus                                | Writes a pending change.                                                                   |
 | Any Chromium window gains focus                     | Checks the file's modified time and size, and reads and applies it only if either changed. |
-| Every second while Chromium has focus               | Checks the file the same way, so a save landing just after you return still applies.       |
+| Every second while a file syncs, focused or not     | Asks Chromium which window has focus, and handles a change of focus as above.              |
+| Then, only if Chromium has focus                    | Checks the file the same way, so a save landing just after you return still applies.       |
 | Browser startup, extension reload, or a file picked | Reads the file.                                                                            |
 
 None of these happen while **Manual syncs only.** is checked.
-
-Chromium reports focus changes only while its address bar, not a page, has focus: with a page focused, leaving for another app reports nothing, so returning reports nothing either ([issue 41116352](https://issues.chromium.org/issues/41116352), open since 2014). So while a file syncs, Linear Tabs also asks Chromium every second which window has focus, and acts on a change it missed within that second. Polling keeps the extension's worker running, which costs about 18 MB of memory and 0.3% of a CPU core.
 
 ## Develop
 
