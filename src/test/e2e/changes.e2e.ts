@@ -1,7 +1,7 @@
 // what reaches the file, and what doesn't, in one headless Chromium that every
 // test shares. each test starts by syncing its own file.
 import {afterAll, beforeAll, expect, test} from 'bun:test'
-import {debounceMillis, minWriteGapMillis} from '../../core/schedule.ts'
+import {debounceMillis, minWriteGapMillis} from '../../worker/throttle.ts'
 import {Chromium, waitFor} from './chromium.ts'
 
 /**

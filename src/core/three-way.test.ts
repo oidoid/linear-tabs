@@ -230,7 +230,7 @@ test('three-way: units: a tab with its comments, a heading, or a blank', () => {
     {kind: 'Heading', lines: ['Work:']},
     {kind: 'Tab', lines: ['  https://d/']},
     {kind: 'Tab', lines: ['data:', '  note']},
-    {kind: 'Blank', lines: ['']},
+    {kind: 'Heading', lines: ['']},
     {kind: 'Tab', lines: ['  https://c/']}
   ])
 })
@@ -396,6 +396,55 @@ for (const [name, base, file, browser, want] of [
     'G\n  https://b/\nhttps://c/\n',
     'G\n  https://a/\nhttps://c/\nhttps://new/\n',
     'https://c/\nhttps://new/\n'
+  ],
+  [
+    'an unnamed group whose tabs were closed, some by each side, goes, without splitting its window',
+    'https://x/\n\n  https://a/\n  https://b/\nhttps://y/\n',
+    'https://x/\n\n  https://b/\nhttps://y/\n',
+    'https://x/\n\n  https://a/\nhttps://y/\n',
+    'https://x/\nhttps://y/\n'
+  ],
+  [
+    'an unnamed group that goes from the start of a window leaves the gap above it',
+    'https://x/\n\n\n\n  https://a/\n  https://b/\nhttps://y/\n',
+    'https://x/\n\n\n\n  https://b/\nhttps://y/\n',
+    'https://x/\n\n\n\n  https://a/\nhttps://y/\n',
+    'https://x/\n\n\nhttps://y/\n'
+  ],
+  [
+    'an unnamed group that goes from the end of a window leaves the gap below it',
+    'https://x/\n\n  https://a/\n  https://b/\n\nhttps://y/\n',
+    'https://x/\n\n  https://b/\n\nhttps://y/\n',
+    'https://x/\n\n  https://a/\n\nhttps://y/\n',
+    'https://x/\n\nhttps://y/\n'
+  ],
+  [
+    'an unnamed group that goes from the start of the file leaves no gap',
+    '  https://a/\n  https://b/\nhttps://y/\n',
+    '  https://b/\nhttps://y/\n',
+    '  https://a/\nhttps://y/\n',
+    'https://y/\n'
+  ],
+  [
+    'an opened tab stays in its window, before one the file adds',
+    'https://x/\n',
+    'https://x/\n\nhttps://y/\n',
+    'https://x/\nhttps://new/\n',
+    'https://x/\nhttps://new/\n\nhttps://y/\n'
+  ],
+  [
+    'an opened tab after a group stays in its window, before one the file adds',
+    'G\n  https://a/\n',
+    'G\n  https://a/\n\nhttps://y/\n',
+    'G\n  https://a/\nhttps://new/\n',
+    'G\n  https://a/\nhttps://new/\n\nhttps://y/\n'
+  ],
+  [
+    'an opened tab atop a group the file ungrouped stays in its window',
+    'https://x/\n\nG\n  https://a/\n',
+    'https://x/\n\nhttps://a/\n',
+    'https://x/\n\nG\n  https://new/\n  https://a/\n',
+    'https://x/\n\nhttps://new/\nhttps://a/\n'
   ]
 ] as const)
   test(`three-way: ${name}`, () =>

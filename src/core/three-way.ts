@@ -16,7 +16,8 @@ export type Lost = {base: string[]; browser: string[]}
 
 /**
  * lines that change together: a tab and its comments, a group heading, or a
- * blank line. the kind is kept, since `Work:` alone may be a tab or a heading.
+ * blank line. the kind is kept, since `Work:` alone may be a tab or a heading,
+ * and the blank line that opens an unnamed group is its heading.
  */
 export type Unit = {kind: 'Tab' | 'Heading' | 'Blank'; lines: string[]}
 
@@ -91,7 +92,9 @@ export function readUnits(lines: readonly string[]): Unit[] {
   const units: Unit[] = []
   for (let i = 0; i < lines.length; i++) {
     const kind = isBlank(lines[i]!)
-      ? 'Blank'
+      ? readIndentLvl(lines[i + 1] ?? '') >= 1 && !isBlank(lines[i + 1]!)
+        ? 'Heading'
+        : 'Blank'
       : isTabAt(lines, i)
         ? 'Tab'
         : 'Heading'
@@ -190,7 +193,8 @@ function readHunk(
   const renamed = hi - lo === 1 && units.length === 1
   if (!renamed)
     for (let k = lo; k < hi; k++)
-      if (isHeading(bases, k)) span = Math.max(span, groupEnd(bases, k))
+      if (bases[k]!.kind === 'Heading')
+        span = Math.max(span, groupEnd(bases, k))
   return {lo, hi, units, span}
 }
 
@@ -337,27 +341,13 @@ function keyOf(unit: Readonly<Unit>, untitled: boolean = false): string {
   return [unit.kind, head, ...rest].join('\n')
 }
 
-/** a group's name line, or the blank line opening an unnamed group. */
-function isHeading(units: readonly Unit[], k: number): boolean {
-  const {kind, lines} = units[k]!
-  if (kind === 'Blank') {
-    const next = units[k + 1]
-    return (
-      next != null &&
-      next.kind !== 'Blank' &&
-      readIndentLvl(next.lines[0]!) >= 1
-    )
-  }
-  return kind === 'Heading' && readIndentLvl(lines[0]!) === 0
-}
-
 /** the end of the group headed at k: past its indented units. */
 function groupEnd(units: readonly Unit[], k: number): number {
   let end = k + 1
   while (
     end < units.length &&
-    units[end]!.kind !== 'Blank' &&
-    readIndentLvl(units[end]!.lines[0]!) >= 1
+    units[end]!.kind === 'Tab' &&
+    lvlOf(units[end]!) >= 1
   )
     end++
   return end
@@ -416,14 +406,16 @@ function readItems(
   kept: readonly Hunk[]
 ): Item[] {
   const items: Item[] = []
-  const sides = [['File', fileHunks] as const, ['Browser', kept] as const]
   for (let i = 0; i <= bases.length; i++) {
     // additions go before a change at the same place, and the file's before
-    // the browser's.
-    for (const [side, hunks] of sides)
-      for (const {lo, hi, units, after} of hunks)
-        if (lo === i && hi === i && !after)
-          items.push(...units.map(unit => ({unit, side, added: true})))
+    // the browser's, unless the file's start another window.
+    const added = readAdded(fileHunks, i, 'File')
+    const ours = readAdded(kept, i, 'Browser')
+    const gap =
+      i && bases[i - 1]!.kind !== 'Blank' && ours[0]?.unit.kind !== 'Blank'
+        ? added.findIndex(({unit}) => unit.kind === 'Blank')
+        : -1
+    items.push(...added.toSpliced(gap < 0 ? added.length : gap, 0, ...ours))
     if (i === bases.length) break
     const browserHunk = findChange(kept, i)
     const change = browserHunk ?? findChange(fileHunks, i)
@@ -443,6 +435,7 @@ function readItems(
       inPlace &&
       items[end]?.added &&
       items[end]!.side === 'File' &&
+      items[end]!.unit.kind !== 'Blank' &&
       (lvlOf(beside) < 1 || isTabLike(items[end]!.unit, beside))
     )
       end++
@@ -460,19 +453,29 @@ function readItems(
   return items
 }
 
+/** what a side added before base unit i, unless it goes elsewhere. */
+function readAdded(
+  hunks: readonly Hunk[],
+  i: number,
+  side: 'File' | 'Browser'
+): Item[] {
+  return hunks
+    .filter(({lo, hi, after}) => lo === i && hi === i && !after)
+    .flatMap(hunk => hunk.units.map(unit => ({unit, side, added: true})))
+}
+
 /**
  * fits the sides' groups together: an indented tab under an ungrouped one would
- * read as its comment, and a heading with no tabs doesn't parse.
+ * read as its comment, and one that starts a window would join the window
+ * above. a heading with no tabs doesn't parse, or if blank, splits its window.
  */
 function settle(items: readonly Item[], lost: Lost[]): Item[] {
   const settled: Item[] = []
   for (const item of items) {
-    const above = settled.at(-1)?.unit
     if (
       item.unit.kind !== 'Tab' ||
       lvlOf(item.unit) < 1 ||
-      above?.kind !== 'Tab' ||
-      lvlOf(above) >= 1
+      takesTabs(settled.at(-1)?.unit)
     ) {
       settled.push(item)
       continue
@@ -486,8 +489,7 @@ function settle(items: readonly Item[], lost: Lost[]): Item[] {
       lvlOf(settled[at - 1]!.unit) < 1
     )
       at--
-    const group = settled[at - 1]?.unit
-    if (item.side === 'File' && (group?.kind !== 'Tab' || lvlOf(group) >= 1))
+    if (item.side === 'File' && takesTabs(settled[at - 1]?.unit))
       settled.splice(at, 0, item)
     else settled.push({...item, unit: reindent(item.unit, '')})
   }
@@ -498,6 +500,18 @@ function settle(items: readonly Item[], lost: Lost[]): Item[] {
     if (side === 'Browser') lost.push({base: [], browser: unit.lines})
     return false
   })
+}
+
+/**
+ * whether an indented tab under a unit is in its group. at the start of the
+ * file, it opens an unnamed one.
+ */
+function takesTabs(above: Readonly<Unit> | undefined): boolean {
+  return (
+    !above ||
+    above.kind === 'Heading' ||
+    (above.kind === 'Tab' && lvlOf(above) >= 1)
+  )
 }
 
 function indentOf(unit: Readonly<Unit>): string {

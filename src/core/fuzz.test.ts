@@ -87,6 +87,25 @@ test('fuzz: a merge loses no tab, nor reads one as a comment', () =>
     return
   }))
 
+test('fuzz: a merge keeps a window together, and apart from the others', () =>
+  fuzz(5_000, newEdits, texts => {
+    const [base, file, browser] = texts as [string, string, string]
+    const {text} = merge(base, file, browser)
+    const sides = texts.map(readWinsByURL)
+    const got = readWinsByURL(text)
+    const urls = [...got.keys()].filter(url =>
+      sides.every(wins => wins.has(url))
+    )
+    for (const l of urls)
+      for (const r of urls) {
+        const together = sides.map(wins => wins.get(l) === wins.get(r))
+        if (new Set(together).size > 1) continue
+        if (together[0] !== (got.get(l) === got.get(r)))
+          return `${together[0] ? 'split' : 'joined'} ${l} and ${r}: ${JSON.stringify(text)}`
+      }
+    return
+  }))
+
 /**
  * checks random documents, one seed each. a failure shows its seed, and the
  * documents with every line dropped that it doesn't need.
@@ -121,12 +140,18 @@ function shrink(
       )
       if (
         fewer.some((text, i) => text !== texts[i]) &&
-        fewer.every(text => parse(text).type === 'Doc') &&
+        fewer.every(isWritten) &&
         check(fewer)
       )
         return shrink(fewer, check)
     }
   return texts
+}
+
+/** whether text is a document as Linear Tabs writes it. */
+function isWritten(text: string): boolean {
+  const result = parse(text)
+  return result.type === 'Doc' && serialize(result) === text
 }
 
 function dropLine(text: string, line: string): string {
@@ -222,8 +247,10 @@ function editWins(
         tabs: group.tabs.splice(at)
       })
     else if (op === 4) group.heading = undefined
-    else if (op === 5) edited.reverse()
-    else group.tabs[at] += `\n${side} comment`
+    else if (op === 5) {
+      // a browser keeps its windows in order.
+      if (side === 'file') edited.reverse()
+    } else group.tabs[at] += `\n${side} comment`
   }
   return edited
 }
@@ -254,6 +281,21 @@ function countTabs(text: string): Map<string, number> | undefined {
     for (const {url} of node.type === 'Tab' ? [node] : node.tabs)
       counts.set(url, (counts.get(url) ?? 0) + 1)
   return counts
+}
+
+/** each tab's window by URL, without URLs on several lines. */
+function readWinsByURL(text: string): Map<string, number> {
+  const result = parse(text)
+  if (result.type === 'Failed') throw Error(`${JSON.stringify(text)} fails`)
+  const counts = countTabs(text)!
+  return new Map(
+    result.wins.flatMap((win, i) =>
+      win.nodes
+        .flatMap(node => (node.type === 'Tab' ? [node] : node.tabs))
+        .filter(tab => counts.get(tab.url) === 1)
+        .map(tab => [tab.url, i] as const)
+    )
+  )
 }
 
 /** text without the tabs editWins() opened in the browser. */
