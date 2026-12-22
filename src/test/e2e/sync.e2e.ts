@@ -1,6 +1,7 @@
 // file ↔ browser sync in a real headless Chromium, one fresh browser per test.
 import {afterEach, beforeEach, expect, test} from 'bun:test'
 import {isNewTab} from '../../core/url.ts'
+import {focusPollMillis} from '../../worker/focus-poll.ts'
 import {settleMillis} from '../../worker/sync.ts'
 import {
   debounceMillis,
@@ -2142,6 +2143,68 @@ test(
       async () => (await backupRows()) === 0 || undefined,
       'the backups to be deleted'
     )
+  },
+  testTimeoutMillis
+)
+
+test(
+  "manual sync: a save updates Read File…'s waiting question on returning to " +
+    'Chromium, in the same window',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.setLocal('manualSyncOnly', true)
+    await chromium.reload(chromium.page)
+    await fileStatus()
+    await chromium.writeFile(tabs`
+      https://a.test/ A
+      https://b.test/ B
+      `)
+    await chromium.evalPage(`document.getElementById('read').click()`)
+    const confirm = await attachPrompt()
+    expect((await confirmText(confirm)).lines.at(-1)).toBe(
+      '+   https://b.test/ B'
+    )
+    const countWins = async (): Promise<unknown> =>
+      await chromium.evalWorker(
+        `chrome.windows.getAll().then(wins => wins.length)`
+      )
+    const wins = await countWins()
+    // records any window the worker brings forward from here on.
+    await chromium.evalWorker(
+      `(() => {
+        globalThis.focusCalls = 0
+        const update = chrome.windows.update.bind(chrome.windows)
+        chrome.windows.update = async (id, props) => {
+          if (props.focused) globalThis.focusCalls++
+          return await update(id, props)
+        }
+      })()`
+    )
+    // as in an editor beside the question.
+    await chromium.focusUnreported(-1)
+    await chromium.writeFile(tabs`
+      https://a.test/ A
+      https://c.test/ C
+      `)
+    // past a poll: nothing is read while away.
+    await Bun.sleep(focusPollMillis + 500)
+    expect((await confirmText(confirm)).lines.at(-1)).toBe(
+      '+   https://b.test/ B'
+    )
+    // seen only by the poll, as with a page focused.
+    await chromium.focusUnreported(await chromium.normalWinID())
+    await waitFor(
+      async () =>
+        (await confirmText(confirm)).lines.at(-1) === '+   https://c.test/ C' ||
+        undefined,
+      'the question to list the save'
+    )
+    expect(await countWins()).toBe(wins)
+    expect(await chromium.evalWorker(`globalThis.focusCalls`)).toBe(0)
+    expect(await chromium.tabs()).toEqual([['https://a.test/']])
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitForTabs([['https://a.test/', 'https://c.test/']])
   },
   testTimeoutMillis
 )

@@ -70,9 +70,10 @@ export type SyncUI = {
 
 /**
  * whether a read of a file version already asked about focuses its confirm
- * window again, or leaves focus where it is.
+ * window again, or leaves focus where it is. an Update leaves it for a newer
+ * version too, and never closes or answers the question.
  */
-export type Reask = 'Focus' | 'Check'
+export type Reask = 'Focus' | 'Check' | 'Update'
 
 /**
  * what started a read: sync on its own, or manually, by Read File… or turning the
@@ -535,7 +536,8 @@ export class Sync {
       const same =
         pending?.origin.type === confirmation.origin.type &&
         pending.hash === confirmation.hash
-      if (await this.#ui.showPrompt(winID, same ? reask : 'Focus')) return
+      const show = same || reask === 'Update' ? reask : 'Focus'
+      if (await this.#ui.showPrompt(winID, show)) return
       // forgotten before opening another, so if that fails, the gone
       // window's close event cancels nothing.
       await this.#store.setSession('promptWinID', undefined)
@@ -639,8 +641,13 @@ export class Sync {
   async onFocusChanged(winID: number): Promise<void> {
     const prev = this.#focusedWinID
     this.#focusedWinID = winID
-    // in manual sync, focus neither reads nor writes (readme: Manual Sync).
-    if (this.#settling > 0 || (await this.#manualSync())) return
+    if (this.#settling > 0) return
+    // in manual sync, focus only updates a question about reading the file.
+    if (await this.#manualSync()) {
+      const file = winID === noWinID ? undefined : await this.autoSyncFile()
+      if (file) await this.checkFile(file)
+      return
+    }
     if (winID === noWinID) return await this.#throttle.onFocusLost()
     // a pending confirm is brought back on returning from another app, but
     // not on moving between Chromium windows, as showing a closing line does.
@@ -652,11 +659,12 @@ export class Sync {
 
   /**
    * the file sync runs on by itself now, which `FocusPoll` polls with: linked
-   * and allowed, outside manual sync. lost access is reported, as a read
-   * would, since nothing may read again until Open File….
+   * and allowed, outside manual sync unless a question about reading the file
+   * waits, whose list `checkFile()` keeps current. lost access is reported, as
+   * a read would, since nothing may read again until Open File….
    */
   async autoSyncFile(): Promise<SyncFile | undefined> {
-    if (await this.#manualSync()) return
+    if ((await this.#manualSync()) && !(await this.#manualReadOrigin())) return
     const file = await this.#openFile()
     if (!file) return
     if (await file.hasAccess()) return file
@@ -682,7 +690,7 @@ export class Sync {
       return
     // manual sync may have begun since autoSyncFile() found the file. checked
     // only once the file changed, since a store read each poll costs CPU.
-    if (await this.#manualSync()) return
+    if (await this.#manualSync()) return await this.#updateQuestion()
     // 'Check', since a pending question already shows: polls don't focus it.
     await this.readFromFile('IfChanged', 'Check')
   }
@@ -888,6 +896,24 @@ export class Sync {
     return fileAskHash(await this.#store.getSession('pendingConfirm')) === hash
   }
 
+  /** which manual read's question waits, while a window shows it. */
+  async #manualReadOrigin(): Promise<'Read' | 'EndManualSync' | undefined> {
+    const type = (await this.#store.getSession('pendingConfirm'))?.origin.type
+    if (type !== 'Read' && type !== 'EndManualSync') return
+    if ((await this.#store.getSession('promptWinID')) != null) return type
+    return undefined
+  }
+
+  /** has a waiting manual read's question, if any, list the file as it is now. */
+  async #updateQuestion(): Promise<void> {
+    await this.#locked(async () => {
+      const origin = await this.#manualReadOrigin()
+      if (!origin) return
+      const by = {origin, approved: undefined}
+      await this.#readFile('Force', 'Update', by)
+    })
+  }
+
   /** runs work one at a time, recording it so a restarted worker can finish. */
   async #locked(work: () => Promise<void>): Promise<void> {
     this.#worked = true
@@ -1087,6 +1113,10 @@ export class Sync {
       result = parse(current.text)
     }
     if (result.type === 'Failed') {
+      // eg saved mid-edit: the question keeps its list until a save parses,
+      // and Apply before then reports the error. stamped, so each poll
+      // doesn't read it again.
+      if (reask === 'Update') return await this.#writeStamp(current.stamp)
       await this.#dropFileAsk()
       await this.#writeStamp(current.stamp)
       await this.#store.setLocal('paused', true)
@@ -1146,6 +1176,8 @@ export class Sync {
       // an answer that missed a tab asks again, however little is left to do,
       // and a question that did stays up.
       (answeredTabIDs ||
+        // eg a save that leaves nothing to change, which isn't an answer.
+        reask === 'Update' ||
         closing.tabs.some(tab => !firstTabIDs.includes(tab.id)) ||
         asksFirst(
           origin,

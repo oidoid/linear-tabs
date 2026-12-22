@@ -2502,6 +2502,158 @@ test(
   }
 )
 
+for (const report of Object.keys(focusReports) as FocusReport[])
+  test(
+    "manual sync: a save while Read's question waits updates its list on the " +
+      `return, with no focus, second window, or answer, ${focusReports[report]}`,
+    async () => {
+      const env = await newReadEnv()
+      const editor = newEditor(env, report)
+      await editor.focus()
+      const {reads, writes} = env.file
+      editor.save(tabs`
+        https://a/ A
+        https://c/ C
+        `)
+      await env.poll.tick()
+      expect(env.file.reads).toBe(reads)
+      await editor.returnToChromium()
+      expect(env.prompts).toStrictEqual(['Open', 'Update'])
+      expect(listText(env.asked[1]!.lines)).toBe(
+        tabs`
+            Window - A
+              https://a/ A
+          +   https://c/ C␄
+          `
+      )
+      expect(env.urls()).toStrictEqual(['https://a/'])
+      expect(env.file.writes).toBe(writes)
+      // Apply pressed on the old list, before the page showed the new one.
+      await env.answer(0, true)
+      expect(env.urls()).toStrictEqual(['https://a/'])
+      expect(env.asked.length).toBe(2)
+      await env.answer(1, true)
+      expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+      expect(env.asked.length).toBe(2)
+    }
+  )
+
+test("manual sync: a save just after the return, eg an editor saving as it loses focus, updates Read's question, read once", async () => {
+  const env = await newReadEnv()
+  const editor = newEditor(env, 'Reported')
+  await editor.focus()
+  await editor.returnToChromium()
+  const {reads} = env.file
+  editor.save('https://c/ C\n')
+  for (let i = 0; i < 3; i++) await env.poll.tick()
+  expect(env.file.reads).toBe(reads + 1)
+  expect(env.prompts).toStrictEqual(['Open', 'Update'])
+})
+
+test(
+  "manual sync: a save that doesn't parse leaves Read's question and list as " +
+    'they were, read once, until one parses',
+  async () => {
+    const env = await newReadEnv()
+    const editor = newEditor(env, 'Reported')
+    const pending = env.session.get('pendingConfirm')
+    const {reads} = env.file
+    editor.save('work\n')
+    for (let i = 0; i < 3; i++) await env.poll.tick()
+    // once, not each poll, or Apply would wait behind each read.
+    expect(env.file.reads).toBe(reads + 1)
+    expect(env.session.get('pendingConfirm')).toStrictEqual(pending)
+    expect(env.prompts).toStrictEqual(['Open'])
+    expect(env.problems()).toStrictEqual([])
+    editor.save(tabs`
+      work
+        https://c/ C
+      `)
+    await env.poll.tick()
+    expect(listText(env.asked[1]!.lines)).toInclude('+     https://c/ C')
+  }
+)
+
+test("manual sync: Apply on a save that doesn't parse reports the error and changes nothing", async () => {
+  const env = await newReadEnv()
+  newEditor(env, 'Reported').save('work\n')
+  await env.poll.tick()
+  await env.answer(0, true)
+  expect(env.problems()).toStrictEqual(['Parse 1 E1 work'])
+  expect(env.urls()).toStrictEqual(['https://a/'])
+  expect(env.session.has('pendingConfirm')).toBe(false)
+})
+
+for (const row of [
+  {
+    name: 'no question',
+    setup: async (env: Env) => await env.answer(0, false)
+  },
+  {
+    name: "Write's question",
+    setup: async (env: Env) => {
+      await env.answer(0, false)
+      await env.sync.write()
+    }
+  },
+  {
+    name: "Read's question whose window closed",
+    setup: async (env: Env) => void (await env.removePrompt())
+  }
+])
+  test(`manual sync: with ${row.name} waiting, a return reads no save, and polling stops`, async () => {
+    const env = await newReadEnv()
+    await row.setup(env)
+    const {reads} = env.file
+    const asks = env.asked.length
+    newEditor(env, 'Reported').save('https://c/ C\n')
+    await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    expect(await env.sync.autoSyncFile()).toBeUndefined()
+    expect(env.file.reads).toBe(reads)
+    expect(env.asked.length).toBe(asks)
+    expect(env.urls()).toStrictEqual(['https://a/'])
+  })
+
+test(
+  "manual sync: a save updates the list of turning it off's question, and " +
+    'one that leaves nothing to change still waits for Apply',
+  async () => {
+    const env = await newManualSyncEnv('https://a/ A\n')
+    const editor = newEditor(env, 'Reported')
+    editor.save(tabs`
+      https://a/ A
+      https://b/ B
+      `)
+    await env.sync.endManualSync()
+    editor.save(tabs`
+      https://a/ A
+      https://c/ C
+      `)
+    await env.poll.tick()
+    expect(listText(env.asked[1]!.lines)).toInclude('+   https://c/ C')
+    editor.save('https://a/ A\n')
+    await env.poll.tick()
+    expect(env.prompts).toStrictEqual(['Open', 'Update', 'Update'])
+    expect(env.asked[2]!.origin.type).toBe('EndManualSync')
+    expect(env.asked[2]!.lines).toStrictEqual([])
+    expect(env.local.get('manualSyncOnly')).toBe(true)
+    await env.answer(2, true)
+    expect(env.local.get('manualSyncOnly')).toBe(false)
+    expect(env.urls()).toStrictEqual(['https://a/'])
+    expect(env.asked.length).toBe(3)
+  }
+)
+
+test("manual sync: a save found as the X closes Read's question opens no other window", async () => {
+  const env = await newReadEnv()
+  env.closePrompt()
+  newEditor(env, 'Reported').save('https://c/ C\n')
+  await env.poll.tick()
+  expect(env.prompts).toStrictEqual(['Open'])
+  expect(env.session.has('pendingConfirm')).toBe(false)
+  expect(env.local.has('handle')).toBe(true)
+})
+
 test(
   'manual sync: Write asks with the file lines it drops and adds, then backs ' +
     'up the file and writes',
@@ -5320,6 +5472,20 @@ test(
     expect(env.file.text).toBe(text)
   }
 )
+
+/** Read File…'s question waiting in manual sync: a stays, and b opens. */
+async function newReadEnv(): Promise<Env> {
+  const env = await newManualSyncEnv('https://a/ A\n')
+  env.file.edit(
+    tabs`
+      https://a/ A
+      https://b/ B
+      `,
+    Date.now() + 1_000
+  )
+  await env.sync.read()
+  return env
+}
 
 /** a Clear Backups… question waiting in its window. */
 async function askToClear(): Promise<Env> {
