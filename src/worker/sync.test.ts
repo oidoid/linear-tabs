@@ -3045,6 +3045,60 @@ for (const row of [
     ).toBe(row.want)
   })
 
+for (const how of ['Start', 'Question'] as const)
+  test(
+    `startup: Chromium restoring the tabs a start opened, by ${how}, keeps ` +
+      'its own and closes the doubles',
+    async () => {
+      const text = 'https://a/ A\n  note\nwork\n  https://b/ B\n'
+      const env = new Env(text, text, 'Confirm')
+      await env.sync.readFromFile('Force')
+      await restartToNewTab(env)
+      env.session.clear()
+      // a new window always asks.
+      const want = how === 'Question' ? `${text}\nhttps://c/ C\n` : text
+      env.file.edit(want, Date.now() + 1_000)
+      const worker = env.restartWorker()
+      await worker.start('Startup', Promise.resolve())
+      expect(env.asked.length).toBe(how === 'Question' ? 1 : 0)
+      if (how === 'Question')
+        await worker.answer(confirmScope(env.asked[0]!), true)
+      const opened = tabIDs(env)
+      env.browser.add(want, false)
+      const restored = tabIDs(env).filter(id => !opened.includes(id))
+      await worker.onBrowserEvent()
+      await worker.flush()
+      expect(tabIDs(env)).toStrictEqual(restored)
+      expect(env.file.text).toBe(want)
+    }
+  )
+
+test('startup: a copy of one tab opened by hand after a start stays', async () => {
+  const {env, text} = await newRestartEnv(3)
+  env.session.clear()
+  const worker = env.restartWorker()
+  await worker.start('Startup', Promise.resolve())
+  await env.browser.createTab(env.browser.wins[0]!.id, toURLs(1)[0])
+  await worker.onBrowserEvent()
+  await worker.flush()
+  expect(env.urls()).toStrictEqual([...toURLs(3), ...toURLs(1)])
+  expect(readURLs(env.file.text)).toStrictEqual([
+    ...readURLs(text),
+    ...toURLs(1)
+  ])
+})
+
+test('sync: copies of tabs an edit opened stay, since no start opened them', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  env.file.edit(toText(3), Date.now() + 1_000)
+  await env.sync.readFromFile('Force')
+  env.browser.add(toText(3), false)
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  expect(env.urls()).toStrictEqual([...toURLs(3), ...toURLs(3)])
+})
+
 test(
   'resume: a worker stopped mid-write writes the browser change again, ' +
     'rather than reverting it',

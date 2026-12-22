@@ -673,6 +673,41 @@ test(
   testTimeoutMillis
 )
 
+test(
+  "restart: reopening the last session's window leaves no doubles of the tabs " +
+    'the start opened',
+  async () => {
+    using server = new RedirectServer()
+    const text = server.toURLs('pin\n  /a T\n/b T\n  note\nwork\n  /to T\n')
+    await pickAndQuit(text)
+    await chromium.restart()
+    const want = [['pin /a', '/b', '[work] /to']]
+    const waitForOnce = async (): Promise<void> => {
+      await waitFor(
+        async () =>
+          Bun.deepEquals(server.toPaths(await chromium.tabs()), want) ||
+          undefined,
+        'the tabs, once each',
+        writeTimeoutMillis
+      )
+    }
+    await waitForOnce()
+    await Bun.sleep(settleMillis)
+    await settle()
+    const ids = await tabIDs()
+    await chromium.reopenWin()
+    await waitFor(
+      async () => !Bun.deepEquals(await tabIDs(), ids) || undefined,
+      'the reopened tabs'
+    )
+    await waitForOnce()
+    await settle()
+    await waitForFile(now => now === text)
+    expect(server.toPaths(await chromium.tabs())).toEqual(want)
+  },
+  testTimeoutMillis
+)
+
 for (const [other, incognito] of [
   ['a popup', false],
   ['an incognito window', true]

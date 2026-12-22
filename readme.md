@@ -117,6 +117,8 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 
 None of these happen while **Manual syncs only.** is checked.
 
+If Chromium then restores its last session too, by **Restore** after a crash or Ctrl+Shift+T, each tab would be open twice. So for 5 minutes after a start, when copies of two or more tabs it opened arrive together, Linear Tabs closes its own and keeps Chromium's, which have their history. A tab you've switched to since stays. Pages opened together by hand, such as a bookmark folder, look the same.
+
 ## Develop
 
 ### Install

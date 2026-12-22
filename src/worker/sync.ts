@@ -14,6 +14,7 @@ import {isNewTab, parseURL} from '../core/url.ts'
 import {confirmScope} from './confirm-scope.ts'
 import type {FileText} from './file.ts'
 import {hash as hashText} from './file.ts'
+import {OpenedTabs} from './opened-tabs.ts'
 import type {
   Approval,
   Change,
@@ -167,6 +168,7 @@ export class Sync {
   readonly #lock: Lock = new Lock()
   /** when browser changes are written. */
   readonly #throttle: Throttle
+  readonly #openedTabs: OpenedTabs = new OpenedTabs()
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
   /**
@@ -611,6 +613,10 @@ export class Sync {
     })
   }
 
+  onTabActivated(winID: number, tabID: number): void {
+    this.#openedTabs.onActivated(winID, tabID)
+  }
+
   onTabCreated(): void {
     this.#lastCreatedAt = Date.now()
   }
@@ -822,6 +828,7 @@ export class Sync {
       // not synced since the browser started, so the file wins.
       if ((await this.#store.getLocal('rawBase')) == null)
         return await this.#fromFile(file, current)
+      await this.#closeDoubles()
       const parsed = parse(current.text)
       await this.#toFile(
         file,
@@ -832,6 +839,20 @@ export class Sync {
       )
       await this.#report('Synced', [])
     })
+  }
+
+  /**
+   * closes tabs a browser start opened that Chromium has since restored too,
+   * keeping its own, which have their history. their comments move over.
+   */
+  async #closeDoubles(): Promise<void> {
+    const doubles = this.#openedTabs.takeDoubles(await this.#strip.querySnap())
+    if (!doubles.length) return
+    const comments = new Map(await this.#store.getSession('commentsByTabID'))
+    for (const {openedID, restoredID} of doubles)
+      comments.set(restoredID, comments.get(openedID) ?? [])
+    await this.#store.setSession('commentsByTabID', comments)
+    await this.#strip.closeTabs(doubles.map(double => double.openedID))
   }
 
   /**
@@ -1107,6 +1128,10 @@ export class Sync {
     if (origin === 'EndManualSync')
       await this.#store.setLocal('manualSyncOnly', false)
     await this.#store.setLocal('firstApplyPending', false)
+    const atStart =
+      by === 'Auto' &&
+      !firstApply &&
+      (await this.#store.getLocal('rawBase')) == null
     // used up: the same text later, eg by undo, is a new edit, so it asks.
     await this.#store.setLocal('approval', undefined)
     await this.#store.setSession('applying', true)
@@ -1117,6 +1142,13 @@ export class Sync {
       await this.#store.setSession('applying', false)
     }
     const {failures, urlsByTabID} = applied
+    if (atStart) {
+      const old = new Set(snap.wins.flatMap(win => win.tabs.map(tab => tab.id)))
+      this.#openedTabs.onStart(
+        [...urlsByTabID.keys()].filter(id => !old.has(id)),
+        await this.#strip.querySnap()
+      )
+    }
     if (failures.length) {
       // the browser doesn't match the file, so writing the browser would
       // undo the edit: the file stays as written, and read.

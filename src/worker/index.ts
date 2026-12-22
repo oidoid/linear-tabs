@@ -109,6 +109,9 @@ browser.tabs.onUpdated.addListener((tabID, change) =>
     if (change.url != null) await sync.onTabURL(tabID, change.url)
   })()
 )
+browser.tabs.onActivated.addListener(info =>
+  sync.onTabActivated(info.windowId, info.tabId)
+)
 browser.tabs.onRemoved.addListener((_tabID, info) =>
   fire(async () => await winWatch.onWinEvent(info.windowId, 'Change'))()
 )
