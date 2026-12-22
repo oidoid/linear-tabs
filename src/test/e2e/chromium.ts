@@ -99,7 +99,7 @@ export class Chromium {
     } catch (err) {
       if (chromium) await chromium[Symbol.asyncDispose]()
       else {
-        proc.kill()
+        proc.kill('SIGINT')
         await proc.exited
         await removeProfile(profile)
       }
@@ -137,6 +137,11 @@ export class Chromium {
 
   get extensionID(): string {
     return this.#extensionID
+  }
+
+  /** the throwaway profile folder. */
+  get profile(): string {
+    return this.#profile
   }
 
   /** attaches to the first page whose URL ends with the path. */
@@ -610,7 +615,9 @@ export class Chromium {
 
   async [Symbol.asyncDispose](): Promise<void> {
     this.#ws.close()
-    this.#proc.kill()
+    // as Ctrl+C, since on the default SIGTERM, Chromium leaves its socket
+    // folder in the OS's temp folder.
+    this.#proc.kill('SIGINT')
     await this.#proc.exited
     await removeProfile(this.#profile)
   }
