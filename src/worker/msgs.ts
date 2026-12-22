@@ -25,12 +25,11 @@ export type Msg =
   | {type: 'EndManualSync'}
   | {
       type: 'ConfirmAnswer'
-      hash: string
       /**
        * the question answered, as `confirmScope()` keys it, so an answer to
        * one since changed, eg closing another tab, is ignored.
        */
-      scope: string
+      key: string
       ok: boolean
     }
   /** from the worker, after every sync. */

@@ -989,6 +989,41 @@ test(
 )
 
 test(
+  "sync: after Unlink File, Clear Backups…' Cancel and Delete each close " +
+    'the prompt window',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://b.test/'))
+    expect(await backupRows()).toBeGreaterThan(0)
+    // the stored status goes with the file, as at install.
+    await chromium.evalPage(`document.getElementById('unlink').click()`)
+    await waitFor(
+      async () => (await chromium.status()) == null || undefined,
+      'the file to unlink'
+    )
+    for (const id of ['cancel', 'yes']) {
+      await chromium.evalIn(
+        await clickClearBackups(),
+        `document.getElementById('${id}').click()`
+      )
+      await waitFor(
+        async () => !(await chromium.hasPage('prompt.html')) || undefined,
+        'the prompt window to close'
+      )
+    }
+    await waitFor(
+      async () => (await backupRows()) === 0 || undefined,
+      'the backups to be deleted'
+    )
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: a window opened then closed reads as a window change in each ' +
     "backup's Diff",
   async () => {

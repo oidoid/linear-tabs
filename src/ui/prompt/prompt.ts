@@ -17,15 +17,14 @@ import {
   statusNodes,
   statusText
 } from '../format.ts'
-import {chromeFocuser, showLine} from './focus.ts'
-import {activatesButton, readPromptPage} from './prompt-state.ts'
+import {activatesButton, chromeFocuser, showLine} from './focus.ts'
 
 const store: Store = Store.open()
 /** the question the page shows, kept current with the pending one. */
 let shown: Readonly<Confirmation> | undefined =
   await store.getSession('pendingConfirm')
-/** the last follow of the pending question, so each renders in order. */
-let following: Promise<unknown> = Promise.resolve()
+/** the key of the question last answered, whose buttons stay off. */
+let answered: string | undefined
 const buttons = [
   ['yes', true],
   ['cancel', false]
@@ -40,20 +39,11 @@ else {
       el.addEventListener(
         'click',
         fire(async () => {
-          // one answer per question, however many clicks.
+          // one answer per question, however many clicks. the worker ignores
+          // one to a question since changed, and the page then shows that.
+          answered = confirmScope(shown!)
           enableButtons(false)
-          if ((await follow()) !== 'Answer') return
-          const asked = shown!
-          await sendMsg({
-            type: 'ConfirmAnswer',
-            hash: asked.hash,
-            scope: confirmScope(asked),
-            ok
-          })
-          // the worker ignores an answer whose question changed meanwhile,
-          // and may ask anew, eg a Read whose tabs changed: the page shows
-          // that instead of closing, which would cancel it unseen.
-          if ((await follow(asked)) === 'Answer') await closeWin()
+          await sendMsg({type: 'ConfirmAnswer', key: answered, ok})
         })
       )
     }
@@ -64,7 +54,7 @@ else {
     // plain, not async: a listener returning a promise holds the message
     // channel open as if it would answer.
     browser.runtime.onMessage.addListener((msg: unknown) => {
-      if (isMsg(msg) && msg.type === 'Status') fire(follow)()
+      if (isMsg(msg) && msg.type === 'Status') fire(update)()
     })
   } finally {
     // shown once filled, so the window first paints at its final layout.
@@ -74,27 +64,18 @@ else {
 
 /**
  * shows the question pending now in place, without a reload, so a click never
- * lands mid-load, or closes the window when none is: returns what a click
- * does, compared to the page as shown or to a question it answered. a
+ * lands mid-load, or closes the window when none is, eg once answered. a
  * question that changed what it covers enables the buttons again, so its own
  * answer is a fresh click.
  */
-async function follow(
-  base?: Readonly<Confirmation>
-): Promise<'Answer' | 'Update' | 'Close'> {
-  const next = following.then(async () => {
-    const pending = await store.getSession('pendingConfirm')
-    const state = readPromptPage(base ?? shown!, pending)
-    if (state === 'Close') await closeWin()
-    else if (JSON.stringify(pending) !== JSON.stringify(shown)) {
-      shown = pending!
-      await render(pending!)
-    }
-    if (state === 'Update') enableButtons(true)
-    return state
-  })
-  following = next.catch(() => {})
-  return await next
+async function update(): Promise<void> {
+  const pending = await store.getSession('pendingConfirm')
+  if (!pending) return await closeWin()
+  if (JSON.stringify(pending) !== JSON.stringify(shown)) {
+    await render(pending)
+    shown = pending
+  }
+  enableButtons(confirmScope(pending) !== answered)
 }
 
 function enableButtons(enabled: boolean): void {

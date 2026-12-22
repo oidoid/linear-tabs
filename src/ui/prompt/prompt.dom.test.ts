@@ -117,8 +117,9 @@ test(
       await page.click(id)
       expect(buttons.map(button => button.disabled)).toEqual([true, true])
       expect(page.sent).toEqual([
-        {type: 'ConfirmAnswer', hash: 'h1', scope: confirmScope(edit), ok}
+        {type: 'ConfirmAnswer', key: confirmScope(edit), ok}
       ])
+      expect(page.answers).toEqual([ok])
       expect(page.closed).toBe(true)
       // a second click on either is ignored.
       await page.click('yes')
@@ -130,13 +131,13 @@ test(
 )
 
 test(
-  'prompt: an answer to a question since dropped is not sent, and the ' +
+  'prompt: an answer to a question since dropped answers nothing, and the ' +
     'window closes',
   async () => {
     const page = await open(edit)
     await page.store.setSession('pendingConfirm', undefined)
     await page.click('yes')
-    expect(page.sent).toEqual([])
+    expect(page.answers).toEqual([])
     expect(page.closed).toBe(true)
   }
 )
@@ -244,14 +245,14 @@ test(
       ['cancel', false]
     ] as const) {
       const page = await open(edit)
-      // no Status yet: the click finds the retitle first.
+      // no Status yet: the worker finds the retitle first.
       await page.store.setSession('pendingConfirm', retitled)
       await page.click(id)
       expect(page.sent).toEqual([
-        {type: 'ConfirmAnswer', hash: 'h1', scope: confirmScope(edit), ok}
+        {type: 'ConfirmAnswer', key: confirmScope(edit), ok}
       ])
+      expect(page.answers).toEqual([ok])
       expect(page.closed).toBe(true)
-      expect(listed(page)[1]!.textContent).toBe('- https://a.test/ A (1)')
       page[Symbol.dispose]()
     }
   }
@@ -280,14 +281,16 @@ test(
     }
     await page.store.setSession('pendingConfirm', more)
     await page.click('yes')
-    expect(page.sent).toEqual([])
+    expect(page.answers).toEqual([])
     expect(page.closed).toBe(false)
     expect(listed(page).at(-1)!.textContent).toBe('- https://c.test/ C')
     expect(page.byID<HTMLButtonElement>('yes').disabled).toBe(false)
     await page.click('yes')
     expect(page.sent).toEqual([
-      {type: 'ConfirmAnswer', hash: 'h1', scope: confirmScope(more), ok: true}
+      {type: 'ConfirmAnswer', key: confirmScope(edit), ok: true},
+      {type: 'ConfirmAnswer', key: confirmScope(more), ok: true}
     ])
+    expect(page.answers).toEqual([true])
     expect(page.closed).toBe(true)
   }
 )

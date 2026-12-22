@@ -3,6 +3,7 @@
 import {expect} from 'bun:test'
 import type {TabStrip} from '../core/model.ts'
 import {ChromeStrip} from '../worker/browser-state.ts'
+import {confirmScope} from '../worker/confirm-scope.ts'
 import {hash} from '../worker/file.ts'
 import {FocusPoll} from '../worker/focus-poll.ts'
 import type {Change, Confirmation, Stamp, Status} from '../worker/store.ts'
@@ -21,7 +22,7 @@ export async function restoreApproved(
   await env.sync.restore(backupID)
   const asked = env.asked.at(-1)
   expect(asked?.origin).toMatchObject({type: 'Restore', backupID})
-  await env.sync.answerConfirm(asked!.hash, true)
+  await env.answer(-1, true)
 }
 
 /** synced once on its own, then switched to manual sync. */
@@ -346,6 +347,16 @@ export class Env {
       0,
       settleMillis
     )
+  }
+
+  /**
+   * the prompt page's Apply or Cancel on a question it showed, `asked.at(i)`,
+   * named by its key as the page sends it.
+   */
+  async answer(i: number, ok: boolean): Promise<void> {
+    const asked = this.asked.at(i)
+    if (!asked) throw Error(`no question ${i} asked`)
+    await this.sync.answer(confirmScope(asked), ok)
   }
 
   /**
