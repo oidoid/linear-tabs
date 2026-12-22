@@ -38,13 +38,15 @@ const privateText: string =
   'https://secret.test/ Secret\nshh\n  https://hidden.test/ Hidden\n'
 
 test(
-  'sync: reading the file opens ' + 'its tabs and writes back titles',
+  'sync: reading the file opens ' + 'its tabs, then writes back titles',
   async () => {
     const env = new Env('https://a/ A\n', 'https://a/ A\nhttps://b/ edited\n')
     await env.sync.readFromFile('Force')
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
-    // the fake's new tab has no title yet, so the hand-edited one goes.
-    expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+    // the new tab has no title yet.
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/ edited\n')
+    await env.loadTitles('B')
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/ B\n')
   }
 )
 
@@ -537,7 +539,7 @@ test(
     env.file.editAfterRead('https://a/ A\nhttps://c/ C\n')
     await env.sync.flush()
     expect(env.urls()).toStrictEqual(['https://a/', 'https://c/', 'https://b/'])
-    expect(env.file.text).toBe('https://a/ A\nhttps://c/\nhttps://b/\n')
+    expect(env.file.text).toBe('https://a/ A\nhttps://c/ C\nhttps://b/\n')
   }
 )
 
@@ -794,7 +796,7 @@ test(
     expect(env.backups).toStrictEqual(['https://a/ A\nhttps://b/ B\n'])
     await env.answer(0, true)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
-    expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/ B\n')
     // approved once: applying it doesn't ask again.
     expect(env.asked.length).toBe(1)
   }
@@ -904,8 +906,7 @@ test(
     await restoreApproved(env, 0)
     // the confirm says the current text won't be saved first.
     expect(env.asked.at(-1)?.origin).toMatchObject({backsUp: false})
-    // the fake gives a new tab no title, and the browser's title wins on write.
-    expect(env.file.text).toBe('https://b/\n')
+    expect(env.file.text).toBe('https://b/ B\n')
     expect(env.backups).toStrictEqual(['https://b/ B\n'])
     expect(env.urls()).toStrictEqual(['https://b/'])
   }
@@ -938,14 +939,8 @@ test(
     const env = new Env('https://a/ A\n', 'https://a/ A\n')
     env.backups.push('https://b/ B\n', 'https://a/ A\n')
     await restoreApproved(env, 0)
-    expect(env.file.text).toBe('https://b/\n')
-    // the restored text is backed up too, before the browser's titles replace
-    // it.
-    expect(env.backups).toStrictEqual([
-      'https://b/ B\n',
-      'https://a/ A\n',
-      'https://b/ B\n'
-    ])
+    expect(env.file.text).toBe('https://b/ B\n')
+    expect(env.backups).toStrictEqual(['https://b/ B\n', 'https://a/ A\n'])
   }
 )
 
@@ -953,11 +948,7 @@ test('sync: a restore over changed text backs it up', async () => {
   const env = new Env('https://a/ A\n', 'https://c/ C\n')
   env.backups.push('https://b/ B\n')
   await restoreApproved(env, 0)
-  expect(env.backups).toStrictEqual([
-    'https://b/ B\n',
-    'https://c/ C\n',
-    'https://b/ B\n'
-  ])
+  expect(env.backups).toStrictEqual(['https://b/ B\n', 'https://c/ C\n'])
 })
 
 test(
@@ -975,7 +966,7 @@ test(
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     await env.sync.onFocusChanged(env.browser.wins[0]!.id)
     expect(env.urls()).toStrictEqual(['https://c/', 'https://b/'])
-    expect(env.file.text).toBe('https://c/\nhttps://b/\n')
+    expect(env.file.text).toBe('https://c/ C\nhttps://b/\n')
   }
 )
 
@@ -1696,7 +1687,7 @@ test(
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
     await env.sync.onBrowserEvent()
     await env.sync.flush()
-    expect(env.file.text).toBe('https://a/ A\nhttps://b/\nhttps://c/\n')
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/ B\nhttps://c/\n')
   }
 )
 
@@ -1837,8 +1828,7 @@ test(
     await env.browser.moveTab(win.tabs[0]!.id, win.id, 2)
     await env.sync.onBrowserEvent()
     await env.sync.flush()
-    // c's title is the browser's, and it hasn't loaded.
-    expect(env.file.text).toBe('https://b/ B\nhttps://c/\nhttps://a/ A\n')
+    expect(env.file.text).toBe('https://b/ B\nhttps://c/ C\nhttps://a/ A\n')
   }
 )
 
@@ -2283,8 +2273,41 @@ test(
     await env.sync.onBrowserEvent()
     await env.startBrowser()
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
-    // only the reopened tab's title, which the fake leaves blank, is written.
-    expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+    expect(env.file.text).toBe(text)
+  }
+)
+
+test(
+  'startup: a restored tab titled its address, or not yet titled, keeps its ' +
+    "file's title until it loads",
+  async () => {
+    const text =
+      'https://a.test/x My Notes\nhttps://b.test/ B\nhttps://c.test/ C\n'
+    // a private window, so syncs read titles as Chromium reports them.
+    const env = new Env(text, text, 'NoConfirm', privateText)
+    await env.sync.readFromFile('Force')
+    const {tabs} = env.browser.wins[0]!
+    tabs[0]!.title = 'a.test/x'
+    tabs[1]!.title = ''
+    // navigated, so it's another page.
+    tabs[2]!.url = 'https://c.test/2'
+    tabs[2]!.title = 'c.test/2'
+    env.file.edit(text.replace('/ C', '/2 Two'), Date.now() + 1)
+    await env.startBrowser()
+    const want =
+      'https://a.test/x My Notes\nhttps://b.test/ B\nhttps://c.test/2 Two\n'
+    expect(env.file.text).toBe(want)
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    expect(env.file.text).toBe(want)
+    tabs[0]!.title = 'A'
+    tabs[2]!.url = 'https://c.test/3'
+    tabs[2]!.title = 'c.test/3'
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    expect(env.file.text).toBe(
+      'https://a.test/x A\nhttps://b.test/ B\nhttps://c.test/3\n'
+    )
   }
 )
 
@@ -2308,8 +2331,7 @@ for (const [first, second] of [
         worker.start(second, Promise.resolve())
       ])
       expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
-      // b stays; only its title, which the fake leaves blank, is written.
-      expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+      expect(env.file.text).toBe(text)
     }
   )
 
@@ -2825,11 +2847,23 @@ test(
     env.file.edit('https://a/ A\nhttps://b/ B\n  ask Jill.\n', Date.now() + 1)
     await env.sync.onFocusChanged(env.browser.wins[0]!.id)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
-    expect(env.file.text).toBe('https://a/ A\nhttps://b/\n  ask Jill.\n')
+    expect(env.file.text).toBe('https://a/ A\nhttps://b/ B\n  ask Jill.\n')
     expect(env.backups).toContain('https://a/ A\n')
     expect(env.local.get('rawBase')).toBe(env.file.text)
   }
 )
+
+test('merge: a title the file edited stays while the tab has none', async () => {
+  const text = 'https://a/ A\nhttps://b/ B\n'
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  env.browser.wins[0]!.tabs[1]!.title = ''
+  await env.sync.onBrowserEvent()
+  env.file.edit('https://a/ A\nhttps://b/ my B\n', Date.now() + 1)
+  await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+  expect(env.file.text).toBe('https://a/ A\nhttps://b/ my B\n')
+  expect(env.backups).toStrictEqual([])
+})
 
 test("merge: a title the file edited wins without a backup of the browser's", async () => {
   const text = 'https://a/ A\nhttps://b/ B\n'
