@@ -181,6 +181,11 @@ export class Sync {
    */
   #stamp: {val: Stamp | undefined} | undefined
   #lastCreatedAt: number = 0
+  /**
+   * browser changes seen, so a write clears dirty only when none landed after
+   * its snapshot. in memory, since a snapshot and its write share a worker.
+   */
+  #changes: number = 0
   /** start() ran, so resume() has nothing to finish. */
   #started: boolean = false
   /**
@@ -531,6 +536,7 @@ export class Sync {
   async onBrowserEvent(): Promise<void> {
     if (await this.#store.getSession('applying')) return
     if (await this.#manualSync()) return
+    this.#changes++
     await this.#store.setSession('dirty', true)
     await this.#store.setSession('lastEventAt', Date.now())
     await this.#schedule('Kept')
@@ -862,6 +868,7 @@ export class Sync {
     if (!file) return
     const current = await file.readText()
     const parsed = parse(current.text)
+    const changes = this.#changes
     const snap = await this.#strip.querySnap()
     const doc = merge(
       parsed.type === 'Doc' ? parsed : undefined,
@@ -910,7 +917,7 @@ export class Sync {
       await this.#store.setSession('lastWriteAt', Date.now())
     }
     await this.#store.setSession('paused', false)
-    await this.#wrote(doc, snap)
+    await this.#wrote(doc, snap, changes)
     await this.#report('Synced', [])
   }
 
@@ -1038,7 +1045,8 @@ export class Sync {
       // the browser doesn't match the file, so writing the browser would
       // undo the edit: the file stays as written, and read.
       await this.#synced(current.stamp, current.text)
-      await this.#wrote(doc, await this.#strip.querySnap())
+      const changes = this.#changes
+      await this.#wrote(doc, await this.#strip.querySnap(), changes)
     } else {
       const session = readSession(doc, await this.#strip.querySnap())
       await this.#toFile(
@@ -1075,6 +1083,7 @@ export class Sync {
      */
     by: ReadBy = 'Auto'
   ): Promise<void> {
+    const changes = this.#changes
     const snap = await this.#strip.querySnap()
     const doc = merge(prev, snap, commentsByTabID, gapsByWinID)
     const text = serialize(doc)
@@ -1088,18 +1097,25 @@ export class Sync {
       await this.#synced(await file.writeText(text), text)
       await this.#store.setSession('lastWriteAt', Date.now())
     }
-    await this.#wrote(doc, snap)
+    await this.#wrote(doc, snap, changes)
   }
 
   /**
    * after a write: remembers comments and gaps by browser ID, and nothing is
-   * left to write.
+   * left to write unless a browser change landed after the snapshot, changes
+   * being the count read before it.
    */
-  async #wrote(doc: Readonly<Doc>, snap: Readonly<Snap>): Promise<void> {
+  async #wrote(
+    doc: Readonly<Doc>,
+    snap: Readonly<Snap>,
+    changes: number
+  ): Promise<void> {
     const session = readSession(doc, snap)
     await this.#store.setSession('commentsByTabID', session.commentsByTabID)
     await this.#store.setSession('gapsByWinID', session.gapsByWinID)
     await this.#store.setSession('urlsByTabID', session.urlsByTabID)
+    // a later change's scheduled flush writes it.
+    if (changes !== this.#changes) return
     await this.#store.setSession('dirty', false)
     await this.#store.setSession('lastEventAt', undefined)
   }
