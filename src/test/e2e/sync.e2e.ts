@@ -2,6 +2,7 @@
 import {afterEach, beforeEach, expect, test} from 'bun:test'
 import {debounceMillis, minWriteGapMillis} from '../../core/schedule.ts'
 import {isNewTab} from '../../core/url.ts'
+import {settleMillis} from '../../worker/sync.ts'
 import type {FocusReport} from '../focus-report.ts'
 import {focusReports} from '../focus-report.ts'
 import {Chromium, waitFor} from './chromium.ts'
@@ -489,6 +490,75 @@ test(
   },
   testTimeoutMillis
 )
+
+for (const [session, restoreSession] of [
+  ['a new tab page', false],
+  ['the last session', true]
+] as const)
+  for (const edited of [false, true])
+    test(
+      `restart: Chromium opening ${session}` +
+        `${edited ? ', the file edited while closed' : ''}, matches the file`,
+      async () => {
+        await chromium[Symbol.asyncDispose]()
+        chromium = await Chromium.launch({restoreSession})
+        using server = new RedirectServer()
+        await allowBigOpens()
+        await pick(
+          server.toURLs(
+            'pin\n  /302\n    one\n/a\nwork\n  /script\n    two\n  /b\n\n' +
+              'about:version\n  three\n/302\n'
+          )
+        )
+        const text = server.toURLs(
+          'pin\n  /to T\n    one\n/a T\nwork\n  /to T\n    two\n  /b T\n\n' +
+            'chrome://version/ About Version\n  three\n/to T\n'
+        )
+        await waitForFile(now => now === text)
+        await chromium.waitForQuiet()
+        await chromium.quit()
+        if (edited)
+          await chromium.editClosed(
+            text,
+            server.toURLs(
+              '/a T\n/302\n  new\nwork\n  /to T\n    two\n\n' +
+                'chrome://version/ About Version\n  three\n'
+            )
+          )
+        await chromium.restart()
+        const [wantTabs, wantFile] = edited
+          ? [
+              [['/a', '/to', '[work] /to'], ['chrome://version/']],
+              server.toURLs(
+                '/a T\n/to T\n  new\nwork\n  /to T\n    two\n\n' +
+                  'chrome://version/ About Version\n  three\n'
+              )
+            ]
+          : [
+              [
+                ['pin /to', '/a', '[work] /to', '[work] /b'],
+                ['chrome://version/', '/to']
+              ],
+              text
+            ]
+        await waitFor(
+          async () =>
+            Bun.deepEquals(server.toPaths(await chromium.tabs()), wantTabs) ||
+            undefined,
+          `tabs ${JSON.stringify(wantTabs)}`,
+          writeTimeoutMillis
+        )
+        // past the wait for session restore, so a late change would show.
+        await Bun.sleep(settleMillis)
+        await settle()
+        // a restored tab is titled its address until it loads.
+        await waitForFile(now => now === wantFile)
+        await chromium.waitForQuiet()
+        expect(server.toPaths(await chromium.tabs())).toEqual(wantTabs)
+        expect((await chromium.status())?.problems).toEqual([])
+      },
+      testTimeoutMillis
+    )
 
 /** the prompt window, once its buttons work. */
 async function attachPrompt(): Promise<string> {
