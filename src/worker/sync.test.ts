@@ -17,6 +17,7 @@ import {
   sides
 } from '../test/sync-env.ts'
 import {formatConfirm} from '../ui/format.ts'
+import {confirmScope} from './confirm-scope.ts'
 import {badgeText} from './notify.ts'
 import type {Confirmation} from './store.ts'
 import {
@@ -666,6 +667,23 @@ test(
     await env.sync.answerConfirm('an-older-hash', false)
     expect(env.local.has('handle')).toBe(true)
     await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    expect(env.urls()).toStrictEqual(['https://b/'])
+  }
+)
+
+test(
+  'sync: an answer to a question since changed, eg rebuilt to close another ' +
+    'tab, changes nothing',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    env.backups.push('https://b/ B\n')
+    await env.sync.restore(0)
+    const asked = env.asked[0]!
+    const shown = {...asked, closingTabIDs: [...asked.closingTabIDs, 99]}
+    await env.sync.answerConfirm(asked.hash, true, confirmScope(shown))
+    expect(env.urls()).toStrictEqual(['https://a/'])
+    await env.sync.answerConfirm(asked.hash, true, confirmScope(asked))
     expect(env.urls()).toStrictEqual(['https://b/'])
   }
 )

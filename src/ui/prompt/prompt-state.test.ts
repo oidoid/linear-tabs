@@ -7,29 +7,74 @@ function ask(hash: string, origin: ConfirmOrigin): Confirmation {
     hash,
     closing: {tabs: 11, wins: 0},
     opening: undefined,
-    lines: [],
+    lines: [
+      {mark: ' ', kind: 'Window', indent: '', text: 'A'},
+      {
+        mark: '-',
+        kind: 'Tab',
+        indent: '',
+        text: 'https://t1.test/ t1.test',
+        winID: 1,
+        tabID: 11
+      },
+      {mark: '+', kind: 'Tab', indent: '', text: 'https://b.test/ B'}
+    ],
     firstApply: undefined,
     origin,
-    closingTabIDs: []
+    closingTabIDs: [11]
   }
 }
 
 const edit: Confirmation = ask('a', {type: 'Edit', filename: 'a.tabs'})
 
-test('confirm: the page answers only the question it shows', () => {
+/** edit, with its window and closing tab retitled, as by an unread count. */
+const retitled: Confirmation = {
+  ...edit,
+  lines: [
+    {mark: ' ', kind: 'Window', indent: '', text: 'A (1)'},
+    {...edit.lines[1]!, text: 'https://t1.test/ t1.test (1)'},
+    edit.lines[2]!
+  ]
+}
+
+test('confirm: the page answers the question it shows', () => {
   expect(readPromptPage(edit, structuredClone(edit))).toBe('Answer')
 })
 
 test(
-  'confirm: a page showing a replaced question reloads, rather than answer ' +
-    'the old one',
+  "confirm: the page answers a question rebuilt with a tab's new title, " +
+    'which covers the same changes',
   () => {
-    expect(readPromptPage(edit, ask('b', edit.origin))).toBe('Reload')
+    expect(readPromptPage(edit, retitled)).toBe('Answer')
   }
 )
 
 test(
-  'confirm: a replacement with the same hash reloads too, eg an edit back to ' +
+  'confirm: a page showing a replaced question updates, rather than ' +
+    'answer the old one',
+  () => {
+    expect(readPromptPage(edit, ask('b', edit.origin))).toBe('Update')
+  }
+)
+
+test(
+  'confirm: a question rebuilt to close or open other tabs updates, ' +
+    'whatever its hash',
+  () => {
+    expect(readPromptPage(edit, {...edit, closingTabIDs: [11, 12]})).toBe(
+      'Update'
+    )
+    expect(
+      readPromptPage(edit, {
+        ...edit,
+        lines: [...edit.lines, {...edit.lines[2]!, text: 'https://c.test/ C'}]
+      })
+    ).toBe('Update')
+  }
+)
+
+test(
+  'confirm: a replacement with the same hash updates too, eg an edit back to ' +
     "a Restore…'s backup text, so Cancel never unlinks unseen",
   () => {
     const restore = ask('a', {
@@ -40,9 +85,9 @@ test(
       parses: true,
       backsUp: true
     })
-    expect(readPromptPage(restore, edit)).toBe('Reload')
+    expect(readPromptPage(restore, edit)).toBe('Update')
     expect(readPromptPage(edit, {...edit, closing: {tabs: 12, wins: 0}})).toBe(
-      'Reload'
+      'Update'
     )
   }
 )

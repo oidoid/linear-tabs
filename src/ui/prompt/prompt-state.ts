@@ -1,19 +1,22 @@
+import {confirmScope} from '../../worker/confirm-scope.ts'
 import type {Confirmation} from '../../worker/store.ts'
 
 /**
- * what a prompt page showing one question does now: the worker may have
- * replaced the question, eg with a newer file edit's, or answered or dropped
- * it. answering a replaced question is ignored, and the window closing then
- * cancels the new one unseen, which unlinks the file. a replacement can share
- * the hash, eg a Restore… and an edit back to the backup's text, or a re-read
- * of the same file with new lines, so the whole question is compared.
+ * what a prompt page showing one question does with the question pending now:
+ * the worker rebuilds it on each read, eg with a retitled tab's new title, and
+ * may replace it, eg with a newer file edit's, or answer or drop it. a click
+ * answers the pending question when it covers what the page shows, whatever
+ * the titles; otherwise the page shows the new one, and the click doesn't
+ * count, since the window closing would cancel the new one unseen, which
+ * unlinks the file. a replacement can share the hash, eg a Restore… and an
+ * edit back to the backup's text, so the whole scope is compared.
  */
 export function readPromptPage(
   shown: Readonly<Confirmation>,
   pending: Readonly<Confirmation> | undefined
-): 'Answer' | 'Reload' | 'Close' {
+): 'Answer' | 'Update' | 'Close' {
   if (!pending) return 'Close'
-  return JSON.stringify(pending) === JSON.stringify(shown) ? 'Answer' : 'Reload'
+  return confirmScope(pending) === confirmScope(shown) ? 'Answer' : 'Update'
 }
 
 /**

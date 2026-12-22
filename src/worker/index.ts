@@ -26,15 +26,25 @@ import {findPage, hasPage, winTypes, WinWatch} from './windows.ts'
 const resumeDelayMillis: number = 500
 
 const store: Store = Store.open()
+/** the question last asked, to tell when a re-read changed it. */
+let lastAsked: string | undefined
 const sync: Sync = new Sync(
   store,
   new ChromeStrip(),
   {
     showStatus,
-    askConfirm: async (_confirmation, kind) => {
+    askConfirm: async (confirmation, kind) => {
       if (kind !== 'Ask' && !openingPrompt && !(await promptPageOpen()))
         return 'Closed'
-      if (kind === 'Check') return 'Shown'
+      const asked = JSON.stringify(confirmation)
+      const changed = asked !== lastAsked
+      lastAsked = asked
+      if (kind === 'Check') {
+        // a poll rebuilds the question, eg with a retitled tab's title, so
+        // the prompt page shows it live.
+        if (changed) await refreshPages()
+        return 'Shown'
+      }
       await openPrompt()
       await refreshPages()
       return 'Shown'
@@ -192,7 +202,7 @@ async function onMsg(msg: Readonly<Msg>): Promise<void> {
     case 'ClearBackups':
       return await sync.clearBackups()
     case 'ConfirmAnswer':
-      await sync.answerConfirm(msg.hash, msg.ok)
+      await sync.answerConfirm(msg.hash, msg.ok, msg.scope)
       return await refreshPages()
     case 'Status':
       return
