@@ -2719,3 +2719,85 @@ test(
     ])
   }
 )
+
+test(
+  'sync: tabs redirected as they open keep their place, group, and ' +
+    'comments; the file takes the URLs they landed on, once, and holds',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    env.browser.redirects.set('https://r/', 'https://to/')
+    const writes = env.file.writes
+    env.file.edit(
+      'https://a/ A\nhttps://r/\n  one\nwork\n  https://r/\n    two\n' +
+        '\n\n\nhttps://r/\n  three\n\nhttps://b/\n',
+      Date.now() + 1_000
+    )
+    await env.sync.readFromFile('IfChanged')
+    const want =
+      'https://a/ A\nhttps://to/\n  one\nwork\n  https://to/\n    two\n' +
+      '\n\n\nhttps://to/\n  three\n\nhttps://b/\n'
+    expect(env.problems()).toStrictEqual([])
+    expect(env.file.text).toBe(want)
+    expect(env.file.writes).toBe(writes + 1)
+    const ids = tabIDs(env)
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    await env.sync.readFromFile('Force')
+    await env.reload()
+    await env.startBrowser()
+    expect(tabIDs(env)).toStrictEqual(ids)
+    expect(env.file.text).toBe(want)
+    expect(env.file.writes).toBe(writes + 1)
+  }
+)
+
+test(
+  'sync: a tab redirected as it opens keeps its comments when another tab ' +
+    'fails to open',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    env.browser.redirects.set('https://r/', 'https://to/')
+    const createTab = env.browser.createTab.bind(env.browser)
+    env.browser.createTab = async (winID, url) => {
+      if (url === 'file:///x') throw Error('refused')
+      return await createTab(winID, url)
+    }
+    env.file.edit(
+      'https://a/ A\nhttps://r/\n  one\nfile:///x\n',
+      Date.now() + 1_000
+    )
+    await env.sync.readFromFile('IfChanged')
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://to/'])
+    // a worker restarted meanwhile knows the tab by the URL it landed on.
+    await env.restartWorker().resume()
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    expect(env.file.text).toBe('https://a/ A\nhttps://to/\n  one\n')
+  }
+)
+
+test(
+  'sync: a save landing while a redirected tab opens is applied without ' +
+    'opening the tab again',
+  async () => {
+    const env = new Env('https://a/ A\n', 'https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    env.browser.redirects.set('https://r/', 'https://to/')
+    env.file.edit('https://a/ A\nhttps://r/\n  one\n', Date.now() + 1_000)
+    env.file.editAfterRead('https://a/ A\nhttps://r/\n  one\nhttps://b/\n')
+    await env.sync.readFromFile('IfChanged')
+    expect(env.urls()).toStrictEqual([
+      'https://a/',
+      'https://to/',
+      'https://b/'
+    ])
+    expect(env.file.text).toBe('https://a/ A\nhttps://to/\n  one\nhttps://b/\n')
+  }
+)
+
+/** every tab's ID, in order. */
+function tabIDs(env: Readonly<Env>): number[] {
+  return env.browser.wins.flatMap(win => win.tabs.map(tab => tab.id))
+}

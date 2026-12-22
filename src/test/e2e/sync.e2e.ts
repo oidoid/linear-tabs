@@ -312,6 +312,57 @@ test(
   testTimeoutMillis
 )
 
+test(
+  'sync: tabs redirected as they open, by a server, a page, or Chromium, ' +
+    'open once, keep their comments, and hold through a reload',
+  async () => {
+    using server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(req) {
+        const {pathname} = new URL(req.url)
+        if (pathname === '/moved')
+          return new Response(null, {status: 302, headers: {Location: '/to'}})
+        const script =
+          pathname === '/script'
+            ? `<script>location.replace('/to')</script>`
+            : ''
+        return new Response(`<!doctype html><title>T</title>${script}`, {
+          headers: {'Content-Type': 'text/html'}
+        })
+      }
+    })
+    const origin = `http://127.0.0.1:${server.port}`
+    await pick(
+      `${origin}/a\n${origin}/moved\n  one\nwork\n  ${origin}/script\n` +
+        `    two\n\nabout:version\n  three\n`
+    )
+    const want = [
+      [`${origin}/a`, `${origin}/to`, `[work] ${origin}/to`],
+      ['chrome://version/']
+    ]
+    await waitForTabs(want)
+    // titles arrive after the first write.
+    await waitForFile(text => text.split(' T\n').length === 4)
+    await settle()
+    const ids = await tabIDs()
+    const text = await chromium.readFile()
+    expect(text).toMatch(
+      new RegExp(
+        `^${origin}/a T\n${origin}/to T\n  one\nwork\n  ${origin}/to T\n` +
+          `    two\n\nchrome://version/ .+\n  three\n$`
+      )
+    )
+    expect((await chromium.status())?.problems).toEqual([])
+    await chromium.resume()
+    await chromium.reloadExtension()
+    await settle()
+    expect(await tabIDs()).toEqual(ids)
+    expect(await chromium.readFile()).toBe(text)
+  },
+  testTimeoutMillis
+)
+
 /** the prompt window, once its buttons work. */
 async function attachPrompt(): Promise<string> {
   const confirm = await chromium.attach('prompt.html')

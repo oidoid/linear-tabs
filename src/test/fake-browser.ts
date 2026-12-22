@@ -38,6 +38,8 @@ export class FakeBrowser implements TabStrip {
     return browser
   }
 
+  /** where a URL opened in a new tab lands at once, like a fast redirect. */
+  readonly redirects: Map<string, string> = new Map()
   /** every tab ID ever closed. */
   readonly closed: number[] = []
   wins: FakeWin[] = []
@@ -118,7 +120,7 @@ export class FakeBrowser implements TabStrip {
     } else
       tab = {
         id: this.#newID(),
-        url: seed.url ?? newTabPageURL,
+        url: this.#land(seed.url),
         title: '',
         pinned: false,
         groupID: noGroupID
@@ -132,7 +134,7 @@ export class FakeBrowser implements TabStrip {
   async createTab(winID: number, url: string | undefined): Promise<number> {
     const tab: FakeTab = {
       id: this.#newID(),
-      url: url ?? newTabPageURL,
+      url: this.#land(url),
       title: '',
       pinned: false,
       groupID: noGroupID
@@ -280,6 +282,11 @@ export class FakeBrowser implements TabStrip {
       this.closed.push(tabID)
     }
     this.#tidy()
+  }
+
+  /** the URL a new tab shows. */
+  #land(url: string | undefined): string {
+    return url == null ? newTabPageURL : (this.redirects.get(url) ?? url)
   }
 
   #newID(): number {
