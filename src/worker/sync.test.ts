@@ -83,6 +83,44 @@ for (const row of [
     expect(env.file.text).toBe(row.in)
   })
 
+for (const row of [
+  {
+    name: 'a note above its tabs',
+    in: 'Work:\n  note\n  https://a/ A\n  https://b/ B\n'
+  },
+  {name: 'a tab with no scheme', in: 'Work:\n  a.test\n'},
+  {
+    name: 'its first tab not indented',
+    in: 'Work:\nhttps://a/ A\n  https://b/ B\n'
+  }
+] as const)
+  test(`sync: Work: with ${row.name} pauses, and closes and opens nothing`, async () => {
+    const env = new Env(
+      'https://a/ A\nhttps://b/ B\n',
+      'Work:\n  https://a/ A\n  https://b/ B\n'
+    )
+    await env.sync.readFromFile('Force')
+    const tabs = env.tabs()
+    expect(tabs).toStrictEqual(['[Work:] https://a/', '[Work:] https://b/'])
+    env.file.edit(row.in, Date.now() + 1_000)
+    await env.sync.readFromFile('Force')
+    expect(env.tabs()).toStrictEqual(tabs)
+    expect(env.problems()).toHaveLength(1)
+    expect(env.file.text).toBe(row.in)
+  })
+
+test('sync: a tab that is only a scheme is written, and its line deleted closes it', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  await env.browser.createTab(env.browser.wins[0]!.id, 'data:')
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  expect(env.file.text).toBe('https://a/ A\ndata:\n')
+  env.file.edit('https://a/ A\n', Date.now() + 1_000)
+  await env.sync.readFromFile('Force')
+  expect(env.urls()).toStrictEqual(['https://a/'])
+})
+
 test("sync: a newer browser change never overwrites a save that doesn't parse", async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')

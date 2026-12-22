@@ -76,29 +76,6 @@ test(
   }
 )
 
-test(
-  'browser state: a tab whose URL is only a scheme never reaches the snap, ' +
-    'and a sync leaves it open',
-  async () => {
-    const browser = FakeBrowser.of('https://a/ A\n')
-    const [win] = browser.wins
-    // Chromium shows a blank tab for work:, and keeps data: as is.
-    await browser.createTab(win!.id, 'work:')
-    await browser.createTab(win!.id, 'data:')
-    const strip = stripOver(browser)
-    const snap = await strip.querySnap()
-    expect(snap.wins.map(win => win.tabs.map(tab => tab.url))).toStrictEqual([
-      ['https://a/']
-    ])
-    expect(await apply(read('https://b/ B\n'), strip)).toStrictEqual([])
-    expect(win!.tabs.map(tab => tab.url)).toStrictEqual([
-      'https://b/',
-      'work:',
-      'data:'
-    ])
-  }
-)
-
 function read(text: string): Doc {
   const result = parse(text)
   if (result.type === 'Failed') throw Error("test file doesn't parse")

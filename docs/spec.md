@@ -2,7 +2,7 @@
 
 A `.tabs` file is split into lines. Each line is a tab, a group name, a comment, or blank. A blank line is empty or whitespace. Line order represents visual order. An indent level is two spaces or a ⇥ (tab character).
 
-A tab is a URL, optionally followed by whitespace and a title. URLs must be parseable, have any whitespace encoded (eg, `%20`), and have a nonwhitespace character right after the scheme's colon, so `about:blank` is a URL, and `Work: Q3` and `data:` aren't. Titles are only for humans. Optional comments follow the lines beneath a tab, indented one level more than the tab.
+A tab is a URL, optionally followed by whitespace and a title. URLs must be parseable, have any whitespace encoded (eg, `%20`), and have a nonwhitespace character right after the scheme's colon, so `about:blank` starts a tab and `Work: Q3` doesn't. A line that's only a scheme, eg `data:` or `Work:`, is a tab unless a line under it starts with a URL, which makes it a group name. Titles are only for humans. Optional comments follow the lines beneath a tab, indented one level more than the tab.
 
 At indent zero, a line that starts with a URL is a tab, and any other line is a group name, eg `Work: Q3`. A group's tabs follow it, indented one level. Groups must have at least one tab and don't nest. A group's name is optional: a blank line followed by indented tabs is an unnamed group.
 
@@ -41,4 +41,5 @@ https://h.example.com Example H in a New Window
 - Comments and formatting are preserved on write for unchanged windows, tabs, and tab groups, except for normalization.
 - A window that starts with an unnamed group needs at least two blank lines before it. The first window starts with one by indenting the file's first line.
 - In group names, `\` escapes the next character, so `Todo\:later` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.
-- A browser tab whose URL is only a scheme, eg `data:`, would read back as a group name, so it's left out of the file, and syncing never closes it.
+- A tab that's only a scheme, eg `data:`, is written without its title, since `data: Title` is a group name.
+- Under a tab that's only a scheme, a comment that starts with a URL or a host (eg, `example.com`) needs a `\` first, eg `\https://example.com`. So do comments on the ungrouped tabs right after it. Otherwise, the lines could be a group whose tabs are missing an indent or a scheme, so they're read as a group or an error (E1 or E2), never as comments. The `\` stays part of the comment, and a write adds it where it's missing.

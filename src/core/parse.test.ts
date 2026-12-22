@@ -179,17 +179,65 @@ error 1 E1 "group \"Work: Q3\" has no indented tab after it"
 )
 
 for (const row of [
-  {in: 'data:\n', want: {line: 1, code: 'E1'}},
-  {in: 'data:\n  hello\n', want: {line: 2, code: 'E2'}},
-  {in: 'data:\n  \\\n', want: {line: 2, code: 'E2'}},
-  {in: 'data:\n  \n', want: {line: 1, code: 'E1'}},
-  {in: 'data:\n  hello:\n', want: {line: 2, code: 'E2'}}
+  {in: 'data:\n', want: 'Tab'},
+  {in: 'data:\n  hello\n', want: 'Tab'},
+  {in: 'data:\n  \\\n', want: 'Tab'},
+  {in: 'data:\n  \\hello:\n', want: 'Tab'},
+  {in: 'data:\n  \\example.com\n', want: 'Tab'},
+  {in: 'data:\n  TODO: x\n', want: 'Tab'},
+  // only a URL under it makes a group, and a blank line isn't one.
+  {in: 'data:\n  \n', want: 'Tab'},
+  {in: 'data:\n\n  https://a/\n', want: 'Tab'},
+  {in: 'data:\n  hello:\n', want: 'Group'},
+  {in: 'data:\n  https://a/\n', want: 'Group'},
+  // any line under it, not just the next.
+  {in: 'data:\n  hello\n  https://a/\n', want: 'E2 line 2'},
+  {in: 'data:\n    https://a/\n', want: 'E3 line 2'},
+  // a URL missing its scheme.
+  {in: 'data:\n  example.com\n', want: 'E2 line 2'},
+  // tabs missing their indent.
+  {in: 'data:\nhttps://a/\n  https://b/\n', want: 'E1 line 1'},
+  {in: 'data:\nhttps://a/\nhttps://b/\n  https://c/\n', want: 'E1 line 1'},
+  {in: 'data:\nhttps://a/\n  \\https://b/\n', want: 'Tab'},
+  {in: 'data:\n\nhttps://a/\n  https://b/\n', want: 'Tab'},
+  {in: 'data:\nG\n  https://a/\nhttps://b/\n  https://c/\n', want: 'Tab'}
 ] as const)
-  test(`lines-at-indent-0: ${JSON.stringify(row.in)} is ${row.want.code}, not a tab`, () => {
+  test(`only-a-scheme: ${JSON.stringify(row.in)} is ${row.want}`, () => {
     const result = parse(row.in)
-    const errs = result.type === 'Failed' ? result.errors : []
-    expect(errs.map(({line, code}) => ({line, code}))).toStrictEqual([row.want])
+    expect(
+      result.type === 'Doc'
+        ? result.wins[0]!.nodes[0]!.type
+        : result.errors.map(err => `${err.code} line ${err.line}`).join()
+    ).toBe(row.want)
   })
+
+example(
+  'only-a-scheme: a tab in a group, and a group nested in one',
+  tabs`
+Work:
+  data:
+    note
+    \https://a.example/
+  data:
+    https://b.example/
+`,
+  tabs`
+error 5 E2 "expected a tab in a group: a URL, then an optional title"
+`
+)
+
+example(
+  'only-a-scheme: the errors say how to keep a tab',
+  tabs`
+data:
+https://a.example/ A
+  note
+  https://b.example/ B
+`,
+  tabs`
+error 1 E1 "group \"data:\" has no indented tab after it; if it's a tab, start line 4 with \\"
+`
+)
 
 example(
   'groups: tabs at indent level 1 and comments deeper',

@@ -27,7 +27,7 @@ export function isNewTab(url: string): boolean {
 
 /** whether text is a URL the format accepts: no whitespace, and parseable. */
 export function isURL(text: string): boolean {
-  return !/\s/.test(text) && parseURL(text) != null
+  return !/\s/.test(text) && URL.canParse(text)
 }
 
 /**
@@ -46,8 +46,7 @@ const chromiumSchemes: ReadonlySet<string> = new Set([
 
 /**
  * normalized form, with whitespace percent-encoded so the URL fits on a tab
- * line, or undefined if it doesn't parse. a URL needs a nonwhitespace character
- * right after its scheme's colon, so the first word of `Work: Q3` isn't one.
+ * line, or undefined if it doesn't parse.
  */
 export function parseURL(text: string): string | undefined {
   // encode first, since the parser strips leading and trailing spaces.
@@ -57,14 +56,16 @@ export function parseURL(text: string): string | undefined {
   )
   if (!URL.canParse(encoded)) return
   const url = new URL(encoded)
-  // `File:` is only a scheme too, though `URL` reads it as file:///.
-  if (url.href === url.protocol || encoded.toLowerCase() === url.protocol)
-    return
   // so a typed chrome://settings matches the chrome://settings/ Chromium
   // reports.
   if (chromiumSchemes.has(url.protocol) && url.host && !url.pathname)
     url.pathname = '/'
   return url.href
+}
+
+/** whether text is a URL that's only a scheme, eg `data:` or `Work:`. */
+export function isScheme(text: string): boolean {
+  return /^[^:]+:$/.test(text) && isURL(text)
 }
 
 /** host heuristic for E1 and E2: a first word with a dot between characters. */

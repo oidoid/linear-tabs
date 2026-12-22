@@ -12,8 +12,8 @@ import type {
   WinSnap
 } from './model.ts'
 import {noGroupID} from './model.ts'
-import {readIndent, trimEnd} from './parse.ts'
-import {isNewTab, isURL, newTabURL} from './url.ts'
+import {isLikeTab, readIndent, trimEnd} from './parse.ts'
+import {isNewTab, isScheme, isURL, newTabURL} from './url.ts'
 
 /** what a session remembers about the file, by browser ID. */
 export type Session = {
@@ -123,7 +123,10 @@ export function merge(
       })
     }
     const gap = gapsByWinID.get(winSnap.id) ?? prevWin?.gap ?? []
-    return {gap: i && !gap.length ? [blankLine] : [...gap], nodes}
+    return {
+      gap: i && !gap.length ? [blankLine] : [...gap],
+      nodes: escapeComments(nodes)
+    }
   })
 
   return {
@@ -193,8 +196,47 @@ function sameTabURL(l: string, r: string): boolean {
 export function escapeGroupName(name: string): string {
   let text = name.replaceAll('\\', '\\\\')
   const word = /^[^ \t]*/.exec(text)![0]
-  if (isURL(word)) text = word.replaceAll(':', '\\:') + text.slice(word.length)
+  // a group always has a tab under it, so `Work:` reads back as a name.
+  if (isURL(word) && !isScheme(word))
+    text = word.replaceAll(':', '\\:') + text.slice(word.length)
   return text.toLowerCase() === 'pin' ? `\\${text}` : text
+}
+
+/**
+ * starts a tab-like comment with a backslash where it'd read as a tab: under a
+ * tab that's only a scheme, eg `data:`, or the ungrouped tabs right after one
+ * (the `writing: comment escapes:` tests).
+ */
+function escapeComments(nodes: readonly Node[]): Node[] {
+  let afterScheme = false
+  return nodes.map(node => {
+    if (node.type === 'Group') {
+      afterScheme = false
+      return {
+        ...node,
+        tabs: node.tabs.map(tab =>
+          isScheme(trimEnd(tab.line.text)) ? escapeTab(tab) : tab
+        )
+      }
+    }
+    afterScheme ||= isScheme(trimEnd(node.line.text))
+    return afterScheme ? escapeTab(node) : node
+  })
+}
+
+function escapeTab(tab: Readonly<Tab>): Tab {
+  const escape = (text: string): string => text.replace(/^\s*/, '$&\\')
+  return {
+    ...tab,
+    comments: tab.comments.map(comment =>
+      isLikeTab(comment.text)
+        ? {
+            line: {...comment.line, text: escape(comment.line.text)},
+            text: escape(comment.text)
+          }
+        : comment
+    )
+  }
 }
 
 /**
@@ -226,8 +268,13 @@ function markLoneNewTab(wins: Win[], unit: string): Win[] {
 
 /** a tab's line as the file writes it: the URL, then its cleaned title. */
 export function tabLineText(url: string, title: string): string {
-  const name = cleanName(title)
+  const name = cleanTitle(url, title)
   return name ? `${url} ${name}` : url
+}
+
+/** untitled if the URL is only a scheme, since `data: Title` is a group. */
+function cleanTitle(url: string, title: string): string {
+  return isScheme(url) ? '' : cleanName(title)
 }
 
 function writeTab(
@@ -237,7 +284,7 @@ function writeTab(
   prev: {tab: Tab; indentLvl: number} | undefined,
   comments: readonly Comment[] | undefined
 ): Tab {
-  const title = cleanName(tabSnap.title)
+  const title = cleanTitle(tabSnap.url, tabSnap.title)
   const indent = unit.repeat(indentLvl)
   const kept =
     prev && sameTabURL(prev.tab.url, tabSnap.url) && prev.tab.title === title

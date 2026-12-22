@@ -186,15 +186,22 @@ test('three-way: units: a tab with its comments, a heading, or a blank', () => {
       '    note',
       'https://b/',
       '  more',
+      'Work:',
+      '  https://d/',
+      'data:',
+      '  note',
       '',
       '  https://c/'
     ])
   ).toStrictEqual([
-    ['pin'],
-    ['  https://a/ A', '    note'],
-    ['https://b/', '  more'],
-    [''],
-    ['  https://c/']
+    {kind: 'Heading', lines: ['pin']},
+    {kind: 'Tab', lines: ['  https://a/ A', '    note']},
+    {kind: 'Tab', lines: ['https://b/', '  more']},
+    {kind: 'Heading', lines: ['Work:']},
+    {kind: 'Tab', lines: ['  https://d/']},
+    {kind: 'Tab', lines: ['data:', '  note']},
+    {kind: 'Blank', lines: ['']},
+    {kind: 'Tab', lines: ['  https://c/']}
   ])
 })
 

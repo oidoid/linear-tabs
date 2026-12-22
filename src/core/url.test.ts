@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {isNewTab, isURL, parseURL} from './url.ts'
+import {isNewTab, isScheme, isURL, parseURL} from './url.ts'
 
 for (const [text, want] of [
   ['chrome://newtab/', true],
@@ -29,20 +29,19 @@ for (const text of [
   })
 
 for (const [text, want] of [
-  ['Work:', undefined],
-  ['data:', undefined],
-  // `URL` reads these as file:/// and work:.
-  ['File:', undefined],
-  ['Work:\u0001', undefined],
-  ['data:,', 'data:,'],
-  ['about:blank', 'about:blank'],
-  ['Todo:later', 'todo:later'],
-  ['localhost:3000', 'localhost:3000']
+  ['Work:', true],
+  ['data:', true],
+  ['File:', true],
+  ['data:,', false],
+  ['about:blank', false],
+  ['Todo:later', false],
+  ['localhost:3000', false],
+  // not URLs at all.
+  ['https:', false],
+  ['Q3 notes:', false]
 ] as const)
-  test(`url: ${JSON.stringify(text)} is${want ? '' : ' not'} a URL`, () => {
-    expect(URL.canParse(text)).toBe(true)
-    expect(parseURL(text)).toBe(want)
-    expect(isURL(text)).toBe(want != null)
+  test(`url: ${text} is${want ? '' : ' not'} only a scheme`, () => {
+    expect(isScheme(text)).toBe(want)
   })
 
 for (const [text, want] of [
