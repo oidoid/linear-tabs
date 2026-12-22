@@ -24,18 +24,14 @@ export const winTypes: `${chrome.windows.WindowType}`[] = [
 
 export type WinWatchDeps = {
   getAll(): Promise<WinInfo[]>
-  /** whether any prompt.html page is open. */
-  promptPageOpen(): Promise<boolean>
-  /** whether a confirmation waits for an answer, from the session store. */
-  confirmPending(): Promise<boolean>
   onBrowserEvent(): Promise<void>
   /** a tab opened, before its browser change, so a later sync can tell. */
   onTabCreated(): void
   /**
-   * cancels the question if closed() says the prompt window closed
-   * unanswered, and returns whether it did.
+   * a window closed: cancels the question if it was the prompt window, and
+   * returns whether it was.
    */
-  onPromptClosed(closed: () => Promise<boolean>): Promise<boolean>
+  onWinRemoved(winID: number): Promise<boolean>
 }
 
 /**
@@ -43,7 +39,7 @@ export type WinWatchDeps = {
  * (readme: Use), so the prompt window opening isn't a browser change. the
  * worker stops when idle and forgets them, so a new worker rebuilds the set
  * from the open windows, and a confirm closed meanwhile is caught by its
- * pending answer, not the set.
+ * stored window ID, not the set.
  */
 export class WinWatch {
   readonly #deps: WinWatchDeps
@@ -83,17 +79,9 @@ export class WinWatch {
   async onRemoved(winID: number): Promise<void> {
     await this.#ready
     const ignored = this.#ignored.delete(winID)
-    // eg the confirm popup closed by its X, perhaps by a worker that never
-    // saw it open: no prompt page left means no answer, a cancel. checked
-    // within onPromptClosed(), so reads racing the check don't ask again.
-    if (
-      await this.#deps.onPromptClosed(
-        async () =>
-          (await this.#deps.confirmPending()) &&
-          !(await this.#deps.promptPageOpen())
-      )
-    )
-      return
+    // the prompt popup is no browser change either, even to a worker that
+    // never saw it open.
+    if (await this.#deps.onWinRemoved(winID)) return
     if (!ignored) await this.#deps.onBrowserEvent()
   }
 
@@ -105,29 +93,4 @@ export class WinWatch {
 
 function isIgnoredWin(win: Readonly<WinInfo>): boolean {
   return win.type !== 'normal' || win.incognito
-}
-
-/**
- * whether a tab shows the page at url. a just-opened window's tab has only a
- * pending URL until it commits, which tabs.query({url}) doesn't match, so a
- * read racing the confirm opening would take it for closed.
- */
-export function hasPage(
-  tabs: readonly {
-    readonly url?: string | undefined
-    readonly pendingUrl?: string | undefined
-  }[],
-  url: string
-): boolean {
-  return findPage(tabs, url) != null
-}
-
-/** the first tab showing the page at url, pending or not, as `hasPage()`. */
-export function findPage<
-  Tab extends {
-    readonly url?: string | undefined
-    readonly pendingUrl?: string | undefined
-  }
->(tabs: readonly Tab[], url: string): Tab | undefined {
-  return tabs.find(tab => (tab.url || tab.pendingUrl) === url)
 }
