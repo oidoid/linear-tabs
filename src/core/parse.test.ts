@@ -1,5 +1,6 @@
 import {expect, test} from 'bun:test'
 import {example, roundTrip, tabs} from '../test/examples.ts'
+import {fmtReading} from '../test/reading.ts'
 import {parse} from './parse.ts'
 
 example(
@@ -221,6 +222,7 @@ for (const row of [
   // only a URL under it makes a group, and a blank line isn't one.
   {in: 'data:\n  \n', want: 'Tab'},
   {in: 'data:\n\n  https://a/\n', want: 'Tab'},
+  {in: 'data:\n  \u00a0\n  https://a/\n', want: 'Tab'},
   {in: 'data:\n  hello:\n', want: 'Group'},
   {in: 'data:\n  https://a/\n', want: 'Group'},
   // any line under it, not just the next.
@@ -403,6 +405,24 @@ window
   tab "D" https://d.example/
 `
 )
+
+// `~` stands for the whitespace.
+for (const space of ['\u00a0', '\u2003', '\u3000', '\ufeff'])
+  for (const row of [
+    {name: 'between windows', in: 'https://a/ A\n~\nhttps://b/ B\n'},
+    {name: 'over indented tabs', in: 'https://a/ A\n~\n  https://b/ B\n'},
+    {name: 'in a group', in: 'Work\n  https://a/\n  ~\n  https://b/\n'},
+    {name: 'under a tab', in: 'https://a/ A\n  ~\nhttps://b/ B\n'},
+    {name: 'first', in: '~\nhttps://a/ A\n'},
+    {name: 'last', in: 'https://a/ A\n~'},
+    {name: 'alone', in: '~\n'},
+    {name: 'in a CR LF file', in: 'https://a/\r\n~\r\nhttps://b/\r\n'}
+  ] as const)
+    test(`blank-lines: a line of only U+${space.charCodeAt(0).toString(16)} ${row.name} is blank`, () => {
+      expect(fmtReading(parse(row.in.replace('~', space)))).toBe(
+        fmtReading(parse(row.in.replace('~', '')))
+      )
+    })
 
 example(
   'pinned-tabs: only a first group named pin is pinned',
@@ -625,6 +645,11 @@ https://a.example/ A
 
   https://c.example/ unnamed, new window
 `
+)
+
+roundTrip(
+  'round-trip: a blank line of a no-break space between windows',
+  'https://a.example/ A\n\u00a0\nhttps://b.example/ B\n'
 )
 
 roundTrip(

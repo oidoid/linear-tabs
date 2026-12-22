@@ -7,7 +7,7 @@ import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
 import {forgetStaleTabs, merge, readSession} from '../core/merge.ts'
 import type {Doc, ParseResult, Snap, TabStrip} from '../core/model.ts'
-import {parse} from '../core/parse.ts'
+import {isBlank, parse} from '../core/parse.ts'
 import type {Focus} from '../core/schedule.ts'
 import {nextFlushAt} from '../core/schedule.ts'
 import {serialize} from '../core/serialize.ts'
@@ -311,7 +311,7 @@ export class Sync {
       const current = await file.readText()
       // a new file starts its own asks: an old answer can't apply to it.
       await this.#store.setLocal('approval', undefined)
-      const blank = /^\s*$/.test(current.text)
+      const blank = isBlank(current.text)
       // a blank file, as Create File… makes, has nothing to lose, so it's
       // filled even in manual sync.
       if (!blank && (await this.#manualSync())) {

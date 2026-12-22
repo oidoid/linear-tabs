@@ -276,7 +276,7 @@ export function isTabAt(lines: readonly string[], i: number): boolean {
   const lvl = readIndentLvl(lines[i]!)
   for (let j = i + 1; j < lines.length; j++) {
     // a blank line has no level.
-    if (!trimEnd(lines[j]!) || readIndentLvl(lines[j]!) <= lvl) break
+    if (isBlank(lines[j]!) || readIndentLvl(lines[j]!) <= lvl) break
     if (startsWithURL(lines[j]!)) return false
   }
   return true
@@ -290,6 +290,14 @@ export function startsWithURL(ln: string): boolean {
   const text = trimEnd(ln.replace(/^[ \t]+/, ''))
   const word = firstWord(text)
   return isURL(word) && (!isScheme(word) || word === text)
+}
+
+/**
+ * whether text is empty or only whitespace of any kind, eg a no-break space,
+ * though only spaces and tabs indent a line or end a URL.
+ */
+export function isBlank(text: string): boolean {
+  return !text.trim()
 }
 
 /** reads a group heading's name: trailing whitespace dropped, escapes read. */
@@ -319,7 +327,7 @@ function readLines(text: string): RawLine[] {
     const lf = i < pieces.length - 1 || text.endsWith('\n')
     const crlf = lf && piece.endsWith('\r')
     const rawText = crlf ? piece.slice(0, -1) : piece
-    const blank = /^[ \t]*$/.test(rawText)
+    const blank = isBlank(rawText)
     const {indent} = readIndent(rawText, Infinity)
     const rest = rawText.slice(indent.length)
     return {
