@@ -365,7 +365,7 @@ export class Sync {
         ...refusedURLs.map(url => ({
           type: 'Failure' as const,
           msg:
-            `can't restore the backup, since ${url} can't open until "Allow ` +
+            `Can't restore the backup, since ${url} can't open until "Allow ` +
             'access to file URLs" is on. Turn it on with Open Extension ' +
             'Details, then restore again.'
         }))
@@ -1104,7 +1104,7 @@ export class Sync {
         refusedURLs.map(url => ({
           type: 'FileURL',
           msg:
-            `can't open ${url} until "Allow access to file URLs" is on. Turn ` +
+            `Can't open ${url} until "Allow access to file URLs" is on. Turn ` +
             'it on with Open Extension Details, or remove the line.'
         }))
       )

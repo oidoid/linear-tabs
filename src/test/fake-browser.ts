@@ -48,10 +48,8 @@ export class FakeBrowser implements TabStrip {
   readonly groups: Map<number, {title: string; winID: number}> = new Map()
   #nextID: number = 1
 
-  // fakes an async API.
-  // eslint-disable-next-line @typescript-eslint/require-await
   async opensFileURLs(): Promise<boolean> {
-    return this.allowsFileURLs
+    return await Promise.resolve(this.allowsFileURLs)
   }
 
   /** adds the windows a `.tabs` text reads as, private ones if incognito. */

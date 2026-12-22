@@ -3730,7 +3730,7 @@ async function openTab(env: Readonly<Env>, url: string): Promise<void> {
 }
 
 const refusedMsg: string =
-  'can\'t open file:///x until "Allow access to file URLs" is on. Turn it on ' +
+  'Can\'t open file:///x until "Allow access to file URLs" is on. Turn it on ' +
   'with Open Extension Details, or remove the line.'
 
 for (const [name, lines] of [
@@ -3814,6 +3814,31 @@ test('sync: a worker restart with the setting still off stays paused on a file: 
   ])
 })
 
+test(
+  "sync: turning on the setting for file: tabs, which can drop the file's " +
+    'access too, opens them once Open File… regains it',
+  async () => {
+    const env = await refuseFileURLs()
+    const text = 'https://a/ A\nfile:///x\n'
+    env.file.edit(text, Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    env.session.clear()
+    env.browser.allowsFileURLs = true
+    env.file.access = false
+    const worker = env.restartWorker()
+    await worker.resume()
+    env.file.access = true
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+    await worker.onBrowserEvent()
+    await worker.flush()
+    expect(env.file.text).toBe(text)
+    await worker.regranted()
+    expect(env.urls()).toContain('file:///x')
+    expect(env.urls()).toContain('https://c/')
+    expect(env.status()?.problems).toStrictEqual([])
+  }
+)
+
 test("sync: a browser start pauses on a file: line that can't open, and the setting resumes it", async () => {
   const env = await refuseFileURLs()
   await openTab(env, 'file:///x')
@@ -3844,7 +3869,7 @@ test("sync: Restore… of a backup with a file: line that can't open asks and ch
     {
       type: 'Failure',
       msg:
-        "can't restore the backup, since file:///x can't open until \"Allow " +
+        "Can't restore the backup, since file:///x can't open until \"Allow " +
         'access to file URLs" is on. Turn it on with Open Extension Details, ' +
         'then restore again.'
     }
