@@ -92,7 +92,7 @@ Linear Tabs requires two permissions, plus access to the one file you pick:
 | Permission                      | Why                                                                                                                                                | How it's granted                                                             |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `tabs`                          | Reading every tab's URL and title, which is the whole job. Without it, `chrome.tabs` hides both. Chromium warns it can read your browsing history. | At install, from the manifest. Chromium shows the warning and you accept it. |
-| `tabGroups`                     | Reading, creating, renaming, and moving tab groups.                                                                                                | At install, from the manifest, with no warning.                              |
+| `tabGroups`                     | Reading, creating, renaming, and moving tab groups. Chromium warns it can view and manage them.                                                    | At install, from the manifest. Chromium shows the warning and you accept it. |
 | File access, granted on picking | Reading and writing the one file you pick. Linear Tabs asks for no other file or folder.                                                           | When you pick or create the file.                                            |
 
 ## File Access
