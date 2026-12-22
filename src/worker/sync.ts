@@ -164,8 +164,6 @@ export class Sync {
   readonly #parseRecheckMillis: number
   readonly #settleMillis: number
   readonly #lock: Lock = new Lock()
-  /** the hashes of answers being claimed, see `answerConfirm()`. */
-  readonly #answering: Set<string> = new Set()
   #timer: ReturnType<typeof setTimeout> | undefined
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
@@ -226,16 +224,9 @@ export class Sync {
     by: Readonly<ReadBy> = 'Auto',
     sides: Sides = 'Merge'
   ): Promise<void> {
-    await this.#locked(async () => {
-      const file = await this.#accessFile()
-      if (!file) return
-      if (
-        force === 'IfChanged' &&
-        !(await file.readChanged(await this.#store.getLocal('stamp')))
-      )
-        return
-      await this.#fromFile(file, await file.readText(), reask, by, sides)
-    })
+    await this.#locked(
+      async () => await this.#readFile(force, reask, by, sides)
+    )
   }
 
   /**
@@ -427,62 +418,33 @@ export class Sync {
   }
 
   /**
-   * a file edit's Cancel forgets the file, so nothing is applied or written; a
-   * Restore's or Clear Backups…' changes nothing and keeps it (readme: Safety).
-   * a page's answer names the scope it showed, so one to a question since
-   * changed, eg rebuilt closing another tab too, is ignored.
+   * the prompt page's Apply or Cancel, naming the question it showed by its
+   * key, `confirmScope()`. an answer to a question since changed, eg rebuilt
+   * closing another tab too, or since answered, eg by a double click or the
+   * X, is ignored, so a stale Cancel never unlinks the file.
    */
-  async answerConfirm(
-    hash: string,
-    ok: boolean,
-    scope?: string
-  ): Promise<void> {
-    // claimed before any await, so a second answer racing this one, eg
-    // Cancel or the X just after Apply, finds it taken.
-    if (this.#answering.has(hash)) return
-    this.#answering.add(hash)
-    let pending: Confirmation | undefined
-    try {
-      pending = await this.#store.getSession('pendingConfirm')
-      // a prompt page left from an earlier question, or answered already,
-      // eg by a second click before its window closed: a second Cancel
-      // would otherwise unlink the file.
-      if (pending?.hash !== hash) return
-      if (scope != null && confirmScope(pending) !== scope) return
+  async answer(key: string, ok: boolean): Promise<void> {
+    await this.#locked(async () => {
+      const pending = await this.#store.getSession('pendingConfirm')
+      if (!pending || confirmScope(pending) !== key) return
+      if (!ok) return await this.#cancel(pending)
       await this.#store.setSession('pendingConfirm', undefined)
-    } finally {
-      this.#answering.delete(hash)
-    }
-    const origin = pending.origin
-    const approval: Approval = {hash, closingTabIDs: pending.closingTabIDs}
-    // in manual sync, Cancel changes nothing and keeps the file linked.
-    if (origin.type === 'Read' || origin.type === 'EndManualSync') {
-      if (ok)
-        await this.readFromFile('Force', 'Focus', {
-          origin: origin.type,
-          approved: approval
-        })
-      return
-    }
-    if (origin.type === 'Write') {
-      if (ok) await this.#locked(async () => await this.#write(hash))
-      return
-    }
-    if (origin.type === 'Restore') {
-      if (ok)
-        await this.#locked(
-          async () =>
-            await this.#writeBackup(origin.backupID, pending.closingTabIDs)
+      const {hash, origin} = pending
+      const approval: Approval = {hash, closingTabIDs: pending.closingTabIDs}
+      if (origin.type === 'Read' || origin.type === 'EndManualSync')
+        return await this.#readFile(
+          'Force',
+          'Focus',
+          {origin: origin.type, approved: approval},
+          'Merge'
         )
-      return
-    }
-    if (origin.type === 'ClearBackups') {
-      if (ok) await this.#locked(async () => await this.#askClear(hash))
-      return
-    }
-    if (!ok) return await this.#locked(async () => await this.#unlink())
-    await this.#store.setLocal('approval', approval)
-    await this.readFromFile('Force')
+      if (origin.type === 'Write') return await this.#write(hash)
+      if (origin.type === 'Restore')
+        return await this.#writeBackup(origin.backupID, pending.closingTabIDs)
+      if (origin.type === 'ClearBackups') return await this.#askClear(hash)
+      await this.#store.setLocal('approval', approval)
+      await this.#readFile('Force', 'Focus', 'Auto', 'Merge')
+    })
   }
 
   /**
@@ -852,6 +814,23 @@ export class Sync {
         await this.#store.setSession('syncing', undefined)
       }
     })
+  }
+
+  /** `readFromFile()`, for a caller holding the lock. */
+  async #readFile(
+    force: 'Force' | 'IfChanged',
+    reask: Reask,
+    by: Readonly<ReadBy>,
+    sides: Sides
+  ): Promise<void> {
+    const file = await this.#accessFile()
+    if (!file) return
+    if (
+      force === 'IfChanged' &&
+      !(await file.readChanged(await this.#store.getLocal('stamp')))
+    )
+      return
+    await this.#fromFile(file, await file.readText(), reask, by, sides)
   }
 
   async #accessFile(): Promise<SyncFile | undefined> {

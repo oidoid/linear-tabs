@@ -4,7 +4,7 @@ import {listChanges} from '../../core/listing.ts'
 import {parse} from '../../core/parse.ts'
 import {FakeBrowser} from '../../test/fake-browser.ts'
 import type {Focuser} from './focus.ts'
-import {showLine} from './focus.ts'
+import {activatesButton, showLine} from './focus.ts'
 
 /** a Focuser over the fake browser, recording what it showed. */
 function focuser(browser: FakeBrowser, shown: string[]): Focuser {
@@ -58,4 +58,11 @@ test('focus: a tab closed since says so instead of throwing', async () => {
   expect(await showLine(line!, focuser(browser, []))).toBe(
     'Already closed: https://b/ B'
   )
+})
+
+test('prompt: a closing line answers Enter and Space, as a button does', () => {
+  expect(activatesButton('Enter')).toBe(true)
+  expect(activatesButton(' ')).toBe(true)
+  expect(activatesButton('a')).toBe(false)
+  expect(activatesButton('Tab')).toBe(false)
 })

@@ -122,11 +122,11 @@ test(
     expect(env.asked.length).toBe(1)
     // eg visiting a closing line's tab, then opening another.
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     expect(env.asked.length).toBe(2)
     expect(env.urls()).toContain('https://new/')
     expect(side(env.asked[1]!.closing)).toStrictEqual({tabs: 12, wins: 0})
-    await env.sync.answerConfirm(env.asked[1]!.hash, true)
+    await env.answer(1, true)
     expect(env.urls()).toStrictEqual(['https://t0/'])
   }
 )
@@ -138,7 +138,7 @@ test('confirm: a tab opened while the prompt was open is merged in, not closed',
   env.file.edit('https://t0/ T\n', Date.now() + 1_000)
   await env.sync.readFromFile('IfChanged')
   await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
-  await env.sync.answerConfirm(env.asked[0]!.hash, true)
+  await env.answer(0, true)
   expect(env.asked.length).toBe(1)
   expect(env.urls()).toStrictEqual(['https://t0/', 'https://new/'])
 })
@@ -154,11 +154,11 @@ test(
     await env.sync.readFromFile('Force')
     env.file.edit('https://t0/ T\n', Date.now() + 1_000)
     await env.sync.readFromFile('IfChanged')
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     expect(env.urls()).toStrictEqual(['https://t0/'])
     env.file.edit(tabs, Date.now() + 2_000)
     await env.sync.readFromFile('IfChanged')
-    await env.sync.answerConfirm(env.asked[1]!.hash, true)
+    await env.answer(1, true)
     expect(env.urls().length).toBe(12)
     env.file.edit('https://t0/ T\n', Date.now() + 3_000)
     await env.sync.readFromFile('IfChanged')
@@ -263,8 +263,9 @@ for (const how of ['closing 3 of its tabs', "turning on Don't ask"] as const)
   )
 
 test(
-  'confirm: Apply landing while a refocus read asks again applies once and ' +
-    'drops the question, so the page closing keeps the file',
+  'confirm: Apply sent while a refocus read asks again applies once the ' +
+    'read is done, and drops the question, so the page closing keeps the ' +
+    'file',
   async () => {
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
@@ -274,20 +275,14 @@ test(
     env.file.edit('https://t0/ T\n', Date.now() + 1_000)
     await env.sync.readFromFile('IfChanged')
     const asked = env.asked[0]!
-    // Apply lands after the read found no approval but before it asks, so
-    // the read asks again.
+    // Apply arrives as the read finds no approval, so the read asks again,
+    // and the answer waits for it.
     const getLocal = env.store.getLocal.bind(env.store)
     let answering: Promise<void> | undefined
     env.store.getLocal = async key => {
       const val = await getLocal(key)
-      if (key === 'approval' && !answering) {
-        answering = env.sync.answerConfirm(
-          asked.hash,
-          true,
-          confirmScope(asked)
-        )
-        while (env.session.has('pendingConfirm')) await Promise.resolve()
-      }
+      if (key === 'approval')
+        answering ??= env.sync.answer(confirmScope(asked), true)
       return val
     }
     // a refocus, eg clicking into the prompt window.
@@ -315,9 +310,9 @@ test(
     env.file.edit('https://t0/ T\n', Date.now() + 1_000)
     await env.sync.readFromFile('IfChanged')
     await Promise.all([
-      env.sync.answerConfirm(env.asked[0]!.hash, true),
+      env.answer(0, true),
       // the window's Cancel or its X, landing before the first answer clears.
-      env.sync.answerConfirm(env.asked[0]!.hash, false)
+      env.answer(0, false)
     ])
     expect(env.urls()).toStrictEqual(['https://t0/'])
     expect(env.local.has('handle')).toBe(true)
@@ -411,7 +406,7 @@ test(
     expect(env.asked.length).toBe(1)
     env.file.edit('', Date.now() + 2)
     await env.sync.switchFile()
-    await env.sync.answerConfirm(env.asked[0]!.hash, false)
+    await env.answer(0, false)
     expect(env.local.has('handle')).toBe(true)
     expect(env.urls().length).toBe(12)
   }
@@ -593,7 +588,7 @@ test(
       count: 2
     })
     expect(env.backups).toHaveLength(2) // asking deletes nothing.
-    await env.sync.answerConfirm(env.asked.at(-1)!.hash, true)
+    await env.answer(-1, true)
     expect(env.backups).toStrictEqual([])
     expect(env.local.has('handle')).toBe(true)
   }
@@ -608,13 +603,13 @@ test(
     await env.sync.clearBackups()
     const first = env.asked.at(-1)!
     env.backups.push('https://c/ C\n')
-    await env.sync.answerConfirm(first.hash, true)
+    await env.sync.answer(confirmScope(first), true)
     expect(env.backups).toHaveLength(3)
     expect(env.asked.at(-1)?.origin).toStrictEqual({
       type: 'ClearBackups',
       count: 3
     })
-    await env.sync.answerConfirm(env.asked.at(-1)!.hash, true)
+    await env.answer(-1, true)
     expect(env.backups).toStrictEqual([])
   }
 )
@@ -626,7 +621,7 @@ test(
     const env = new Env('https://a/ A\n', 'https://a/ A\n')
     env.backups.push('https://a/ A\n')
     await env.sync.clearBackups()
-    await env.sync.answerConfirm(env.asked.at(-1)!.hash, false)
+    await env.answer(-1, false)
     expect(env.backups).toHaveLength(1)
     expect(env.local.has('handle')).toBe(true)
     expect(env.session.has('pendingConfirm')).toBe(false)
@@ -724,7 +719,7 @@ test(
     expect(env.file.text).toBe('https://a/ A\n')
     expect(env.urls()).toStrictEqual(['https://a/'])
     expect(env.backups).toStrictEqual(['https://a/ A\nhttps://b/ B\n'])
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
     // approved once: applying it doesn't ask again.
@@ -751,8 +746,7 @@ for (const how of ['Cancel', 'X'] as const)
       await env.sync.readFromFile('Force')
       env.backups.push('https://b/ B\n')
       await env.sync.restore(0)
-      if (how === 'Cancel')
-        await env.sync.answerConfirm(env.asked[0]!.hash, false)
+      if (how === 'Cancel') await env.answer(0, false)
       else await env.removePrompt()
       expect(env.local.has('handle')).toBe(true)
       expect(env.file.writes).toBe(0)
@@ -775,7 +769,7 @@ test(
     await env.sync.restore(0)
     // a new worker over the same stores, as after Chromium stops an idle one.
     const restarted = env.restartWorker()
-    await restarted.answerConfirm(env.asked[0]!.hash, true)
+    await restarted.answer(confirmScope(env.asked[0]!), true)
     expect(env.urls()).toStrictEqual(['https://b/'])
     expect(env.local.has('handle')).toBe(true)
   }
@@ -789,9 +783,9 @@ test(
     await env.sync.readFromFile('Force')
     env.backups.push('https://b/ B\n')
     await env.sync.restore(0)
-    await env.sync.answerConfirm('an-older-hash', false)
+    await env.sync.answer('an-older-key', false)
     expect(env.local.has('handle')).toBe(true)
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     expect(env.urls()).toStrictEqual(['https://b/'])
   }
 )
@@ -806,9 +800,9 @@ test(
     await env.sync.restore(0)
     const asked = env.asked[0]!
     const shown = {...asked, closingTabIDs: [...asked.closingTabIDs, 99]}
-    await env.sync.answerConfirm(asked.hash, true, confirmScope(shown))
+    await env.sync.answer(confirmScope(shown), true)
     expect(env.urls()).toStrictEqual(['https://a/'])
-    await env.sync.answerConfirm(asked.hash, true, confirmScope(asked))
+    await env.sync.answer(confirmScope(asked), true)
     expect(env.urls()).toStrictEqual(['https://b/'])
   }
 )
@@ -821,9 +815,8 @@ test(
     await env.sync.readFromFile('Force')
     env.backups.push('https://b/ B\n')
     await env.sync.restore(0)
-    const {hash} = env.asked[0]!
-    await env.sync.answerConfirm(hash, false)
-    await env.sync.answerConfirm(hash, false)
+    await env.answer(0, false)
+    await env.answer(0, false)
     expect(env.local.has('handle')).toBe(true)
     expect(env.urls()).toStrictEqual(['https://a/'])
   }
@@ -925,7 +918,7 @@ test(
     expect(env.asked.map(sides)).toStrictEqual([
       {closing: [11, 0], opening: undefined}
     ])
-    await env.sync.answerConfirm(env.asked[0]!.hash, false)
+    await env.answer(0, false)
     await expectUnlinked(env, 'https://t0/ T\n', 12)
   }
 )
@@ -944,7 +937,7 @@ test(
     await env.sync.onBrowserEvent() // eg the prompt window opening.
     await env.sync.flush()
     expect(env.file.text).toBe('https://t0/ T\n')
-    await env.sync.answerConfirm(env.asked[0]!.hash, false)
+    await env.answer(0, false)
     await env.sync.onBrowserEvent()
     await env.sync.flush()
     await expectUnlinked(env, 'https://t0/ T\n', 12)
@@ -989,7 +982,7 @@ test('sync: a big open asks first, and Cancel unsyncs the file', async () => {
   expect(env.asked.map(sides)).toStrictEqual([
     {closing: undefined, opening: [11, 0]}
   ])
-  await env.sync.answerConfirm(env.asked[0]!.hash, false)
+  await env.answer(0, false)
   await expectUnlinked(env, tabs, 1)
 })
 test('sync: an edit opening a window asks, even with few tabs', async () => {
@@ -1089,7 +1082,7 @@ test(
           '+   https://a/ Against'
       ]
     ])
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     // the real ops match the diff: the same window, with the new tab.
     expect(env.browser.wins.map(other => other.id)).toStrictEqual([win!.id])
     expect(env.urls()).toStrictEqual(['https://a/'])
@@ -1165,7 +1158,7 @@ test(
     // held: neither side changes until it's answered.
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     expect(env.file.text).toBe('https://b/ B\nhttps://a/ A\nhttps://c/ C\n')
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     expect(env.urls()).toStrictEqual(['https://b/', 'https://a/', 'https://c/'])
     // after the first apply, a small edit applies without asking.
     env.file.edit('https://b/ B\n', Date.now() + 1_000)
@@ -1181,7 +1174,7 @@ test(
   async () => {
     const env = new Env('https://a/ A\n', 'https://b/ B\n')
     await env.sync.switchFile()
-    await env.sync.answerConfirm(env.asked[0]!.hash, false)
+    await env.answer(0, false)
     await expectUnlinked(env, 'https://b/ B\n', 1)
     env.local.set('handle', 'picked')
     await env.sync.switchFile()
@@ -1387,7 +1380,7 @@ test(
   async () => {
     const env = new Env('https://a/ A\n', 'https://b/ B\n')
     await env.sync.switchFile()
-    await env.sync.answerConfirm(env.asked[0]!.hash, false)
+    await env.answer(0, false)
     await env.reload()
     await expectUnlinked(env, 'https://b/ B\n', 1)
   }
@@ -1484,17 +1477,17 @@ test(
       env.asked.map(confirmation => confirmation.origin.type)
     ).toStrictEqual(['Read'])
     expect(env.asked[0]!.lines).toStrictEqual([])
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
     await env.sync.read()
     expect(listText(env.asked[1]!.lines)).toBe(
       '  Window - A\n    https://a/ A\n+   https://b/ B'
     )
-    await env.sync.answerConfirm(env.asked[1]!.hash, false)
+    await env.answer(1, false)
     expect(env.urls()).toStrictEqual(['https://a/'])
     expect(env.local.get('handle')).toBe('picked')
     await env.sync.read()
-    await env.sync.answerConfirm(env.asked[2]!.hash, true)
+    await env.answer(2, true)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     // an answer counts once: reading the same file again asks again.
     await env.sync.read()
@@ -1510,7 +1503,7 @@ test(
     env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
     await env.sync.read()
     env.file.edit('https://a/ A\nhttps://c/ C\n', Date.now() + 2_000)
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     expect(env.asked.length).toBe(2)
     expect(listText(env.asked[1]!.lines)).toInclude('+   https://c/ C')
     expect(env.urls()).toStrictEqual(['https://a/'])
@@ -1532,7 +1525,7 @@ test(
       '  https://a/ A\n- https://b/ B\n+ https://c/'
     )
     expect(env.file.text).toBe('https://a/ A\nhttps://b/ B\n')
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     expect(env.file.text).toBe('https://a/ A\nhttps://c/\n')
     expect(env.backups.at(-1)).toBe('https://a/ A\nhttps://b/ B\n')
     expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
@@ -1547,11 +1540,11 @@ test(
     const writes = env.file.writes
     await env.sync.write()
     expect(env.asked[0]!.lines).toStrictEqual([])
-    await env.sync.answerConfirm(env.asked[0]!.hash, false)
+    await env.answer(0, false)
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
     await env.sync.write()
     await env.browser.createTab(env.browser.wins[0]!.id, 'https://d/')
-    await env.sync.answerConfirm(env.asked[1]!.hash, true)
+    await env.answer(1, true)
     expect(env.asked.length).toBe(3)
     expect(listText(env.asked[2]!.lines)).toInclude('+ https://d/')
     expect(env.file.text).toBe('https://a/ A\n')
@@ -1571,7 +1564,7 @@ test(
     const win = env.browser.wins[0]!
     win.tabs = win.tabs.map(tab => ({...tab, url: 'https://z/'}))
     await env.sync.write()
-    await env.sync.answerConfirm(env.asked[0]!.hash, true)
+    await env.answer(0, true)
     expect(env.file.text).toBe('https://z/ A\n  note\n')
   }
 )
@@ -1623,11 +1616,11 @@ test(
     expect(
       env.asked.map(confirmation => confirmation.origin.type)
     ).toStrictEqual(['EndManualSync'])
-    await env.sync.answerConfirm(env.asked[0]!.hash, false)
+    await env.answer(0, false)
     expect(env.local.get('manualSyncOnly')).toBe(true)
     expect(env.urls()).toStrictEqual(['https://a/'])
     await env.sync.endManualSync()
-    await env.sync.answerConfirm(env.asked[1]!.hash, true)
+    await env.answer(1, true)
     expect(env.local.get('manualSyncOnly')).toBe(false)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
     // sync runs on its own again.
@@ -2292,7 +2285,7 @@ test(
     await worker.flush()
     await worker.onFocusChanged(noWinID)
     expect(env.file.text).toBe(text)
-    await worker.answerConfirm(env.asked[0]!.hash, true)
+    await worker.answer(confirmScope(env.asked[0]!), true)
     expect(env.urls().length).toBe(12)
   }
 )
@@ -2394,7 +2387,7 @@ test(
     await env.sync.switchFile()
     expect(env.file.text).toBe(text)
     expect(env.asked.at(-1)?.origin.type).toBe('FirstApply')
-    await env.sync.answerConfirm(env.asked.at(-1)!.hash, true)
+    await env.answer(-1, true)
     expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
   }
 )

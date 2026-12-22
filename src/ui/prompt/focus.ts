@@ -24,6 +24,14 @@ export async function showLine(
 }
 
 /**
+ * whether a key activates a closing line, which is a div so its text still
+ * selects: the keys a `<button>` answers.
+ */
+export function activatesButton(key: string): boolean {
+  return key === 'Enter' || key === ' '
+}
+
+/**
  * a Focuser over Chromium; a closed tab or window rejects, which reads as gone.
  */
 export const chromeFocuser: Readonly<Focuser> = {

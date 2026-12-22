@@ -1,4 +1,5 @@
 import {mock, spyOn} from 'bun:test'
+import {confirmScope} from '../worker/confirm-scope.ts'
 import type {Msg} from '../worker/msgs.ts'
 import type {LocalValues, SessionValues} from '../worker/store.ts'
 import {Store} from '../worker/store.ts'
@@ -14,6 +15,11 @@ export class DOMPage implements Disposable {
   readonly store: PageStore
   /** every message sent to the worker, oldest first. */
   readonly sent: Msg[] = []
+  /**
+   * each answer the worker took, Apply as true, judged by key as
+   * `Sync.answer()` judges it.
+   */
+  readonly answers: boolean[] = []
   /** every error the page reported as uncaught, eg from a click. */
   readonly errors: unknown[] = []
   /** each tab and window shown, eg `tab 3`, `win 1`. */
@@ -52,10 +58,9 @@ export class DOMPage implements Disposable {
     spyOn(Store, 'open').mockReturnValue(store as unknown as Store)
     const fakeBrowser = {
       runtime: {
-        // fakes an async API.
-        // eslint-disable-next-line @typescript-eslint/require-await
         sendMessage: async (msg: Msg) => {
           this.sent.push(structuredClone(msg))
+          if (msg.type === 'ConfirmAnswer') await this.#answer(msg.key, msg.ok)
         },
         onMessage: {
           addListener: (listener: (msg: unknown) => void) =>
@@ -135,6 +140,23 @@ export class DOMPage implements Disposable {
   /** waits out the page's async work, which awaits only promises. */
   async settle(): Promise<void> {
     for (let i = 0; i < 3; i++) await Bun.sleep(0)
+  }
+
+  /**
+   * the worker's side of an answer: takes one naming the question pending,
+   * then has the page render again, as after any answer.
+   */
+  async #answer(key: string, ok: boolean): Promise<void> {
+    const pending = await this.store.getSession('pendingConfirm')
+    if (pending && confirmScope(pending) === key) {
+      this.answers.push(ok)
+      await this.store.setSession('pendingConfirm', undefined)
+    }
+    for (const listener of this.#listeners)
+      listener({
+        type: 'Status',
+        status: {filename: undefined, lastSyncAt: undefined, problems: []}
+      })
   }
 
   // fakes an async API.

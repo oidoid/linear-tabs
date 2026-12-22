@@ -179,7 +179,7 @@ async function onMsg(msg: Readonly<Msg>): Promise<void> {
     case 'ClearBackups':
       return await sync.clearBackups()
     case 'ConfirmAnswer':
-      await sync.answerConfirm(msg.hash, msg.ok, msg.scope)
+      await sync.answer(msg.key, msg.ok)
       return await refreshPages()
     case 'Status':
       return
@@ -205,11 +205,19 @@ async function showStatus(stat: Readonly<Status>): Promise<void> {
 }
 
 /**
- * has open options pages render again, eg when a confirmation opens or closes.
+ * has open pages render again, eg when a confirmation opens or closes: the
+ * prompt page closes on one once answered. with no file linked, no status is
+ * stored, as at install.
  */
 async function refreshPages(): Promise<void> {
-  const stat = await store.getLocal('status')
-  if (stat) await sendMsg({type: 'Status', status: stat})
+  await sendMsg({
+    type: 'Status',
+    status: (await store.getLocal('status')) ?? {
+      filename: undefined,
+      lastSyncAt: undefined,
+      problems: []
+    }
+  })
 }
 
 async function openPrompt(): Promise<number | undefined> {
