@@ -15,9 +15,9 @@ import {badgeText} from './notify.ts'
 import {startKind} from './start.ts'
 import {Store} from './store.ts'
 import type {Status} from './store.ts'
-import type {SyncFile} from './sync.ts'
+import type {Reask, SyncFile} from './sync.ts'
 import {Sync} from './sync.ts'
-import {findPage, hasPage, winTypes, WinWatch} from './windows.ts'
+import {winTypes, WinWatch} from './windows.ts'
 
 /**
  * a worker woken for anything but browser start finishes earlier work after
@@ -26,30 +26,10 @@ import {findPage, hasPage, winTypes, WinWatch} from './windows.ts'
 const resumeDelayMillis: number = 500
 
 const store: Store = Store.open()
-/** the question last asked, to tell when a re-read changed it. */
-let lastAsked: string | undefined
 const sync: Sync = new Sync(
   store,
   new ChromeStrip(),
-  {
-    showStatus,
-    askConfirm: async (confirmation, kind) => {
-      if (kind !== 'Ask' && !openingPrompt && !(await promptPageOpen()))
-        return 'Closed'
-      const asked = JSON.stringify(confirmation)
-      const changed = asked !== lastAsked
-      lastAsked = asked
-      if (kind === 'Check') {
-        // a poll rebuilds the question, eg with a retitled tab's title, so
-        // the prompt page shows it live.
-        if (changed) await refreshPages()
-        return 'Shown'
-      }
-      await openPrompt()
-      await refreshPages()
-      return 'Shown'
-    }
-  },
+  {showStatus, openPrompt, showPrompt},
   openFile
 )
 
@@ -66,12 +46,9 @@ const focusPoll: FocusPoll = new FocusPoll({
 
 const winWatch: WinWatch = new WinWatch({
   getAll: async () => await browser.windows.getAll({windowTypes: winTypes}),
-  promptPageOpen,
-  confirmPending: async () =>
-    (await store.getSession('pendingConfirm')) != null,
   onBrowserEvent: async () => await sync.onBrowserEvent(),
   onTabCreated: () => sync.onTabCreated(),
-  onPromptClosed: async closed => await sync.onPromptClosed(closed)
+  onWinRemoved: async winID => await sync.onWinRemoved(winID)
 })
 
 // tab IDs are valid for one browser session, so the session store is too.
@@ -235,37 +212,25 @@ async function refreshPages(): Promise<void> {
   if (stat) await sendMsg({type: 'Status', status: stat})
 }
 
-let openingPrompt: Promise<void> | undefined
-
-/**
- * every read of an unanswered file version asks again, so this focuses the
- * open question rather than stacking windows.
- */
-async function promptPageOpen(): Promise<boolean> {
-  return hasPage(
-    await browser.tabs.query({}),
-    browser.runtime.getURL('prompt.html')
-  )
+async function openPrompt(): Promise<number | undefined> {
+  const win = await browser.windows.create({
+    url: browser.runtime.getURL('prompt.html'),
+    type: 'popup',
+    width: 520,
+    height: 560
+  })
+  await refreshPages()
+  return win?.id
 }
 
-async function openPrompt(): Promise<void> {
-  openingPrompt ??= (async () => {
-    try {
-      const url = browser.runtime.getURL('prompt.html')
-      // found as askConfirm() found it open, a just-opened one included, so a
-      // re-ask racing its load focuses it instead of opening a second.
-      const tab = findPage(await browser.tabs.query({}), url)
-      if (tab) await browser.windows.update(tab.windowId, {focused: true})
-      else
-        await browser.windows.create({
-          url,
-          type: 'popup',
-          width: 520,
-          height: 560
-        })
-    } finally {
-      openingPrompt = undefined
-    }
-  })()
-  await openingPrompt
+async function showPrompt(winID: number, reask: Reask): Promise<boolean> {
+  try {
+    if (reask === 'Focus') await browser.windows.update(winID, {focused: true})
+    else await browser.windows.get(winID)
+  } catch {
+    // no window with this ID: closed.
+    return false
+  }
+  await refreshPages()
+  return true
 }

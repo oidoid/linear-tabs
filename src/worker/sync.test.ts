@@ -223,7 +223,7 @@ test(
     await env.sync.readFromFile('IfChanged')
     expect(env.urls().length).toBe(10)
     expect(env.session.has('pendingConfirm')).toBe(false)
-    await env.sync.onPromptClosed()
+    await env.removePrompt()
     expect(env.local.has('handle')).toBe(true)
   }
 )
@@ -257,7 +257,7 @@ for (const how of ['closing 3 of its tabs', "turning on Don't ask"] as const)
       await env.sync.onBrowserEvent()
       await env.sync.flush()
       expect(env.file.text).toBe('https://t0/ T\nhttps://new/\n')
-      await env.sync.onPromptClosed()
+      await env.removePrompt()
       expect(env.local.has('handle')).toBe(true)
     }
   )
@@ -297,7 +297,7 @@ test(
     expect(env.urls()).toStrictEqual(['https://t0/'])
     expect(env.session.has('pendingConfirm')).toBe(false)
     // the page closes once answered, which reads as the X.
-    await env.sync.onPromptClosed()
+    await env.removePrompt()
     expect(env.local.has('handle')).toBe(true)
   }
 )
@@ -632,7 +632,7 @@ test(
     expect(env.session.has('pendingConfirm')).toBe(false)
     // the X, as the window's listener reports it.
     await env.sync.clearBackups()
-    await env.sync.onPromptClosed()
+    await env.removePrompt()
     expect(env.backups).toHaveLength(1)
     expect(env.local.has('handle')).toBe(true)
     // the X racing a second click: asked again with no window open, a cancel.
@@ -753,7 +753,7 @@ for (const how of ['Cancel', 'X'] as const)
       await env.sync.restore(0)
       if (how === 'Cancel')
         await env.sync.answerConfirm(env.asked[0]!.hash, false)
-      else await env.sync.onPromptClosed()
+      else await env.removePrompt()
       expect(env.local.has('handle')).toBe(true)
       expect(env.file.writes).toBe(0)
       expect(env.file.text).toBe('https://a/ A\n')
@@ -1210,14 +1210,14 @@ test(
     const env = new Env(tabs, 'https://t0/ T\n', 'Confirm')
     await env.sync.readFromFile('Force')
     expect(env.asked.length).toBe(1)
-    await env.sync.onPromptClosed()
+    await env.removePrompt()
     await env.sync.onFocusChanged(-1)
     await env.sync.onFocusChanged(1)
     env.file.edit('https://t1/ T\n', Date.now() + 1_000)
     await env.sync.readFromFile('IfChanged')
     await expectUnlinked(env, 'https://t1/ T\n', 12)
     // a second close, with nothing pending, changes nothing.
-    await env.sync.onPromptClosed()
+    await env.removePrompt()
     expect(env.asked.length).toBe(1)
   }
 )
@@ -1238,7 +1238,7 @@ test.each(['Focus', 'Poll'] as const)(
     let closing: Promise<unknown> | undefined
     const readText = env.file.readText.bind(env.file)
     env.file.readText = async () => {
-      closing ??= env.sync.onPromptClosed()
+      closing ??= env.removePrompt()
       return await readText()
     }
     if (read === 'Focus') await env.sync.onFocusChanged(1)
@@ -1250,8 +1250,8 @@ test.each(['Focus', 'Poll'] as const)(
 )
 
 test(
-  'sync: an edit read while another window closes asks on the next poll, ' +
-    'and keeps the file',
+  'sync: an edit read while another window closes asks at once, and keeps ' +
+    'the file',
   async () => {
     const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
       ''
@@ -1259,19 +1259,15 @@ test(
     const env = new Env(tabs, tabs, 'Confirm')
     await env.sync.readFromFile('Force')
     env.file.edit('https://t0/ T\n', Date.now() + 1_000)
-    // the close is still being checked when the read would ask.
-    const checked = Promise.withResolvers<boolean>()
+    // eg a DevTools window, closing while the read would ask.
     let closing: Promise<boolean> | undefined
     const readText = env.file.readText.bind(env.file)
     env.file.readText = async () => {
-      closing ??= env.sync.onPromptClosed(async () => await checked.promise)
+      closing ??= env.sync.onWinRemoved(7)
       return await readText()
     }
     await env.sync.checkFile(env.file)
-    checked.resolve(false)
     expect(await closing).toBe(false)
-    expect(env.asked.length).toBe(0)
-    await env.sync.checkFile(env.file)
     expect(env.asked.length).toBe(1)
     expect(env.local.has('handle')).toBe(true)
   }
@@ -1297,8 +1293,91 @@ test(
     expect(env.urls().length).toBe(12)
     expect(env.file.text).toBe('https://t0/ T\n')
     // the window's listener, arriving late, finds nothing pending.
-    await env.sync.onPromptClosed()
+    await env.removePrompt()
     expect(env.local.has('handle')).toBe(false)
+  }
+)
+
+test(
+  "confirm: an edit read racing a Restore prompt's X is the Restore's " +
+    'cancel, which keeps the file, and the edit asks on the next poll',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(tabs, tabs, 'Confirm')
+    await env.sync.readFromFile('Force')
+    env.backups.push('https://b/ B\n')
+    await env.sync.restore(0)
+    env.closePrompt()
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    expect(env.prompts).toStrictEqual(['Open'])
+    expect(env.session.has('pendingConfirm')).toBe(false)
+    expect(await env.removePrompt()).toBe(false)
+    await env.poll.tick()
+    expect(env.prompts).toStrictEqual(['Open', 'Open'])
+    expect(env.asked.at(-1)?.origin.type).toBe('Edit')
+    expect(env.local.has('handle')).toBe(true)
+  }
+)
+
+test(
+  "confirm: the prompt window's X cancels for a worker that never saw it " +
+    'open, by its stored ID',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(tabs, 'https://t0/ T\n', 'Confirm')
+    await env.sync.readFromFile('Force')
+    // a new worker over the same stores, as after Chromium stops an idle one.
+    expect(await env.removePrompt(env.restartWorker())).toBe(true)
+    await expectUnlinked(env, 'https://t0/ T\n', 12)
+  }
+)
+
+test(
+  'confirm: a question whose window failed to open opens one on the next ' +
+    'read, rather than taking it for the X',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(tabs, tabs, 'Confirm')
+    await env.sync.readFromFile('Force')
+    // eg windows.create() failing, or the worker stopping before it.
+    env.failedOpens = 1
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    expect(env.prompts).toStrictEqual([])
+    // the next refocus reads the same version again.
+    await env.sync.onFocusChanged(noWinID)
+    await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    expect(env.prompts).toStrictEqual(['Open'])
+    expect(
+      env.asked.map(confirmation => side(confirmation.closing))
+    ).toStrictEqual([{tabs: 11, wins: 0}])
+    expect(env.local.has('handle')).toBe(true)
+  }
+)
+
+test(
+  'confirm: a read while the prompt window opens shows the question there, ' +
+    'not in a second window',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(tabs, tabs, 'Confirm')
+    await env.sync.readFromFile('Force')
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    await Promise.all([
+      env.sync.readFromFile('IfChanged'),
+      // eg a refocus as the window opens.
+      env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    ])
+    expect(env.prompts).toStrictEqual(['Open', 'Focus'])
   }
 )
 
@@ -1322,7 +1401,7 @@ test(
     )
     const env = new Env(tabs, 'https://t0/ T\n', 'Confirm')
     await env.sync.readFromFile('Force')
-    await env.sync.onPromptClosed()
+    await env.removePrompt()
     await env.reload()
     await expectUnlinked(env, 'https://t0/ T\n', 12)
   }
@@ -1667,7 +1746,7 @@ test(
     // eg clicking a closing line, which focuses its tab's window.
     await env.sync.onFocusChanged(second!)
     await env.sync.onFocusChanged(first!)
-    expect(env.askKinds).toStrictEqual(['Ask', 'Reask', 'Check', 'Check'])
+    expect(env.prompts).toStrictEqual(['Open', 'Focus', 'Check', 'Check'])
     expect(env.local.has('handle')).toBe(true)
     // closed by its X: the next focus, even between Chromium windows, is the
     // cancel.
@@ -1841,7 +1920,7 @@ test(
     await env.poll.tick()
     const {reads} = env.file
     for (let i = 0; i < 3; i++) await env.poll.tick()
-    expect(env.askKinds).toStrictEqual(['Ask'])
+    expect(env.prompts).toStrictEqual(['Open'])
     expect(env.file.reads).toBe(reads)
     // closing 10 tabs, too few to ask, so it applies, and the question goes.
     env.file.edit(
@@ -1854,7 +1933,7 @@ test(
       'https://t1/',
       'https://w/'
     ])
-    expect(env.askKinds).toStrictEqual(['Ask'])
+    expect(env.prompts).toStrictEqual(['Open'])
     expect(env.session.has('pendingConfirm')).toBe(false)
   }
 )

@@ -1,28 +1,26 @@
 import {expect, test} from 'bun:test'
 import type {WinInfo} from './windows.ts'
-import {findPage, hasPage, winTypes, WinWatch} from './windows.ts'
+import {winTypes, WinWatch} from './windows.ts'
 
 /**
- * a worker's window listeners over a recorded browser: open windows, a prompt
- * page, and a pending answer.
+ * a worker's window listeners over a recorded browser: open windows, and the
+ * prompt window's ID the worker stored, if any.
  */
-function newWatch(opts: {
-  open: WinInfo[]
-  promptPage: boolean
-  pending: boolean
-}): {watch: WinWatch; calls: string[]} {
+function newWatch(opts: {open: WinInfo[]; promptWinID: number | undefined}): {
+  watch: WinWatch
+  calls: string[]
+} {
   const calls: string[] = []
   const watch = new WinWatch({
     getAll: async () => await Promise.resolve(opts.open),
-    promptPageOpen: async () => await Promise.resolve(opts.promptPage),
-    confirmPending: async () => await Promise.resolve(opts.pending),
     onBrowserEvent: async () => {
       calls.push('Change')
       await Promise.resolve()
     },
     onTabCreated: () => calls.push('TabCreated'),
-    onPromptClosed: async closed => {
-      if (!(await closed())) return false
+    onWinRemoved: async winID => {
+      await Promise.resolve()
+      if (winID !== opts.promptWinID) return false
       calls.push('PromptClosed')
       return true
     }
@@ -40,8 +38,7 @@ test(
   async () => {
     const {watch, calls} = newWatch({
       open: [normal, incognito],
-      promptPage: false,
-      pending: false
+      promptWinID: undefined
     })
     await watch.onWinEvent(incognito.id, 'Change')
     await watch.onWinEvent(incognito.id, 'Change')
@@ -58,8 +55,7 @@ test(
     // the popup is gone by the time the new worker reads the open windows.
     const {watch, calls} = newWatch({
       open: [normal],
-      promptPage: false,
-      pending: true
+      promptWinID: popup.id
     })
     await watch.onRemoved(popup.id)
     expect(calls).toStrictEqual(['PromptClosed'])
@@ -71,8 +67,7 @@ test(
   async () => {
     const {watch, calls} = newWatch({
       open: [normal],
-      promptPage: false,
-      pending: true
+      promptWinID: popup.id
     })
     await watch.onCreated(popup)
     await watch.onRemoved(popup.id)
@@ -86,8 +81,7 @@ test(
   async () => {
     const {watch, calls} = newWatch({
       open: [normal, popup, {id: 3, type: 'normal', incognito: true}],
-      promptPage: true,
-      pending: true
+      promptWinID: popup.id
     })
     // the popup and incognito windows' changes are ignored; the normal one's
     // count.
@@ -104,32 +98,18 @@ test(
 )
 
 test(
-  'windows: with nothing pending, an ' +
-    'ignored window closing changes nothing',
+  'windows: with no prompt window stored, an ignored window closing ' +
+    'changes nothing',
   async () => {
     const {watch, calls} = newWatch({
       open: [normal, popup],
-      promptPage: false,
-      pending: false
+      promptWinID: undefined
     })
     await watch.onRemoved(popup.id)
     await watch.onCreated({id: 4, type: 'devtools', incognito: false})
     expect(calls).toStrictEqual([])
     await watch.onCreated({id: 5, type: 'normal', incognito: false})
     expect(calls).toStrictEqual(['Change'])
-  }
-)
-
-test(
-  'windows: a prompt window still opening counts as open, by its pending ' +
-    'URL',
-  () => {
-    const url = 'chrome-extension://id/prompt.html'
-    expect(hasPage([{url: '', pendingUrl: url}], url)).toBe(true)
-    expect(hasPage([{url}], url)).toBe(true)
-    expect(
-      hasPage([{url: 'https://a/'}, {pendingUrl: 'https://b/'}], url)
-    ).toBe(false)
   }
 )
 
@@ -142,20 +122,12 @@ test(
     const app = {id: 4, type: 'app', incognito: false} satisfies WinInfo
     const {watch, calls} = newWatch({
       open: [normal, app],
-      promptPage: false,
-      pending: false
+      promptWinID: undefined
     })
     await watch.onWinEvent(app.id, 'Change')
     expect(calls).toStrictEqual([])
   }
 )
-
-test('windows: findPage() finds a just-opened tab by its pending URL', () => {
-  const url = 'chrome-extension://id/prompt.html'
-  const tabs = [{url: 'https://a/'}, {url: '', pendingUrl: url, id: 2}]
-  expect(findPage(tabs, url)?.id).toBe(2)
-  expect(findPage(tabs, 'https://b/')).toBeUndefined()
-})
 
 test(
   "windows: a tab opening marks when, then counts as a change, unless it's " +
@@ -163,8 +135,7 @@ test(
   async () => {
     const {watch, calls} = newWatch({
       open: [normal, popup],
-      promptPage: false,
-      pending: false
+      promptWinID: undefined
     })
     await watch.onWinEvent(popup.id, 'TabCreated')
     expect(calls).toStrictEqual([])

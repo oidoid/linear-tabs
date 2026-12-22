@@ -6,7 +6,7 @@ import {ChromeStrip} from '../worker/browser-state.ts'
 import {hash} from '../worker/file.ts'
 import {FocusPoll} from '../worker/focus-poll.ts'
 import type {Change, Confirmation, Stamp, Status} from '../worker/store.ts'
-import type {ConfirmKind, SyncFile} from '../worker/sync.ts'
+import type {Reask, SyncFile} from '../worker/sync.ts'
 import {noWinID, Sync} from '../worker/sync.ts'
 import {FakeBrowser} from './fake-browser.ts'
 import {FakeChrome} from './fake-chrome.ts'
@@ -204,11 +204,15 @@ export class Env {
   readonly store: FakeSyncStore
   readonly browser: FakeBrowser
   readonly file: FakeFile
+  /** each question the prompt window showed, oldest first. */
   readonly asked: Confirmation[] = []
   /**
-   * each ask's kind: Ask, Reask focusing the confirm, or Check leaving focus.
+   * each time the prompt window opened, or showed again, brought forward or
+   * not.
    */
-  readonly askKinds: ConfirmKind[] = []
+  readonly prompts: ('Open' | Reask)[] = []
+  /** how many prompt windows fail to open, as when `windows.create()` throws. */
+  failedOpens: number = 0
   readonly backups: string[]
   /** the local store, for settings. */
   readonly local: Map<string, unknown>
@@ -226,8 +230,10 @@ export class Env {
   /** the worker's focus poll, which a test runs a poll at a time. */
   readonly poll: FocusPoll
   readonly #strip: TabStrip
-  /** the prompt window, open once asked until closePrompt(). */
-  #promptOpen: boolean = true
+  /** the last prompt window opened, which may have closed since. */
+  #promptWinID: number = 1_000
+  /** whether that window is still open. */
+  #promptOpen: boolean = false
   #stat: Status | undefined
 
   constructor(
@@ -317,11 +323,21 @@ export class Env {
           this.#stat = next
           this.reported.push(next)
         },
-        askConfirm: async (confirmation, kind) => {
-          this.asked.push(confirmation)
-          this.askKinds.push(kind)
+        openPrompt: async () => {
           await Promise.resolve()
-          return kind !== 'Ask' && !this.#promptOpen ? 'Closed' : 'Shown'
+          if (this.failedOpens > 0) {
+            this.failedOpens--
+            throw Error('no window')
+          }
+          this.#promptOpen = true
+          this.#showPrompt('Open')
+          return ++this.#promptWinID
+        },
+        showPrompt: async (winID, reask) => {
+          await Promise.resolve()
+          if (!this.#promptOpen || winID !== this.#promptWinID) return false
+          this.#showPrompt(reask)
+          return true
         }
       },
       // fakes an async API.
@@ -338,6 +354,16 @@ export class Env {
    */
   closePrompt(): void {
     this.#promptOpen = false
+  }
+
+  /**
+   * the prompt window's X, as its listener reports it: closes the window, if
+   * closePrompt() didn't, and tells the worker, eg one restarted since it
+   * opened. returns whether the worker took it for the prompt window.
+   */
+  async removePrompt(worker: Sync = this.sync): Promise<boolean> {
+    this.closePrompt()
+    return await worker.onWinRemoved(this.#promptWinID)
   }
 
   /** reloads the extension, as Update in chrome://extensions does. */
@@ -380,5 +406,11 @@ export class Env {
 
   status(): Status | undefined {
     return this.#stat
+  }
+
+  /** the prompt window shows the pending question, as its page reads it. */
+  #showPrompt(how: 'Open' | Reask): void {
+    this.asked.push(this.session.get('pendingConfirm') as Confirmation)
+    this.prompts.push(how)
   }
 }

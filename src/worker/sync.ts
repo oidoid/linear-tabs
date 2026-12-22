@@ -52,28 +52,26 @@ export type SyncStore = Pick<
   | 'clearBackups'
 >
 
-/** badge, open pages, and the prompt window. */
+/**
+ * badge, open pages, and the prompt window, which shows the pending question.
+ * open pages render again after either prompt call.
+ */
 export type SyncUI = {
   showStatus(stat: Status): Promise<void>
+  /** opens a prompt window, and returns its ID. */
+  openPrompt(): Promise<number | undefined>
   /**
-   * shows the prompt window, or focuses it. a Reask is the same file version
-   * read again while its question is pending, and a Check is one that leaves
-   * focus alone: either is Closed when no prompt window is open or opening,
-   * ie it was closed unanswered.
+   * shows the prompt window again, brought forward or left where it is; false
+   * when it's gone, eg closed by its X.
    */
-  askConfirm(
-    confirmation: Confirmation,
-    kind: ConfirmKind
-  ): Promise<'Shown' | 'Closed'>
+  showPrompt(winID: number, reask: Reask): Promise<boolean>
 }
-
-export type ConfirmKind = 'Ask' | 'Reask' | 'Check'
 
 /**
  * whether a read of a file version already asked about focuses its confirm
  * window again, or leaves focus where it is.
  */
-type Reask = 'Focus' | 'Check'
+export type Reask = 'Focus' | 'Check'
 
 /**
  * what started a read: sync on its own, or manually, by Read File… or turning the
@@ -141,6 +139,7 @@ const storedKinds: {
   lastWriteAt: 'Session',
   paused: 'Session',
   pendingConfirm: 'Session',
+  promptWinID: 'Session',
   commentsByTabID: 'Session',
   gapsByWinID: 'Session',
   urlsByTabID: 'Session'
@@ -202,12 +201,6 @@ export class Sync {
   #settling: number = 0
   /** runtime.onStartup fired: this worker came up with the browser. */
   #browserStarted: boolean = false
-  /**
-   * how many window closes are being checked for the prompt window's X, and
-   * cancelled: until none is, sync on its own asks nothing, since the cancel
-   * is about to unlink the file and an ask would reopen the prompt.
-   */
-  #promptClosing: number = 0
 
   constructor(
     store: SyncStore,
@@ -387,15 +380,7 @@ export class Sync {
         },
         closingTabIDs: readTabIDs(closing)
       }
-      const pending = await this.#store.getSession('pendingConfirm')
-      const kind =
-        pending?.origin.type === 'Restore' && pending.hash === confirmation.hash
-          ? 'Reask'
-          : 'Ask'
-      await this.#store.setSession('pendingConfirm', confirmation)
-      // gone unanswered, as by its X: a cancel, which keeps the file.
-      if ((await this.#ui.askConfirm(confirmation, kind)) === 'Closed')
-        await this.#store.setSession('pendingConfirm', undefined)
+      await this.#ask(confirmation, 'Focus')
     })
   }
 
@@ -438,15 +423,7 @@ export class Sync {
       origin: {type: 'ClearBackups', count: backups.length},
       closingTabIDs: []
     }
-    const pending = await this.#store.getSession('pendingConfirm')
-    const kind =
-      pending?.origin.type === 'ClearBackups' &&
-      pending.hash === confirmation.hash
-        ? 'Reask'
-        : 'Ask'
-    await this.#store.setSession('pendingConfirm', confirmation)
-    if ((await this.#ui.askConfirm(confirmation, kind)) === 'Closed')
-      await this.#store.setSession('pendingConfirm', undefined)
+    await this.#ask(confirmation, 'Focus')
   }
 
   /**
@@ -539,22 +516,59 @@ export class Sync {
   }
 
   /**
-   * the prompt window closed unanswered, as by its X: a cancel. closed() says
-   * whether a window that just closed was it, and returns whether it was.
+   * stores the question and shows it: in a new prompt window, or the one
+   * open, brought forward unless a Check read the same question again. a
+   * window gone while a question waits was closed by its X, so this cancels
+   * that question instead, and asks nothing until the next read.
    */
-  async onPromptClosed(
-    closed: () => Promise<boolean> = async () => await Promise.resolve(true)
-  ): Promise<boolean> {
-    // counted before any await, so a read racing the close sees it.
-    this.#promptClosing++
-    try {
-      if (!(await closed())) return false
-      const pending = await this.#store.getSession('pendingConfirm')
-      if (pending) await this.answerConfirm(pending.hash, false)
-      return true
-    } finally {
-      this.#promptClosing--
+  async #ask(
+    confirmation: Readonly<Confirmation>,
+    reask: Reask
+  ): Promise<void> {
+    const pending = await this.#store.getSession('pendingConfirm')
+    const winID = await this.#store.getSession('promptWinID')
+    await this.#store.setSession('pendingConfirm', confirmation)
+    if (winID != null) {
+      const same =
+        pending?.origin.type === confirmation.origin.type &&
+        pending.hash === confirmation.hash
+      if (await this.#ui.showPrompt(winID, same ? reask : 'Focus')) return
+      // forgotten before opening another, so if that fails, the gone
+      // window's close event cancels nothing.
+      await this.#store.setSession('promptWinID', undefined)
+      if (pending) return await this.#cancel(pending)
     }
+    await this.#store.setSession('promptWinID', await this.#ui.openPrompt())
+  }
+
+  /**
+   * the question unanswered, as by its window's X: an edit's or first apply's
+   * Cancel unlinks the file, and any other changes nothing (readme: Safety).
+   */
+  async #cancel(confirmation: Readonly<Confirmation>): Promise<void> {
+    if (
+      confirmation.origin.type === 'Edit' ||
+      confirmation.origin.type === 'FirstApply'
+    )
+      return await this.#unlink()
+    await this.#store.setSession('pendingConfirm', undefined)
+  }
+
+  /**
+   * a window closed: the prompt window's X cancels its question, even for a
+   * worker that never saw it open. returns whether it was the prompt window.
+   */
+  async onWinRemoved(winID: number): Promise<boolean> {
+    // a store read, not the lock, for each window closing.
+    if ((await this.#store.getSession('promptWinID')) !== winID) return false
+    await this.#lock.run(async () => {
+      // an ask may have found it gone and cancelled first.
+      if ((await this.#store.getSession('promptWinID')) !== winID) return
+      await this.#store.setSession('promptWinID', undefined)
+      const pending = await this.#store.getSession('pendingConfirm')
+      if (pending) await this.#cancel(pending)
+    })
+    return true
   }
 
   /**
@@ -932,15 +946,7 @@ export class Sync {
         },
         closingTabIDs: []
       }
-      const pending = await this.#store.getSession('pendingConfirm')
-      const kind =
-        pending?.origin.type === 'Write' && pending.hash === hash
-          ? 'Reask'
-          : 'Ask'
-      await this.#store.setSession('pendingConfirm', confirmation)
-      if ((await this.#ui.askConfirm(confirmation, kind)) === 'Closed')
-        await this.#store.setSession('pendingConfirm', undefined)
-      return
+      return await this.#ask(confirmation, 'Focus')
     }
     if (text === current.text) await this.#synced(current.stamp, text)
     else {
@@ -1040,25 +1046,8 @@ export class Sync {
         origin: {type: origin, filename: file.name},
         closingTabIDs: readTabIDs(closing)
       }
-      // a read racing the prompt window's X, eg on refocus, finds it still
-      // pending; with no window left, that's the cancel the X meant.
-      const pending = await this.#store.getSession('pendingConfirm')
-      const kind: ConfirmKind =
-        pending?.origin.type === origin && pending.hash === confirmation.hash
-          ? reask === 'Focus'
-            ? 'Reask'
-            : 'Check'
-          : 'Ask'
-      // the read raced the prompt window's X, whose cancel unlinks next. a
-      // close that wasn't the prompt's leaves the edit to the next read.
-      if (by === 'Auto' && this.#promptClosing > 0) return
       this.#askedStamp = current.stamp
-      await this.#store.setSession('pendingConfirm', confirmation)
-      if ((await this.#ui.askConfirm(confirmation, kind)) !== 'Closed') return
-      // in manual sync, an unanswered ask changes nothing and keeps the file.
-      if (by === 'Auto') await this.#unlink()
-      else await this.#store.setSession('pendingConfirm', undefined)
-      return
+      return await this.#ask(confirmation, reask)
     }
     // eg an edit whose question waits shrinking under the limit, or Apply
     // landing while a refocus read asked again.

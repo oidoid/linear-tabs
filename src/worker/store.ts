@@ -92,6 +92,11 @@ export type SessionValues = {
   paused: boolean
   /** the big edit waiting on the prompt page. */
   pendingConfirm: Confirmation
+  /**
+   * the prompt window the worker opened, so its X cancels even for a worker
+   * that never saw it open.
+   */
+  promptWinID: number
   commentsByTabID: ReadonlyMap<number, Comment[]>
   gapsByWinID: ReadonlyMap<number, Line[]>
   /** each saved tab's URL when last seen (core/merge.ts Session). */
