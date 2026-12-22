@@ -587,7 +587,8 @@ export class Chromium {
   async tabs(): Promise<string[][]> {
     return (await this.evalWorker(`(async () => {
       const wins = await chrome.windows.getAll({populate: true, windowTypes: ['normal']})
-      const groups = await chrome.tabGroups.query({})
+      // throws with only an incognito window open.
+      const groups = wins.length ? await chrome.tabGroups.query({}) : []
       return wins.map(win => win.tabs.map(tab => [
         tab.pinned ? 'pin ' : '',
         tab.groupId === -1 ? '' : '[' + groups.find(group => group.id === tab.groupId).title + '] ',

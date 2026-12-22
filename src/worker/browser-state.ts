@@ -4,11 +4,15 @@ import {parseURL, readTitle} from '../core/url.ts'
 /** the tab strip over `browser.*`; ignores incognito and non-normal windows. */
 export class ChromeStrip implements TabStrip {
   async querySnap(): Promise<Snap> {
-    const [wins, groups] = await Promise.all([
-      browser.windows.getAll({populate: true, windowTypes: ['normal']}),
-      browser.tabGroups.query({})
-    ])
+    const wins = await browser.windows.getAll({
+      populate: true,
+      windowTypes: ['normal']
+    })
     const normal = wins.filter(win => !win.incognito)
+    // with only an incognito window left, `tabGroups.query()` throws "No current
+    // window".
+    if (!normal.length) return {wins: [], groups: []}
+    const groups = await browser.tabGroups.query({})
     const winIDs = new Set(normal.map(win => win.id))
     return {
       wins: normal.map(win => ({

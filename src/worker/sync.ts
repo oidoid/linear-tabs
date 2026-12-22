@@ -723,7 +723,7 @@ export class Sync {
       if (urlsByTabID)
         await this.#store.setSession('urlsByTabID', kept.urlsByTabID)
     })
-    if (await this.#awaitsStart()) {
+    if ((await this.#awaitsStart()) && !(await this.#keepsFile())) {
       await this.#settle()
       // a late onStartup reads by itself.
       if (this.#hasStarted()) return
@@ -758,6 +758,9 @@ export class Sync {
       if (this.#settling > 0) return
       if (await this.#manualSync()) return
       if (!(await this.#store.getSession('dirty'))) return
+      // first, since closing the last window counts even when nothing could be
+      // written now, eg while a question waits.
+      if (await this.#keepsFile()) return
       const file = await this.#accessFile()
       if (!file) return
       const current = await file.readText()
@@ -1138,6 +1141,8 @@ export class Sync {
   ): Promise<void> {
     const changes = this.#changes
     const snap = await this.#strip.querySnap()
+    // closed since the caller checked.
+    if (!snap.wins.length) return await this.#forgetWins()
     const doc = merge(prev, snap, commentsByTabID, gapsByWinID)
     const text = serialize(doc)
     // a save since the read is seen by the next check, never marked read here.
@@ -1193,7 +1198,10 @@ export class Sync {
     fileDoc: Readonly<Doc>,
     snap: Readonly<Snap>
   ): Promise<{doc: Doc; lost: string | undefined}> {
-    const rawBase = await this.#store.getLocal('rawBase')
+    // no window left isn't every tab closed (see `#keepsFile()`).
+    const rawBase = snap.wins.length
+      ? await this.#store.getLocal('rawBase')
+      : undefined
     const baseDoc = rawBase == null ? undefined : parse(rawBase)
     if (baseDoc?.type !== 'Doc') {
       const closing = readClosing(snap, fileDoc)
@@ -1224,6 +1232,31 @@ export class Sync {
       doc: {...result, eol: fileDoc.eol, eof: fileDoc.eof},
       lost: merged.lost.length ? serialize(browserDoc) : undefined
     }
+  }
+
+  /**
+   * whether the last window closed with Chromium still running, eg for a site's
+   * popup or an incognito window. the file then keeps that window's tabs, as
+   * when Chromium quits, and the next window to open is a browser start: the
+   * file wins, so its tabs open again.
+   */
+  async #keepsFile(): Promise<boolean> {
+    if ((await this.#strip.querySnap()).wins.length) return false
+    await this.#forgetWins()
+    return true
+  }
+
+  /** forgets the base and every closed tab and window, but not the file. */
+  async #forgetWins(): Promise<void> {
+    for (const key of [
+      'commentsByTabID',
+      'gapsByWinID',
+      'urlsByTabID',
+      'dirty',
+      'lastEventAt'
+    ] as const)
+      await this.#store.setSession(key, undefined)
+    await this.#store.setLocal('rawBase', undefined)
   }
 
   /**

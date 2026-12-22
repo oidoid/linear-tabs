@@ -107,6 +107,9 @@ class FakeTabGroups {
   }
 
   async query(): Promise<{id: number; windowId: number; title: string}[]> {
+    // as Chromium does with only incognito windows open.
+    if (this.#calls.fake.wins.every(win => win.incognito))
+      throw Error('No current window')
     return await Promise.resolve(
       [...this.#calls.fake.groups].map(([id, group]) => ({
         id,

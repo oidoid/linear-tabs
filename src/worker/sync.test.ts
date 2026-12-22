@@ -30,6 +30,7 @@ import {
   noWinID,
   readsOnResume
 } from './sync.ts'
+import type {Sync} from './sync.ts'
 
 // readme: Use. Chromium reports private windows to an extension allowed in
 // incognito; Linear Tabs leaves them out of everything.
@@ -2561,6 +2562,84 @@ test(
 )
 
 for (const row of [
+  {name: 'a popup', incognitoText: undefined},
+  {name: 'an incognito window', incognitoText: privateText}
+])
+  test(
+    `last window: closing it with ${row.name} open keeps the file, and the ` +
+      'next window opens its tabs again',
+    async () => {
+      const text = 'https://a/ A\n  note\nwork\n  https://b/ B\n'
+      const env = new Env(text, text, 'NoConfirm', row.incognitoText)
+      await env.sync.readFromFile('Force')
+      const writes = env.file.writes
+      await closeWins(env)
+      expect(env.file.text).toBe(text)
+      expect(env.file.writes).toBe(writes)
+      expect(env.problems()).toStrictEqual([])
+      // idle since, with no window for its tabs.
+      const worker = env.restartWorker()
+      await worker.resume()
+      expect(normalURLs(env)).toStrictEqual([])
+      await openWin(env, worker)
+      expect(normalURLs(env)).toStrictEqual(['https://a/', 'https://b/'])
+      expect(env.file.text).toBe(text)
+    }
+  )
+
+test('last window: closing several leaves the last one in the file', async () => {
+  const text = 'https://a/ A\n\nhttps://b/ B\n'
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  await env.browser.closeTabs([env.browser.wins[0]!.tabs[0]!.id])
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  expect(env.file.text).toBe('https://b/ B\n')
+  await closeWins(env)
+  expect(env.file.text).toBe('https://b/ B\n')
+})
+
+for (const state of ['Edited', 'Paused', 'NoAccess', 'Late'] as const)
+  test(
+    `last window: closing it while the file is ${state} doesn't close its ` +
+      'tabs in the file later',
+    async () => {
+      const text = 'https://a/ A\nhttps://b/ B\n'
+      const env = new Env(text, text)
+      await env.sync.readFromFile('Force')
+      if (state === 'Edited')
+        env.file.edit(`${text}https://c/ C\n`, Date.now() + 1_000)
+      if (state === 'Paused') {
+        env.file.edit('work\n', Date.now() + 1_000)
+        await env.sync.readFromFile('IfChanged')
+      }
+      env.file.access = state !== 'NoAccess'
+      await closeWins(env)
+      // an event reported after the write, eg the window's after its tabs'.
+      if (state === 'Late') await closeWins(env)
+      expect(env.urls()).toStrictEqual([])
+      env.file.access = true
+      await openWin(env, env.sync)
+      if (state === 'Paused') env.file.edit(text, Date.now() + 2_000)
+      await env.sync.readFromFile('Force')
+      const want = ['https://a/', 'https://b/']
+      if (state === 'Edited') want.push('https://c/')
+      expect(env.urls()).toStrictEqual(want)
+      expect(readURLs(env.file.text)).toStrictEqual(want)
+    }
+  )
+
+test('last window: an edit read with none open is applied whole', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  env.file.edit('https://a/ A\nhttps://b/ B\n', Date.now() + 1_000)
+  await env.browser.closeTabs([env.browser.wins[0]!.tabs[0]!.id])
+  // a popup gaining focus reads it before the close is handled.
+  await env.sync.readFromFile('IfChanged')
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+})
+
+for (const row of [
   {name: 'no synced tab or window open', tabs: [1, 2], wins: [7], want: true},
   {name: 'a synced tab open', tabs: [1, 3], wins: [7], want: false},
   {name: 'a synced window open', tabs: [1, 2], wins: [8], want: false},
@@ -3058,4 +3137,25 @@ function toText(count: number): string {
 
 function toURLs(count: number): string[] {
   return Array.from({length: count}, (_, i) => `https://t${i}/`)
+}
+
+/** closes every normal window, as Chromium reports it. */
+async function closeWins(env: Readonly<Env>): Promise<void> {
+  const wins = env.browser.wins.filter(win => !win.incognito)
+  await env.browser.closeTabs(wins.flatMap(win => win.tabs.map(tab => tab.id)))
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+}
+
+/** a new window with a new tab, as Chromium reports it. */
+async function openWin(env: Readonly<Env>, worker: Sync): Promise<void> {
+  await env.browser.createWin({url: undefined})
+  await worker.onBrowserEvent()
+  await worker.flush()
+}
+
+function normalURLs(env: Readonly<Env>): string[] {
+  return env.browser.wins.flatMap(win =>
+    win.incognito ? [] : win.tabs.map(tab => tab.url)
+  )
 }

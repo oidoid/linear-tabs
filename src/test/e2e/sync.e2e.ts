@@ -669,6 +669,48 @@ test(
   testTimeoutMillis
 )
 
+for (const [other, incognito] of [
+  ['a popup', false],
+  ['an incognito window', true]
+] as const)
+  test(
+    `last window: closing it with ${other} open keeps the file, and the next ` +
+      'window opens its tabs again',
+    async () => {
+      using server = new RedirectServer()
+      await allowBigOpens()
+      const text = server.toURLs('/a T\n  note\nwork\n  /b T\n')
+      await pick(text)
+      await waitForFile(now => now === text)
+      await chromium.waitForQuiet()
+      if (incognito) {
+        await chromium.evalWorker(
+          `chrome.windows.create({incognito: true}).then(() => 0)`
+        )
+        // the harness's own popup.
+        await chromium.closePage('opts.html')
+      }
+      await chromium.evalWorker(
+        `chrome.windows.remove(${await chromium.normalWinID()})`
+      )
+      await settle()
+      expect(await chromium.tabs()).toEqual([])
+      expect(await chromium.readFile()).toBe(text)
+      await chromium.evalWorker(`chrome.windows.create({}).then(() => 0)`)
+      await waitFor(
+        async () =>
+          Bun.deepEquals(server.toPaths(await chromium.tabs()), [
+            ['/a', '[work] /b']
+          ]) || undefined,
+        'the tabs',
+        writeTimeoutMillis
+      )
+      await settle()
+      await waitForFile(now => now === text)
+    },
+    testTimeoutMillis
+  )
+
 /** the browser and file hold text's tabs, past any late change. */
 async function expectFileWon(
   server: Readonly<RedirectServer>,
