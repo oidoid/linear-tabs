@@ -329,8 +329,9 @@ test(
 test('writing: comment escapes: only where a comment would read as a tab', () => {
   const comments = [
     'https://ref/ see',
-    '  example.com',
+    '  https://deep/',
     'hello:',
+    'example.com',
     'TODO: x',
     '\\https://old/',
     '\\ old'
@@ -363,8 +364,9 @@ test('writing: comment escapes: only where a comment would read as a tab', () =>
   )
   const escaped = [
     '\\https://ref/ see',
-    '  \\example.com',
+    '  \\https://deep/',
     '\\hello:',
+    'example.com',
     'TODO: x',
     '\\https://old/',
     '\\ old'
@@ -376,7 +378,7 @@ test('writing: comment escapes: only where a comment would read as a tab', () =>
   expect(text.split('\n')).toStrictEqual([
     ...want('', 'https://a/', comments),
     ...want('', 'data:', escaped),
-    ...want('', 'https://b/', escaped),
+    ...want('', 'https://b/', comments),
     'Work:',
     ...want('  ', 'https://c/', comments),
     ...want('  ', 'work:', escaped),

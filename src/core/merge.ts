@@ -12,7 +12,7 @@ import type {
   WinSnap
 } from './model.ts'
 import {noGroupID} from './model.ts'
-import {isLikeTab, readIndent, trimEnd} from './parse.ts'
+import {readIndent, startsWithURL, trimEnd} from './parse.ts'
 import {isNewTab, isScheme, isURL, newTabURL} from './url.ts'
 
 /** what a session remembers about the file, by browser ID. */
@@ -123,10 +123,7 @@ export function merge(
       })
     }
     const gap = gapsByWinID.get(winSnap.id) ?? prevWin?.gap ?? []
-    return {
-      gap: i && !gap.length ? [blankLine] : [...gap],
-      nodes: escapeComments(nodes)
-    }
+    return {gap: i && !gap.length ? [blankLine] : [...gap], nodes}
   })
 
   return {
@@ -203,43 +200,6 @@ export function escapeGroupName(name: string): string {
 }
 
 /**
- * starts a tab-like comment with a backslash where it'd read as a tab: under a
- * tab that's only a scheme, eg `data:`, or the ungrouped tabs right after one
- * (the `writing: comment escapes:` tests).
- */
-function escapeComments(nodes: readonly Node[]): Node[] {
-  let afterScheme = false
-  return nodes.map(node => {
-    if (node.type === 'Group') {
-      afterScheme = false
-      return {
-        ...node,
-        tabs: node.tabs.map(tab =>
-          isScheme(trimEnd(tab.line.text)) ? escapeTab(tab) : tab
-        )
-      }
-    }
-    afterScheme ||= isScheme(trimEnd(node.line.text))
-    return afterScheme ? escapeTab(node) : node
-  })
-}
-
-function escapeTab(tab: Readonly<Tab>): Tab {
-  const escape = (text: string): string => text.replace(/^\s*/, '$&\\')
-  return {
-    ...tab,
-    comments: tab.comments.map(comment =>
-      isLikeTab(comment.text)
-        ? {
-            line: {...comment.line, text: escape(comment.line.text)},
-            text: escape(comment.text)
-          }
-        : comment
-    )
-  }
-}
-
-/**
  * a browser of one window holding one pinned or grouped new tab, with no
  * comments, is written with the tab as about:blank, since an empty file would
  * lose the pin or group.
@@ -300,8 +260,25 @@ function writeTab(
     url: tabSnap.url,
     title,
     comments: (comments ?? prev?.tab.comments ?? []).map(comment =>
-      writeComment(comment, indentLvl + 1, unit)
+      writeComment(
+        isScheme(tabSnap.url) ? escapeComment(comment) : comment,
+        indentLvl + 1,
+        unit
+      )
     )
+  }
+}
+
+/**
+ * starts a URL with a backslash, since under a tab that's only a scheme, eg
+ * `data:`, it'd make the tab a group (the `writing: comment escapes:` test).
+ */
+function escapeComment(comment: Readonly<Comment>): Comment {
+  if (!startsWithURL(comment.text)) return comment
+  const escape = (text: string): string => text.replace(/^[ \t]*/, '$&\\')
+  return {
+    line: {...comment.line, text: escape(comment.line.text)},
+    text: escape(comment.text)
   }
 }
 

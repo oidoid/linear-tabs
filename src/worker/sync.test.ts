@@ -85,28 +85,32 @@ for (const row of [
 
 for (const row of [
   {
-    name: 'a note above its tabs',
-    in: 'Work:\n  note\n  https://a/ A\n  https://b/ B\n'
+    in: 'Work:\n  note\n  https://a/ A\n  https://b/ B\n',
+    problems: ['Parse 2 E2   note'],
+    want: ['[Work:] https://a/', '[Work:] https://b/']
   },
-  {name: 'a tab with no scheme', in: 'Work:\n  a.test\n'},
+  // with no URL under it, Work: is a tab.
   {
-    name: 'its first tab not indented',
-    in: 'Work:\nhttps://a/ A\n  https://b/ B\n'
-  }
+    in: 'Work:\nhttps://a/ A\n  https://b/ B\n',
+    problems: [],
+    want: ['work:', 'https://a/']
+  },
+  {in: 'Work:\n  a.test\n', problems: [], want: ['work:']}
 ] as const)
-  test(`sync: Work: with ${row.name} pauses, and closes and opens nothing`, async () => {
+  test(`sync: a Work: group edited to ${JSON.stringify(row.in)}`, async () => {
     const env = new Env(
       'https://a/ A\nhttps://b/ B\n',
       'Work:\n  https://a/ A\n  https://b/ B\n'
     )
     await env.sync.readFromFile('Force')
-    const tabs = env.tabs()
-    expect(tabs).toStrictEqual(['[Work:] https://a/', '[Work:] https://b/'])
+    expect(env.tabs()).toStrictEqual([
+      '[Work:] https://a/',
+      '[Work:] https://b/'
+    ])
     env.file.edit(row.in, Date.now() + 1_000)
     await env.sync.readFromFile('Force')
-    expect(env.tabs()).toStrictEqual(tabs)
-    expect(env.problems()).toHaveLength(1)
-    expect(env.file.text).toBe(row.in)
+    expect(env.tabs()).toStrictEqual([...row.want])
+    expect(env.problems()).toStrictEqual([...row.problems])
   })
 
 test('sync: a tab that is only a scheme is written, and its line deleted closes it', async () => {

@@ -42,4 +42,4 @@ https://h.example.com Example H in a New Window
 - A window that starts with an unnamed group needs at least two blank lines before it. The first window starts with one by indenting the file's first line.
 - In group names, `\` escapes the next character, so `Todo\:later` and `\pin` are group names, not a tab or pinned tabs, and `\\` is a backslash.
 - A tab that's only a scheme, eg `data:`, is written without its title, since `data: Title` is a group name.
-- Under a tab that's only a scheme, a comment that starts with a URL or a host (eg, `example.com`) needs a `\` first, eg `\https://example.com`. So do comments on the ungrouped tabs right after it. Otherwise, the lines could be a group whose tabs are missing an indent or a scheme, so they're read as a group or an error (E1 or E2), never as comments. The `\` stays part of the comment, and a write adds it where it's missing.
+- Under a tab that's only a scheme, a comment that starts with a URL would make it a group name, so it's written with a `\` first, eg `\https://example.com`. The `\` stays part of the comment.

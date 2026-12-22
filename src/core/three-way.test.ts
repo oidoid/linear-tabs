@@ -178,6 +178,13 @@ test('three-way: a tab the browser moved, untouched by the file, moves', () => {
   expect(merge3(base, base, browser).text).toBe(browser)
 })
 
+test('three-way: both sides changing a tab that is only a scheme is a conflict', () => {
+  expect(merge3('data:\n', 'https://a/\n', 'https://b/\n')).toStrictEqual({
+    text: 'https://a/\n',
+    lost: ['https://b/']
+  })
+})
+
 test('three-way: units: a tab with its comments, a heading, or a blank', () => {
   expect(
     readUnits([

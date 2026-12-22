@@ -70,11 +70,6 @@ class Parser {
   #gap: Line[] = []
   #nodes: Node[] = []
   #ctx: Context = {type: 'Top'}
-  /**
-   * the last tab that's only a scheme, among the ungrouped tabs just before.
-   * it may be a group name whose tabs lost their indent.
-   */
-  #schemeLine: RawLine | undefined
 
   constructor(lines: readonly RawLine[]) {
     this.#lines = lines
@@ -118,7 +113,6 @@ class Parser {
   /** blanks followed by the next non-blank line. */
   #readBlanks(blanks: readonly RawLine[], next: Readonly<RawLine>): void {
     this.#close()
-    this.#schemeLine = undefined
     if (!next.indentLvl) return this.#newWin(blanks)
     // one blank line opens an unnamed group in the same window; more start a
     // window that opens with one.
@@ -137,15 +131,6 @@ class Parser {
           'indented line under a tab with no whole indent level'
         )
       ctx.comments.push(newComment(ln, 1))
-      if (this.#schemeLine && isLikeTab(ln.line.text)) {
-        this.#report(
-          this.#schemeLine,
-          'E1',
-          `group "${trimEnd(this.#schemeLine.rawText)}" has no indented tab ` +
-            `after it; if it's a tab, start line ${ln.num} with \\`
-        )
-        this.#schemeLine = undefined
-      }
       return
     }
     if (ctx.type === 'Top') throw Error('indented line outside a group or tab')
@@ -165,7 +150,7 @@ class Parser {
         'E3',
         'uneven indent: a level is two spaces or one tab'
       )
-    const tabLine = this.#readTabLine(ln)
+    const tabLine = readTabLine(this.#rawTexts, ln)
     if (!tabLine) {
       const hint = isLikeHost(firstWord(ln.line.text)) ? hostHint : ''
       return this.#report(
@@ -201,15 +186,13 @@ class Parser {
 
   #readTopLine(ln: Readonly<RawLine>): void {
     this.#close()
-    const tabLine = this.#readTabLine(ln)
+    const tabLine = readTabLine(this.#rawTexts, ln)
     if (tabLine) {
-      if (isScheme(trimEnd(ln.rawText))) this.#schemeLine = ln
       const comments: Comment[] = []
       this.#nodes.push({type: 'Tab', line: ln.line, ...tabLine, comments})
       this.#ctx = {type: 'TopTab', comments}
       return
     }
-    this.#schemeLine = undefined
     this.#ctx = {
       type: 'Group',
       heading: ln,
@@ -239,16 +222,6 @@ class Parser {
     this.#wins.push({gap: this.#gap, nodes: this.#nodes})
     this.#gap = blanks.map(ln => ln.line)
     this.#nodes = []
-  }
-
-  #readTabLine(ln: Readonly<RawLine>): TabLine | undefined {
-    if (!isTabAt(this.#rawTexts, ln.num - 1)) return
-    const {text} = ln.line
-    const word = firstWord(text)
-    return {
-      url: parseURL(word)!,
-      title: trimEnd(trimIndent(text.slice(word.length)))
-    }
   }
 
   #report(ln: Readonly<RawLine>, code: ParseErrorCode, msg: string): void {
@@ -294,30 +267,29 @@ export function readIndent(
 }
 
 /**
- * whether a line is a tab where one fits: it starts with a URL. one that's only
- * a scheme, eg `Work:`, is a tab only with no tab-like line under it.
+ * whether a line starts with a URL, so it's a tab where one fits. a line that's
+ * only a scheme, eg `Work:`, is a group name if any line under it does too.
  */
 export function isTabAt(lines: readonly string[], i: number): boolean {
-  const text = trimIndent(lines[i]!)
-  if (!startsWithURL(text)) return false
-  if (!isScheme(trimEnd(text))) return true
+  if (!startsWithURL(lines[i]!)) return false
+  if (!isScheme(lines[i]!.trim())) return true
   const lvl = readIndentLvl(lines[i]!)
   for (let j = i + 1; j < lines.length; j++) {
-    if (!trimIndent(lines[j]!) || readIndentLvl(lines[j]!) <= lvl) break
-    if (isLikeTab(lines[j]!)) return false
+    // a blank line has no level.
+    if (!trimEnd(lines[j]!) || readIndentLvl(lines[j]!) <= lvl) break
+    if (startsWithURL(lines[j]!)) return false
   }
   return true
 }
 
 /**
- * whether a line starts with a URL, or a host missing its scheme, so the name
- * over a mistyped tab stays a group name, and the line's an error. a leading
- * backslash marks a comment.
+ * a URL needs a nonwhitespace character right after its scheme's colon, unless
+ * the scheme is the whole line: `Work: Q3` is always a group name.
  */
-export function isLikeTab(ln: string): boolean {
-  const text = trimIndent(ln)
-  if (text.startsWith('\\')) return false
-  return startsWithURL(text) || isLikeHost(firstWord(text))
+export function startsWithURL(ln: string): boolean {
+  const text = trimEnd(ln.replace(/^[ \t]+/, ''))
+  const word = firstWord(text)
+  return isURL(word) && (!isScheme(word) || word === text)
 }
 
 /** reads a group heading's name: trailing whitespace dropped, escapes read. */
@@ -327,10 +299,6 @@ function readGroupName(raw: string): string {
 
 export function trimEnd(text: string): string {
   return text.replace(/[ \t]+$/, '')
-}
-
-function trimIndent(ln: string): string {
-  return ln.replace(/^[ \t]+/, '')
 }
 
 function readLines(text: string): RawLine[] {
@@ -394,13 +362,16 @@ function newEmptyDoc(eol: EOL): Doc {
   }
 }
 
-/**
- * a URL needs a nonwhitespace character right after its scheme's colon, unless
- * the scheme is the whole line: `Work: Q3` is always a group name.
- */
-function startsWithURL(text: string): boolean {
+function readTabLine(
+  rawTexts: readonly string[],
+  ln: Readonly<RawLine>
+): TabLine | undefined {
+  if (!isTabAt(rawTexts, ln.num - 1)) return
+  const {text} = ln.line
   const word = firstWord(text)
-  return isURL(word) && (!isScheme(word) || word === trimEnd(text))
+  const url = parseURL(word)
+  if (url == null) return
+  return {url, title: trimEnd(text.slice(word.length).replace(/^[ \t]+/, ''))}
 }
 
 function firstWord(text: string): string {

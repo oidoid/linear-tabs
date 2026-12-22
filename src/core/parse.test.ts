@@ -193,14 +193,7 @@ for (const row of [
   // any line under it, not just the next.
   {in: 'data:\n  hello\n  https://a/\n', want: 'E2 line 2'},
   {in: 'data:\n    https://a/\n', want: 'E3 line 2'},
-  // a URL missing its scheme.
-  {in: 'data:\n  example.com\n', want: 'E2 line 2'},
-  // tabs missing their indent.
-  {in: 'data:\nhttps://a/\n  https://b/\n', want: 'E1 line 1'},
-  {in: 'data:\nhttps://a/\nhttps://b/\n  https://c/\n', want: 'E1 line 1'},
-  {in: 'data:\nhttps://a/\n  \\https://b/\n', want: 'Tab'},
-  {in: 'data:\n\nhttps://a/\n  https://b/\n', want: 'Tab'},
-  {in: 'data:\nG\n  https://a/\nhttps://b/\n  https://c/\n', want: 'Tab'}
+  {in: 'data:\n  hello\n  hello:\n', want: 'E2 line 2'}
 ] as const)
   test(`only-a-scheme: ${JSON.stringify(row.in)} is ${row.want}`, () => {
     const result = parse(row.in)
@@ -210,6 +203,42 @@ for (const row of [
         : result.errors.map(err => `${err.code} line ${err.line}`).join()
     ).toBe(row.want)
   })
+
+example(
+  'only-a-scheme: lines after it at indent 0 are their own',
+  tabs`
+Work:
+https://a.example.com
+  https://b.example.com
+
+about:
+https://a.example.com
+  todo:read.
+`,
+  tabs`
+window
+  tab "" work:
+  tab "" https://a.example.com/
+    comment "https://b.example.com"
+window
+  tab "" about:
+  tab "" https://a.example.com/
+    comment "todo:read."
+`
+)
+
+example(
+  'only-a-scheme: a host with no scheme under it is a comment',
+  tabs`
+Work:
+  a.example.com
+`,
+  tabs`
+window
+  tab "" work:
+    comment "a.example.com"
+`
+)
 
 example(
   'only-a-scheme: a tab in a group, and a group nested in one',
@@ -223,19 +252,6 @@ Work:
 `,
   tabs`
 error 5 E2 "expected a tab in a group: a URL, then an optional title"
-`
-)
-
-example(
-  'only-a-scheme: the errors say how to keep a tab',
-  tabs`
-data:
-https://a.example/ A
-  note
-  https://b.example/ B
-`,
-  tabs`
-error 1 E1 "group \"data:\" has no indented tab after it; if it's a tab, start line 4 with \\"
 `
 )
 
