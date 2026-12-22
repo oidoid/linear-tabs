@@ -25,7 +25,7 @@ Reading
 https://example.org/ A tab in a second window
 ```
 
-A group name typed by hand that starts with a URL, eg `Todo:later` or `https://a.example/ notes`, reads as a tab, and its tabs as comments. Any scheme counts if something comes right after its colon, so `Work: Q3` is fine as is. Escape the others, eg `Todo\:later`.
+A group name typed by hand that starts with a URL, eg `Todo:later` or `https://a.example/ notes`, reads as a tab, and its tabs as comments. Any scheme counts if a nonwhitespace character comes right after its colon, so `Work: Q3` is fine as is. Escape the others, eg `Todo\:later`.
 
 The format is specified in [`docs/spec.md`](docs/spec.md).
 

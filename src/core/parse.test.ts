@@ -118,6 +118,22 @@ window
 `
 )
 
+for (const row of [
+  {in: 'Work: Q3', want: 'Work: Q3'},
+  {in: 'Work:\tQ3', want: 'Work:\tQ3'},
+  {in: 'Work:\u00a0Q3', want: 'Work:\u00a0Q3'},
+  {in: 'Work:', want: 'Work:'},
+  {in: 'Work: ', want: 'Work:'},
+  {in: 'data:', want: 'data:'},
+  {in: 'Work:Q3', want: undefined}
+] as const)
+  test(`lines-at-indent-0: ${JSON.stringify(row.in)} is a ${row.want == null ? 'tab' : 'group name'}`, () => {
+    const result = parse(`${row.in}\n  https://a/ A\n`)
+    const node = result.type === 'Doc' ? result.wins[0]?.nodes[0] : undefined
+    expect(node?.type).toBe(row.want == null ? 'Tab' : 'Group')
+    if (node?.type === 'Group') expect(node.name).toBe(row.want!)
+  })
+
 example(
   'lines-at-indent-0: a URL with no // is a tab, even over a URL',
   tabs`

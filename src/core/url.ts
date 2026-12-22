@@ -46,8 +46,8 @@ const chromiumSchemes: ReadonlySet<string> = new Set([
 
 /**
  * normalized form, with whitespace percent-encoded so the URL fits on a tab
- * line, or undefined if it doesn't parse or is only a scheme, eg `Work:`,
- * which is a group name.
+ * line, or undefined if it doesn't parse. a URL needs a nonwhitespace character
+ * right after its scheme's colon, so the first word of `Work: Q3` isn't one.
  */
 export function parseURL(text: string): string | undefined {
   // encode first, since the parser strips leading and trailing spaces.

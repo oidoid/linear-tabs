@@ -2,7 +2,7 @@
 
 A `.tabs` file is split into lines. Each line is a tab, a group name, a comment, or blank. A blank line is empty or whitespace. Line order represents visual order. An indent level is two spaces or a ⇥ (tab character).
 
-A tab is a URL, optionally followed by whitespace and a title. URLs must be parseable, have any whitespace encoded (eg, `%20`), and have something after the scheme's colon, so `about:blank` is a URL and `Work:` isn't. Titles are only for humans. Optional comments follow the lines beneath a tab, indented one level more than the tab.
+A tab is a URL, optionally followed by whitespace and a title. URLs must be parseable, have any whitespace encoded (eg, `%20`), and have a nonwhitespace character right after the scheme's colon, so `about:blank` is a URL, and `Work: Q3` and `data:` aren't. Titles are only for humans. Optional comments follow the lines beneath a tab, indented one level more than the tab.
 
 At indent zero, a line that starts with a URL is a tab, and any other line is a group name, eg `Work: Q3`. A group's tabs follow it, indented one level. Groups must have at least one tab and don't nest. A group's name is optional: a blank line followed by indented tabs is an unnamed group.
 
