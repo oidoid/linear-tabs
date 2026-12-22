@@ -45,9 +45,10 @@ export type Group = {
   /** blank for an unnamed group; undefined for one that opens the file. */
   heading: Line | undefined
   /**
-   * '' when unnamed; otherwise the heading without trailing whitespace, and
-   * with each backslash escape read as the character after it: `\pin` is
-   * `pin`, not the pinned group.
+   * '' when unnamed; otherwise the browser's exact name: the heading without
+   * trailing whitespace, and with each backslash escape read. `\n` is a line
+   * feed, `\r` a carriage return, and any other the character after it, so
+   * `\pin` is `pin`, not the pinned group.
    */
   name: string
   /** true only for a window's first group, headed `pin` in any case. */
@@ -60,7 +61,7 @@ export type Tab = {
   line: Line
   /** normalized href. */
   url: string
-  /** the page title the user sees; never used to match tabs. */
+  /** the page title as the file writes it; never used to match tabs. */
   title: string
   comments: Comment[]
 }

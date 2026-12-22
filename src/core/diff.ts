@@ -1,4 +1,4 @@
-import {cleanName, groupsOf, match, tabsOf} from './match.ts'
+import {groupsOf, match, tabsOf} from './match.ts'
 import type {Doc, Group, Snap, Tab, TabSnap, Win} from './model.ts'
 import {noGroupID} from './model.ts'
 import {isNewTab} from './url.ts'
@@ -306,16 +306,14 @@ export function diff(snap: Readonly<Snap>, doc: Readonly<Doc>): Op[] {
   // 7. groups.
   ops.push(...joins, ...reorders)
 
-  // 8. group names, cleaned as the browser's are, so a tab or edge space in
-  // the file's name can't rename the group on every pass.
+  // 8. group names, exact, since Chromium keeps a name as given.
   for (const group of groupsOf(doc)) {
     const groupSnap = matching.groups.get(group)
-    const name = cleanName(group.name)
-    if (groupSnap ? cleanName(groupSnap.title) === name : name === '') continue
+    if ((groupSnap?.title ?? '') === group.name) continue
     ops.push({
       type: 'SetGroupTitle',
       group: groupRefs.get(group)!,
-      title: name
+      title: group.name
     })
   }
 

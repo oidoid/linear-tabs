@@ -1,7 +1,8 @@
-import {cleanName, match, tabsOf} from './match.ts'
-import {escapeGroupName, tabLineText} from './merge.ts'
+import {match, tabsOf} from './match.ts'
+import {escapeGroupName, escapeTitle, tabLineText} from './merge.ts'
 import type {Doc, Snap, TabSnap, Win, WinSnap} from './model.ts'
 import {noGroupID} from './model.ts'
+import {trimName} from './parse.ts'
 import {collapseDiff, diffLines, lineEndingsNote} from './text-diff.ts'
 
 /**
@@ -151,7 +152,7 @@ function reusedWin(
       mark: ' ',
       indent: '',
       kind: 'Window',
-      text: `Window - ${active ? cleanName(active.title) || active.url : ''}`
+      text: `Window - ${active ? escapeTitle(active.title) || active.url : ''}`
     },
     ...(after.get(undefined) ?? [])
   ]
@@ -194,7 +195,7 @@ function closingGroup(snap: Readonly<Snap>, tab: Readonly<TabSnap>): ListLine {
     mark: '-',
     indent: unit,
     kind: 'Group',
-    text: tab.pinned ? 'pin' : escapeGroupName(cleanName(title))
+    text: tab.pinned ? 'pin' : escapeGroupName(title)
   }
 }
 
@@ -235,7 +236,7 @@ function closingWin(
       mark: '-',
       indent: '',
       kind: 'Window',
-      text: `Window - ${active ? cleanName(active.title) || active.url : ''}`,
+      text: `Window - ${active ? escapeTitle(active.title) || active.url : ''}`,
       winID: snapWin.id
     }
   ]
@@ -279,7 +280,12 @@ function fileGroup(
     indent: unit,
     kind: 'Group',
     // the file's own spelling, eg Pin; a heading the merge adds reads pin.
-    text: heading?.trim() ?? (pinned ? 'pin' : escapeGroupName(name))
+    text:
+      heading == null
+        ? pinned
+          ? 'pin'
+          : escapeGroupName(name)
+        : trimName(heading)
   }
 }
 

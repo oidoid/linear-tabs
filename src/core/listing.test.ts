@@ -37,6 +37,28 @@ function read(text: string): Doc {
   return result
 }
 
+test('listing: names and titles show as the file writes them', async () => {
+  const browser = FakeBrowser.of(
+    'https://a/ A\n\\ a\\nb\\ \n  https://b/ B\nWork\\ \n  https://c/ C\n'
+  )
+  browser.wins[0]!.tabs[0]!.title = 'A\nB'
+  const snap = await browser.querySnap()
+  expect(
+    listText(
+      listChanges(
+        snap,
+        read('https://a/ A\nWork\\  \n  https://c/ C\n  https://d/ D\n')
+      )
+    )
+  ).toBe(
+    '  Window - A\\nB\n    https://a/ A\n-   \\ a\\nb\\ \n-     https://b/ B\n' +
+      '    Work\\ \n      https://c/ C\n+     https://d/ D'
+  )
+  expect(
+    listText(listChanges(snap, read('https://z/\n\nhttps://a/\n')))
+  ).toStartWith('+ Window - https://z/\n+   https://z/\n  Window - A\\nB\n')
+})
+
 /**
  * the diff as text, with the counts the question names, for a browser and a
  * file edit.
