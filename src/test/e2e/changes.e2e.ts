@@ -2,6 +2,7 @@
 // test shares. each test starts by syncing its own file.
 import {afterAll, beforeAll, expect, test} from 'bun:test'
 import {debounceMillis, minWriteGapMillis} from '../../worker/throttle.ts'
+import {tabs} from '../examples.ts'
 import {Chromium, waitFor} from './chromium.ts'
 
 /**
@@ -140,10 +141,19 @@ test(
     await sync('a b')
     await changeBoth(
       `chrome.tabs.create({windowId: tab('a').windowId, url: 'https://c.test/', active: false})`,
-      'https://a.test/ A\n  note\nhttps://b.test/ B\n'
+      tabs`
+        https://a.test/ A
+          note
+        https://b.test/ B
+        `
     )
     await waitForFile(
-      'https://a.test/ A\n  note\nhttps://b.test/ B\nhttps://c.test/ C\n'
+      tabs`
+        https://a.test/ A
+          note
+        https://b.test/ B
+        https://c.test/ C
+        `
     )
     expect(await strip()).toBe('a b c')
   },

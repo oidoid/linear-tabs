@@ -4,6 +4,7 @@
 import {afterEach, expect, test} from 'bun:test'
 import type {ListLine} from '../../core/listing.ts'
 import {DOMPage, PageStore} from '../../test/dom-page.ts'
+import {tabs} from '../../test/examples.ts'
 import {confirmScope} from '../../worker/confirm-scope.ts'
 import type {Confirmation} from '../../worker/store.ts'
 
@@ -89,7 +90,13 @@ test(
         origin: {type: 'ClearBackups', count: 2},
         closingTabIDs: []
       },
-      ['https://a.test/ A\n', 'https://a.test/ A\nhttps://b.test/ B\n']
+      [
+        'https://a.test/ A\n',
+        tabs`
+          https://a.test/ A
+          https://b.test/ B
+          `
+      ]
     )
     expect(page.text('question')).toBe('Delete all 2 backups?')
     expect(page.byID('changes').querySelector('h2')!.textContent).toBe(
