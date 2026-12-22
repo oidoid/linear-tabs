@@ -29,6 +29,7 @@ for (const row of [
     expect(text.trim().split('\n')).toStrictEqual([
       ...row.want,
       'HOME=/profile',
+      'TMPDIR=/profile/tmp',
       `PATH=/profile/stubs:${process.env['PATH']}`
     ])
   })
