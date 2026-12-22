@@ -505,3 +505,14 @@ test(
     )
   }
 )
+
+test(
+  "options: the status names a linked file that can't sync, rather than " +
+    'saying no file is picked while Unlink File is enabled',
+  async () => {
+    const script = await Bun.file(new URL('opts.ts', import.meta.url)).text()
+    expect(script).toMatch(
+      /formatFileStatus\(\{\s*filename: handle\?\.name,\s*lostAccess: handle != null && filename == null,/
+    )
+  }
+)

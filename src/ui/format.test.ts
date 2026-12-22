@@ -34,6 +34,7 @@ for (const [label, state, want] of [
       filename: undefined,
       problems: [],
       confirming: false,
+      lostAccess: false,
       manualSync: false,
       lastSyncAt: undefined
     },
@@ -45,6 +46,7 @@ for (const [label, state, want] of [
       filename: 'linear.tabs',
       problems: [],
       confirming: false,
+      lostAccess: false,
       manualSync: false,
       lastSyncAt: undefined
     },
@@ -64,6 +66,7 @@ for (const [label, state, want] of [
         }
       ],
       confirming: false,
+      lostAccess: false,
       manualSync: false,
       lastSyncAt: undefined
     },
@@ -75,6 +78,7 @@ for (const [label, state, want] of [
       filename: 'linear.tabs',
       problems: [],
       confirming: true,
+      lostAccess: false,
       manualSync: false,
       lastSyncAt: undefined
     },
@@ -86,6 +90,7 @@ for (const [label, state, want] of [
       filename: 'linear.tabs',
       problems: [],
       confirming: false,
+      lostAccess: false,
       manualSync: false,
       lastSyncAt: new Date(2026, 11, 17, 15, 30).getTime()
     },
@@ -105,6 +110,7 @@ for (const [label, state, want] of [
         }
       ],
       confirming: false,
+      lostAccess: false,
       manualSync: false,
       lastSyncAt: new Date(2026, 11, 17, 15, 30).getTime()
     },
@@ -117,6 +123,7 @@ for (const [label, state, want] of [
       filename: 'linear.tabs',
       problems: [{type: 'Failure', msg: "couldn't open"}],
       confirming: false,
+      lostAccess: false,
       manualSync: false,
       lastSyncAt: new Date(2026, 11, 17, 9, 0).getTime()
     },
@@ -128,10 +135,45 @@ for (const [label, state, want] of [
       filename: 'linear.tabs',
       problems: [{type: 'Failure', msg: "couldn't open"}],
       confirming: false,
+      lostAccess: false,
       manualSync: false,
       lastSyncAt: undefined
     },
     'Syncing linear.tabs, with the errors below.'
+  ],
+  [
+    'lost access',
+    {
+      filename: 'linear.tabs',
+      problems: [],
+      confirming: false,
+      lostAccess: true,
+      manualSync: false,
+      lastSyncAt: undefined
+    },
+    'linear.tabs lost access: Open File… to pick it again.'
+  ],
+  [
+    // the lost access is why it can't sync, so it outranks the rest.
+    'lost access after a sync, with a parse error, in manual sync',
+    {
+      filename: 'linear.tabs',
+      problems: [
+        {
+          type: 'Parse',
+          line: 2,
+          code: 'E3',
+          msg: 'uneven indent',
+          text: '   x'
+        }
+      ],
+      confirming: true,
+      lostAccess: true,
+      manualSync: true,
+      lastSyncAt: new Date(2026, 11, 17, 15, 30).getTime()
+    },
+    'linear.tabs lost access: Open File… to pick it again. Last synced ' +
+      '2026-12-17 Thu 3:30p.'
   ]
 ] satisfies [string, FileState, string][])
   test(`format: file status: ${label}`, () => {
@@ -186,6 +228,7 @@ test('format: no file picked shows .tabs as plain <code>, not bold', () => {
     filename: undefined,
     problems: [],
     confirming: false,
+    lostAccess: false,
     manualSync: false,
     lastSyncAt: undefined
   })
@@ -195,6 +238,38 @@ test('format: no file picked shows .tabs as plain <code>, not bold', () => {
     {text: ' file to sync.'}
   ] as unknown as Node[])
   expect(created).toStrictEqual(['code'])
+})
+
+test('format: lost access names the file in bold, not "No file picked"', () => {
+  const doc = {
+    createTextNode: (text: string) => ({text}),
+    createElement: (tag: string) => {
+      const el = {
+        tag,
+        textContent: '',
+        children: [] as unknown[],
+        appendChild: (child: unknown) => (el.children.push(child), child)
+      }
+      return el
+    }
+  } as unknown as Document
+  const stat = formatFileStatus({
+    filename: 'linear.tabs',
+    problems: [],
+    confirming: false,
+    lostAccess: true,
+    manualSync: false,
+    lastSyncAt: undefined
+  })
+  expect(statusNodes(stat, doc)).toEqual([
+    expect.objectContaining({
+      tag: 'strong',
+      children: [
+        expect.objectContaining({tag: 'code', textContent: 'linear.tabs'})
+      ]
+    }),
+    {text: ' lost access: Open File… to pick it again.'}
+  ] as unknown as Node[])
 })
 
 /** a side of tabs and windows with n tabs. */
@@ -602,6 +677,7 @@ test(
       filename: 'linear.tabs',
       problems: [],
       confirming: false,
+      lostAccess: false,
       manualSync: true
     }
     expect(
