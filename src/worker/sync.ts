@@ -931,7 +931,7 @@ export class Sync {
     )
     const text = serialize(doc)
     const hash = await hashText(
-      `Write\n${current.stamp.hash}\n${serialize(dropTitles(doc))}`
+      `Write\n${current.stamp.hash}\n${writeScope(doc)}`
     )
     const none = {tabs: 0, wins: 0}
     if (
@@ -1470,23 +1470,27 @@ async function readChangedQuietly(
   }
 }
 
-/** a doc with each tab's line as only its URL, so titles don't compare. */
-function dropTitles(doc: Readonly<Doc>): Doc {
-  const drop = (tab: Readonly<Tab>): Tab => ({
+/**
+ * what an answer to Write File… covers, as text to hash: all it would write but
+ * titles, so a new title doesn't ask again. only compared, never written: the
+ * file gets every tab's newest title.
+ */
+function writeScope(doc: Readonly<Doc>): string {
+  const toURL = (tab: Readonly<Tab>): Tab => ({
     ...tab,
     line: {...tab.line, text: tab.url}
   })
-  return {
+  return serialize({
     ...doc,
     wins: doc.wins.map(win => ({
       ...win,
       nodes: win.nodes.map(node =>
         node.type === 'Tab'
-          ? drop(node)
-          : {...node, tabs: node.tabs.map(tab => drop(tab))}
+          ? toURL(node)
+          : {...node, tabs: node.tabs.map(tab => toURL(tab))}
       )
     }))
-  }
+  })
 }
 
 /** a doc's lines in another's indent, so both sides' lines compare. */
