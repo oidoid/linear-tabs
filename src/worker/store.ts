@@ -176,7 +176,7 @@ export type Confirmation = {
   origin: ConfirmOrigin
   /**
    * the browser tabs listed as closing, which an approval may close, with any
-   * listed by the Restore… question this one replaced on Apply.
+   * listed by the question this one replaced on Apply.
    */
   closingTabIDs: number[]
 }

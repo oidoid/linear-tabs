@@ -1062,6 +1062,97 @@ test(
   }
 )
 
+for (const row of [
+  {name: 'as the backup is written', call: 'writeText'},
+  {name: 'as the file is checked again', call: 'readChanged'}
+] as const)
+  test(
+    `sync: a tab opened after Apply on a Restore, ${row.name}, never closes ` +
+      'unasked',
+    async () => {
+      const env = await newRestoreEnv()
+      const {file} = env
+      let tabID: number | undefined
+      const open = async (): Promise<void> => {
+        // once.
+        file.writeText = writeText
+        file.readChanged = readChanged
+        tabID = await env.browser.createTab(
+          env.browser.wins[0]!.id,
+          'https://new/'
+        )
+      }
+      const writeText = file.writeText.bind(file)
+      const readChanged = file.readChanged.bind(file)
+      if (row.call === 'writeText')
+        file.writeText = async text => {
+          await open()
+          return await writeText(text)
+        }
+      else
+        file.readChanged = async stamp => {
+          await open()
+          return await readChanged(stamp)
+        }
+      await env.answer(-1, true)
+      // text already answered for isn't checked again, so no tab can open then.
+      expect(tabID != null).toBe(row.call === 'writeText')
+      expect(env.browser.closed).not.toContain(tabID)
+      if (row.call === 'writeText') {
+        expect(env.urls()).toContain('https://new/')
+        expect(env.asked.length).toBe(2)
+        expect(listText(env.asked[1]!.lines)).toContain('-   https://new/')
+        await env.answer(-1, true)
+        expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+      }
+    }
+  )
+
+for (const row of [
+  {name: 'a tab opened since', asks: 2},
+  {name: 'only titles changed', asks: 1}
+])
+  test(
+    "startup: Apply on a start's question that shrank under the limit asks " +
+      `${row.asks === 1 ? 'once' : 'again'} with ${row.name}`,
+    async () => {
+      const text = Array.from(
+        {length: 12},
+        (_, i) => `https://t${i}/ T\n`
+      ).join('')
+      const env = new Env(text, text, 'Confirm')
+      await env.sync.readFromFile('Force')
+      env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+      await env.startBrowser()
+      const win = env.browser.wins[0]!
+      await env.browser.closeTabs(win.tabs.slice(1, 4).map(tab => tab.id))
+      for (const tab of win.tabs) tab.title += ' (1)'
+      if (row.asks === 2) await env.browser.createTab(win.id, 'https://new/')
+      await env.answer(-1, true)
+      expect(env.asked.length).toBe(row.asks)
+      if (row.asks === 2) {
+        // still waits, though a small edit alone wouldn't ask.
+        await env.sync.readFromFile('Force')
+        expect(env.urls()).toContain('https://new/')
+        await env.answer(-1, true)
+      }
+      expect(env.urls()).toStrictEqual(['https://t0/'])
+    }
+  )
+
+test("startup: an answer left from the last session doesn't make a small edit ask", async () => {
+  const env = new Env(
+    'https://a/ A\nhttps://b/ B\n',
+    'https://a/ A\n',
+    'Confirm'
+  )
+  const {hash} = (await env.file.readText()).stamp
+  env.local.set('approval', {hash, closingTabIDs: []})
+  await env.startBrowser()
+  expect(env.asked).toStrictEqual([])
+  expect(env.urls()).toStrictEqual(['https://a/'])
+})
+
 test(
   "sync: a second Cancel, as by a double click, doesn't unlink the file " +
     "after a Restore's",
