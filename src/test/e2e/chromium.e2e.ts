@@ -54,7 +54,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
       [
         process.execPath,
         '--eval',
-        `import {Chromium, waitFor} from './chromium.ts'
+        `import {Chromium} from './chromium.ts'
         console.log((await Chromium.launch()).profile)
         await Bun.sleep(60_000)`
       ],

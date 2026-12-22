@@ -270,9 +270,9 @@ test(
       await waitForOtherWins(['devtools', 'popup', 'private normal'])
       // a tab changing in each window Linear Tabs could take for its own.
       await chromium.evalPage(`(async () => {
-      for (const tab of await chrome.tabs.query({}))
-        if (/private|popup/.test(tab.url)) await chrome.tabs.update(tab.id, {url: tab.url + 'next'})
-    })()`)
+        for (const tab of await chrome.tabs.query({}))
+          if (/private|popup/.test(tab.url)) await chrome.tabs.update(tab.id, {url: tab.url + 'next'})
+      })()`)
       await Bun.sleep(settleMillis)
       expect(await fileSavedAt()).toBe(savedAt)
       // a change to its own window writes only that window.
