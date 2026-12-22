@@ -1065,10 +1065,19 @@ export class Sync {
     const approved = isApproved(approval, current.stamp.hash, closing)
     const answeredTabIDs =
       approval?.hash === current.stamp.hash ? approval.closingTabIDs : undefined
+    // by the first list, not the last, or reading the file twice would close a
+    // tab opened since without an answer.
+    const pending = await this.#store.getSession('pendingConfirm')
+    const firstTabIDs =
+      (fileAskHash(pending) === current.stamp.hash
+        ? pending?.firstTabIDs
+        : undefined) ?? readTabIDs(closing)
     if (
       !approved &&
-      // an answer that missed a tab asks again, however little is left to do.
+      // an answer that missed a tab asks again, however little is left to do,
+      // and a question that did stays up.
       (answeredTabIDs ||
+        closing.tabs.some(tab => !firstTabIDs.includes(tab.id)) ||
         asksFirst(
           origin,
           {
@@ -1094,7 +1103,8 @@ export class Sync {
         // with those answered for, as in #askRestore().
         closingTabIDs: [
           ...new Set([...(answeredTabIDs ?? []), ...readTabIDs(closing)])
-        ]
+        ],
+        firstTabIDs
       }
       this.#askedStamp = current.stamp
       return await this.#ask(confirmation, reask)

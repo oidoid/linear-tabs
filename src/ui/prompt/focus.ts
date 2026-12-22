@@ -1,13 +1,13 @@
 import type {ListLine} from '../../core/listing.ts'
 
-/** what showing a closing line needs from the browser; false when it's gone. */
+/** what showing a listed line needs from the browser; false when it's gone. */
 export type Focuser = {
   focusTab(tabID: number, winID: number): Promise<boolean>
   focusWin(winID: number): Promise<boolean>
 }
 
 /**
- * shows a closing line's tab or window, leaving the confirm open and
+ * shows a listed line's tab or window, leaving the confirm open and
  * pending; a note when it has closed since.
  */
 export async function showLine(
@@ -24,8 +24,8 @@ export async function showLine(
 }
 
 /**
- * whether a key activates a closing line, which is a div so its text still
- * selects: the keys a `<button>` answers.
+ * whether a key activates a line that shows its tab or window, which is a div
+ * so its text still selects: the keys a `<button>` answers.
  */
 export function activatesButton(key: string): boolean {
   return key === 'Enter' || key === ' '

@@ -13,6 +13,7 @@ import {
   formatConfirmIntro,
   formatFileButtons,
   formatFileStatus,
+  formatMark,
   formatNoChanges,
   formatOtherItems,
   formatRestoreButton,
@@ -818,3 +819,19 @@ test(
     ).not.toBe(formatBackupsKey([2, 1], restore))
   }
 )
+
+for (const [line, want] of [
+  [{mark: '-', kind: 'Tab', winID: 1, tabID: 2}, 'closes'],
+  [{mark: '-', kind: 'Window', winID: 1}, 'closes'],
+  [{mark: '-', kind: 'Group'}, 'removed'],
+  [{mark: '-', kind: 'Text'}, 'removed'],
+  [{mark: '+', kind: 'Tab'}, 'opens'],
+  [{mark: '+', kind: 'Window'}, 'opens'],
+  [{mark: '+', kind: 'Group'}, 'added'],
+  [{mark: '+', kind: 'Text'}, 'added'],
+  [{mark: '→', kind: 'Tab', winID: 1, tabID: 2}, 'moves here'],
+  [{mark: ' ', kind: 'Tab'}, undefined]
+] as const)
+  test(`format: a ${line.kind} line's ${line.mark} in words`, () => {
+    expect(formatMark({...line, indent: '', text: ''})).toBe(want)
+  })
