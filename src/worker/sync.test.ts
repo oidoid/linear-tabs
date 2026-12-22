@@ -1794,6 +1794,91 @@ test(
 )
 
 test(
+  'manual sync: a Write approved after a title changed writes the new title, ' +
+    'without asking again',
+  async () => {
+    const env = await newManualSyncEnv('https://a/ A\n  note\n')
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+    await env.sync.write()
+    env.browser.wins[0]!.tabs[0]!.title = 'A (1)'
+    env.browser.wins[0]!.tabs[1]!.title = 'B'
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(1)
+    expect(env.file.text).toBe('https://a/ A (1)\n  note\nhttps://b/ B\n')
+  }
+)
+
+test(
+  'manual sync: a page with a new title before every Apply never blocks a ' +
+    'Write, even one that a new tab made ask again',
+  async () => {
+    const env = await newManualSyncEnv('https://a/ A\n')
+    const win = env.browser.wins[0]!
+    const querySnap = env.browser.querySnap.bind(env.browser)
+    let count = 0
+    env.browser.querySnap = async () => {
+      win.tabs[0]!.title = `A (${++count})`
+      return await querySnap()
+    }
+    await env.sync.write()
+    await env.browser.createTab(win.id, 'https://b/')
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(2)
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(2)
+    expect(env.file.text).toMatch(/^https:\/\/a\/ A \(\d+\)\nhttps:\/\/b\/\n$/)
+  }
+)
+
+for (const row of [
+  {
+    name: 'URL',
+    change: async ({browser}: Env): Promise<void> => {
+      browser.wins[0]!.tabs[0]!.url = 'https://a/2'
+      await Promise.resolve()
+    }
+  },
+  {
+    name: 'order',
+    change: async ({browser}: Env): Promise<void> => {
+      const win = browser.wins[0]!
+      await browser.moveTab(win.tabs[0]!.id, win.id, 1)
+    }
+  },
+  {
+    name: 'group',
+    change: async ({browser}: Env): Promise<void> => {
+      const win = browser.wins[0]!
+      await browser.group([win.tabs[0]!.id], undefined, win.id)
+    }
+  },
+  {
+    name: 'pin',
+    change: async ({browser}: Env): Promise<void> =>
+      await browser.setPinned(browser.wins[0]!.tabs[0]!.id, true)
+  },
+  {
+    name: 'comment',
+    change: async ({session}: Env): Promise<void> => {
+      const tabs = session.get('commentsByTabID') as Map<number, unknown[]>
+      const [tabID] = tabs.keys()
+      session.set('commentsByTabID', new Map(tabs).set(tabID!, []))
+      await Promise.resolve()
+    }
+  }
+])
+  test(`manual sync: a ${row.name} changed since makes a Write ask again`, async () => {
+    const env = await newManualSyncEnv('https://a/ A\n  note\nhttps://b/ B\n')
+    const {text, writes} = env.file
+    await env.sync.write()
+    await row.change(env)
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(2)
+    expect(env.file.text).toBe(text)
+    expect(env.file.writes).toBe(writes)
+  })
+
+test(
   'manual sync: after a browser start, Write keeps the comment of a tab whose ' +
     'URL changed',
   async () => {

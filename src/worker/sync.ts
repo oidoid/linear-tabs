@@ -6,7 +6,7 @@ import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
 import {forgetStaleTabs, merge, readSession} from '../core/merge.ts'
-import type {Doc, ParseResult, Snap, TabStrip} from '../core/model.ts'
+import type {Doc, ParseResult, Snap, Tab, TabStrip} from '../core/model.ts'
 import {isBlank, parse} from '../core/parse.ts'
 import {serialize} from '../core/serialize.ts'
 import {mergeThreeWay} from '../core/three-way.ts'
@@ -913,7 +913,8 @@ export class Sync {
   /**
    * Write File…: asks with the file lines the write would drop and add, then on
    * approval of the same file text and browser, approved being that ask's
-   * hash, backs up the file and writes it; anything changed since asks again.
+   * hash, backs up the file and writes it; anything changed since asks again,
+   * but for titles, which a page can change faster than anyone can answer.
    */
   async #write(approved: string | undefined): Promise<void> {
     const file = await this.#accessFile()
@@ -929,7 +930,9 @@ export class Sync {
       (await this.#store.getSession('gapsByWinID')) ?? new Map()
     )
     const text = serialize(doc)
-    const hash = await hashText(`Write\n${current.stamp.hash}\n${text}`)
+    const hash = await hashText(
+      `Write\n${current.stamp.hash}\n${serialize(dropTitles(doc))}`
+    )
     const none = {tabs: 0, wins: 0}
     if (
       asksFirst(
@@ -1464,6 +1467,25 @@ async function readChangedQuietly(
     return await file.readChanged(stamp)
   } catch {
     return false
+  }
+}
+
+/** a doc with each tab's line as only its URL, so titles don't compare. */
+function dropTitles(doc: Readonly<Doc>): Doc {
+  const drop = (tab: Readonly<Tab>): Tab => ({
+    ...tab,
+    line: {...tab.line, text: tab.url}
+  })
+  return {
+    ...doc,
+    wins: doc.wins.map(win => ({
+      ...win,
+      nodes: win.nodes.map(node =>
+        node.type === 'Tab'
+          ? drop(node)
+          : {...node, tabs: node.tabs.map(tab => drop(tab))}
+      )
+    }))
   }
 }
 
