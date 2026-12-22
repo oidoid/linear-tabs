@@ -587,10 +587,7 @@ test(
       async () => !(await chromium.hasPage('prompt.html')) || undefined,
       'the prompt window to close'
     )
-    await waitFor(
-      async () => !(await chromium.isLinked()) || undefined,
-      'the file to unlink'
-    )
+    await expectUnlinked(`${urls[0]} T\n`, [urls])
   },
   testTimeoutMillis
 )
