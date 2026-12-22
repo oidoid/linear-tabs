@@ -196,7 +196,11 @@ test(
     await chromium.writeFile('https://a.test/ A\nhttps://c.test/ C\n')
     await chromium.resume()
     await waitForTabs([['https://a.test/', 'https://c.test/']])
-    expect((await chromium.status())?.problems).toEqual([])
+    // the status is saved after the fix's write, a moment after the tabs.
+    await waitFor(
+      async () => (await chromium.status())?.problems.length === 0 || undefined,
+      'the problems to clear'
+    )
     expect(await fileStatus()).toMatch(
       new RegExp(`^linear\\.tabs last synced ${time}\\.$`)
     )
