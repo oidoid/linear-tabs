@@ -783,10 +783,12 @@ export class Sync {
     })
   }
 
-  /** forgets a file-side question about a version other than this one. */
-  async #dropOlderAsk(hash: string): Promise<void> {
-    const asked = fileAskHash(await this.#store.getSession('pendingConfirm'))
-    if (asked != null && asked !== hash)
+  /**
+   * forgets a file-side question once a file version applies or pauses, this
+   * version's too: it's moot, and its Cancel would unlink the file just synced.
+   */
+  async #dropFileAsk(): Promise<void> {
+    if (fileAskHash(await this.#store.getSession('pendingConfirm')) != null)
       await this.#store.setSession('pendingConfirm', undefined)
   }
 
@@ -978,10 +980,8 @@ export class Sync {
       current = await file.readText()
       result = parse(current.text)
     }
-    // an older version's question is moot once this one applies or pauses,
-    // and its Cancel would unlink the file just synced.
-    await this.#dropOlderAsk(current.stamp.hash)
     if (result.type === 'Failed') {
+      await this.#dropFileAsk()
       await this.#writeStamp(current.stamp)
       await this.#store.setSession('paused', true)
       const lines = current.text.split(/\r?\n/)
@@ -1060,6 +1060,9 @@ export class Sync {
       else await this.#store.setSession('pendingConfirm', undefined)
       return
     }
+    // eg an edit whose question waits shrinking under the limit, or Apply
+    // landing while a refocus read asked again.
+    await this.#dropFileAsk()
     // the browser's side of a conflict the file won.
     if (lost != null) await this.#backup(file.name, lost)
     if (origin === 'EndManualSync')
