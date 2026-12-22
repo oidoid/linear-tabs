@@ -12,6 +12,7 @@ import {
   formatConfirm,
   formatConfirmButtonClass,
   formatConfirmIntro,
+  formatMark,
   formatNoChanges,
   formatOtherItems,
   statusNodes,
@@ -128,18 +129,25 @@ async function render(confirmation: Readonly<Confirmation>): Promise<void> {
 
 /**
  * a line diff style, as listText() has it, so a copy gives the same text:
- * spans only style it. a closing tab or window is a button that shows it, kept
- * a div so its text still selects and copies with the rest, as a <button>'s
- * doesn't.
+ * spans only style it. a closing or moving tab, or a closing window, is a
+ * button that shows it, kept a div so its text still selects and copies with the
+ * rest, as a <button>'s doesn't.
  */
 function renderLine(line: Readonly<ListLine>): HTMLElement {
   const clickable = 'winID' in line
   const el = document.createElement('div')
-  const change = {'-': 'close', '+': 'open', ' ': 'context'}[line.mark]
+  const change = {'-': 'close', '+': 'open', '→': 'move', ' ': 'context'}[
+    line.mark
+  ]
   el.className = `line ${line.kind.toLowerCase()} ${change}`
   const mark = el.appendChild(document.createElement('span'))
   mark.className = 'mark'
   mark.textContent = line.mark
+  const label = formatMark(line)
+  if (label != null) {
+    mark.role = 'img'
+    mark.ariaLabel = label
+  }
   el.append(` ${line.indent}`)
   if (line.kind === 'Tab') {
     const space = line.text.indexOf(' ')

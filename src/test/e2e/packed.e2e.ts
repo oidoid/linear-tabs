@@ -1,11 +1,13 @@
 // what differs in a packed build, as the store's is, from the unpacked one the
 // other tests load.
-import {expect, test} from 'bun:test'
-import {Chromium, waitFor} from './chromium.ts'
+import {afterAll, expect, test} from 'bun:test'
+import {Chromium, killRunning, waitFor} from './chromium.ts'
 
 const testTimeoutMillis: number = 60_000
 const licenseURL: string = new URL('../../../license.text', import.meta.url)
   .href
+
+afterAll(killRunning)
 
 test(
   'packed: a file: line opens only once "Allow access to file URLs", which ' +

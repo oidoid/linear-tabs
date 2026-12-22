@@ -1,4 +1,9 @@
 import {expect, test} from 'bun:test'
+import {FakeBrowser} from '../test/fake-browser.ts'
+import {readClosing, readOpening} from './diff.ts'
+import {listChanges} from './listing.ts'
+import {match} from './match.ts'
+import type {Snap, TabSnap} from './model.ts'
 import {parse} from './parse.ts'
 import {serialize} from './serialize.ts'
 import {mergeThreeWay} from './three-way.ts'
@@ -106,6 +111,43 @@ test('fuzz: a merge keeps a window together, and apart from the others', () =>
     return
   }))
 
+test('fuzz: a question lists each tab that closes, opens, or moves once', () =>
+  fuzz(5_000, newEdits, ([, file, browser]) => {
+    const doc = parse(file!)
+    if (doc.type === 'Failed' || !browser) return
+    const snap = readSnap(browser)
+    const {tabs, wins} = match(doc, snap)
+    const winIDs = new Map(
+      snap.wins.flatMap(win => win.tabs.map(tab => [tab, win.id] as const))
+    )
+    const moved: TabSnap[] = []
+    for (const win of doc.wins)
+      for (const node of win.nodes)
+        for (const tab of node.type === 'Tab' ? [node] : node.tabs) {
+          const tabSnap = tabs.get(tab)
+          if (tabSnap && winIDs.get(tabSnap) !== wins.get(win)?.id)
+            moved.push(tabSnap)
+        }
+    const lines = listChanges(snap, doc).filter(ln => ln.kind === 'Tab')
+    const got = {
+      closes: lines.flatMap(ln =>
+        ln.mark === '-' && 'tabID' in ln ? [ln.tabID] : []
+      ),
+      moves: lines.flatMap(ln => (ln.mark === '→' ? [ln.tabID] : [])),
+      opens: lines.filter(ln => ln.mark === '+').length
+    }
+    const want = {
+      closes: readClosing(snap, doc).tabs.map(tab => tab.id),
+      moves: moved.map(tab => tab.id),
+      opens: readOpening(snap, doc).tabs.length
+    }
+    for (const ids of [got.closes, got.moves, want.closes, want.moves])
+      ids.sort((l, r) => l - r)
+    if (!Bun.deepEquals(got, want))
+      return `listed ${JSON.stringify(got)}, not ${JSON.stringify(want)}`
+    return
+  }))
+
 /**
  * checks random documents, one seed each. a failure shows its seed, and the
  * documents with every line dropped that it doesn't need.
@@ -146,6 +188,15 @@ function shrink(
         return shrink(fewer, check)
     }
   return texts
+}
+
+/** a browser holding a document's tabs, as `querySnap()` reads it. */
+function readSnap(text: string): Snap {
+  const {wins, groups} = FakeBrowser.of(text)
+  return {
+    wins: wins.map(({id, tabs}) => ({id, tabs, activeTabID: undefined})),
+    groups: [...groups].map(([id, group]) => ({id, ...group}))
+  }
 }
 
 /** whether text is a document as Linear Tabs writes it. */

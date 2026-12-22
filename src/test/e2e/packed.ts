@@ -23,7 +23,7 @@ export class PackedExtension {
     // public/ links to the build.
     await Bun.$`cp --recursive --dereference ${extensionDir} ${ext}`
     // leaves a new key and the package beside the folder.
-    await Bun.$`env --ignore-environment HOME=${dir} PATH=/usr/bin:/bin chromium --headless=new --user-data-dir=${join(dir, 'pack-profile')} --pack-extension=${ext} --no-message-box`.quiet()
+    await Bun.$`env --ignore-environment HOME=${dir} TMPDIR=${dir} PATH=/usr/bin:/bin chromium --headless=new --user-data-dir=${join(dir, 'pack-profile')} --pack-extension=${ext} --no-message-box`.quiet()
     const id = toExtensionID(await Bun.file(`${ext}.pem`).text())
     const {version} = (await Bun.file(join(ext, 'manifest.json')).json()) as {
       version: string
@@ -41,19 +41,24 @@ export class PackedExtension {
               {headers: {'Content-Type': 'text/xml'}}
             )
     })
-    const etc = join(dir, 'etc')
-    await Bun.write(
-      join(etc, 'policies/managed/linear-tabs.json'),
-      JSON.stringify({
-        ExtensionSettings: {
-          [id]: {
-            installation_mode: 'normal_installed',
-            update_url: new URL('/update.xml', server.url).href
+    const packed = new PackedExtension(join(dir, 'etc'), server)
+    try {
+      await Bun.write(
+        join(dir, 'etc/policies/managed/linear-tabs.json'),
+        JSON.stringify({
+          ExtensionSettings: {
+            [id]: {
+              installation_mode: 'normal_installed',
+              update_url: new URL('/update.xml', server.url).href
+            }
           }
-        }
-      })
-    )
-    return new PackedExtension(etc, server)
+        })
+      )
+    } catch (err) {
+      await packed[Symbol.asyncDispose]()
+      throw err
+    }
+    return packed
   }
 
   /**

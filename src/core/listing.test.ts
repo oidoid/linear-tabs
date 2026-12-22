@@ -329,3 +329,100 @@ test(
       expect(listText(listTextChanges(before, after))).toBe('  Text Only')
   }
 )
+
+for (const row of [
+  {
+    name: 'a window merged into another shows its tabs where they end up',
+    browser:
+      'https://x/ X\nhttps://y/ Y\nhttps://z/ Z\n\n' +
+      'https://b/ B\nhttps://c/ C\n',
+    in:
+      'https://x/ X\nhttps://y/ Y\nhttps://z/ Z\nhttps://b/ B\n' +
+      'https://c/ C\n',
+    want: [
+      '  Window - X',
+      '    …',
+      '    https://z/ Z',
+      '→   https://b/ B',
+      '→   https://c/ C',
+      '- Window - B'
+    ]
+  },
+  {
+    name: 'a tab moved to a new window opens only the window',
+    browser: 'https://a/ A\nhttps://b/ B\nhttps://c/ C\n',
+    in: 'https://a/ A\nhttps://b/ B\n\nhttps://c/ C\nhttps://n/ N\n',
+    want: ['+ Window - C', '→   https://c/ C', '+   https://n/ N']
+  },
+  {
+    name: 'a tab moved between windows that stay shows once',
+    browser: 'https://a/ A\nhttps://b/ B\n\nhttps://c/ C\nhttps://d/ D\n',
+    in: 'https://a/ A\n\nhttps://c/ C\nhttps://d/ D\nhttps://b/ B\n',
+    want: [
+      '  Window - C',
+      '    https://c/ C',
+      '    https://d/ D',
+      '→   https://b/ B'
+    ]
+  },
+  {
+    name: "a closing window lists only the tabs that don't move",
+    browser: 'https://a/ A\n\nhttps://b/ B\nhttps://c/ C\n',
+    in: 'https://a/ A\nhttps://b/ B\n',
+    want: [
+      '  Window - A',
+      '    https://a/ A',
+      '→   https://b/ B',
+      '- Window - B',
+      '-   https://c/ C'
+    ]
+  },
+  {
+    name: 'a group moved to a new window stays, though one of its tabs closes',
+    browser: 'https://a/ A\nwork\n  https://b/ B\n  https://c/ C\n',
+    in: 'https://a/ A\n\nwork\n  https://b/ B\n',
+    want: [
+      '  Window - A',
+      '    https://a/ A',
+      '    work',
+      '-     https://c/ C',
+      '+ Window - B',
+      '    work',
+      '→     https://b/ B'
+    ]
+  },
+  {
+    name: 'a group moved out of a closing window stays too',
+    browser: 'https://a/ A\n\nwork\n  https://b/ B\n  https://c/ C\n',
+    in: 'https://a/ A\nwork\n  https://b/ B\n',
+    want: [
+      '  Window - A',
+      '    https://a/ A',
+      '    work',
+      '→     https://b/ B',
+      '- Window - B',
+      '    work',
+      '-     https://c/ C'
+    ]
+  }
+])
+  test(`listing: ${row.name}`, async () => {
+    expect((await changes(row.browser, row.in)).text).toBe(row.want.join('\n'))
+  })
+
+test('listing: a moving tab carries the IDs that show it where it is', async () => {
+  const snap = await FakeBrowser.of(
+    'https://a/ A\n\nhttps://b/ B\nhttps://c/ C\n'
+  ).querySnap()
+  const from = snap.wins[1]!
+  expect(
+    listChanges(snap, read('https://a/ A\nhttps://b/ B\n\nhttps://c/ C\n'))
+  ).toContainEqual({
+    mark: '→',
+    kind: 'Tab',
+    indent: '  ',
+    text: 'https://b/ B',
+    winID: from.id,
+    tabID: from.tabs[0]!.id
+  })
+})

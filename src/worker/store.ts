@@ -181,6 +181,11 @@ export type Confirmation = {
    * listed by the question this one replaced on Apply.
    */
   closingTabIDs: number[]
+  /**
+   * for a file's question, the tabs it listed closing when first asked, before
+   * any reread while it waits.
+   */
+  firstTabIDs?: number[]
 }
 
 /** most backups kept; the oldest is dropped first. */

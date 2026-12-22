@@ -294,3 +294,27 @@ test(
     expect(page.closed).toBe(true)
   }
 )
+
+test('prompt: a moving tab shows itself on a click, its mark read as words', async () => {
+  const page = await open({
+    ...edit,
+    lines: [
+      {
+        mark: '→',
+        kind: 'Tab',
+        indent: '  ',
+        text: 'https://m.test/ M',
+        winID: 1,
+        tabID: 12
+      }
+    ]
+  })
+  const [line] = listed(page)
+  // the label isn't text, so a copy gives the same line.
+  expect(line!.textContent).toBe('→   https://m.test/ M')
+  expect(line!.className).toBe('line tab move')
+  const mark = line!.querySelector('.mark')!
+  expect([mark.role, mark.ariaLabel]).toStrictEqual(['img', 'moves here'])
+  await page.click(line!)
+  expect(page.shown).toStrictEqual(['tab 12', 'win 1'])
+})
