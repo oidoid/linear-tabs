@@ -144,7 +144,7 @@ test('fuzz: a question lists each tab that closes, opens, or moves once', () =>
         ln.mark === '-' && 'tabID' in ln ? [ln.tabID] : []
       ),
       moves: lines.flatMap(ln =>
-        ln.mark === '→' || ln.mark === '←' ? [ln.tabID] : []
+        ln.mark === '→' || ln.mark === '↔' || ln.mark === '←' ? [ln.tabID] : []
       ),
       opens: lines.filter(ln => ln.mark === '+').length
     }

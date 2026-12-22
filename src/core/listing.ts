@@ -18,14 +18,14 @@ import {collapseDiff, diffLines, lineEndingsNote} from './text-diff.ts'
 /**
  * one line of a confirm's unified diff: a window, tab, or tab group in .tabs
  * form, marked as closing (-), opening (+), moving into this window, group, or
- * pin (→), leaving its group or pin (←), or unchanged context; a gap where an
- * unchanged run is collapsed; or, for a Write File…'s diff of its text, a line
- * of the file as is. a closing window, or a closing or moving tab, carries the
- * IDs a click shows it by.
+ * pin (→), coming from another group or pin (↔), leaving its group or pin (←),
+ * or unchanged context; a gap where an unchanged run is collapsed; or, for a
+ * Write File…'s diff of its text, a line of the file as is. a closing window, or
+ * a closing or moving tab, carries the IDs a click shows it by.
  */
 export type ListLine = {indent: string; text: string} & (
   | {mark: '-'; kind: 'Window'; winID: number}
-  | {mark: '-' | '→' | '←'; kind: 'Tab'; winID: number; tabID: number}
+  | {mark: '-' | '→' | '↔' | '←'; kind: 'Tab'; winID: number; tabID: number}
   | {mark: '-'; kind: 'Group'}
   | {mark: '+' | ' '; kind: 'Window' | 'Group' | 'Tab'}
   | {mark: '-' | '+' | ' '; kind: 'Gap' | 'Text'}
@@ -74,8 +74,8 @@ export function listText(lines: readonly ListLine[]): string {
  * window's from its active tab, a new one's from its first tab, and a closing
  * one's from its active tab. tabs that open are marked + in place; tabs that
  * close are marked - where they were, after the tab they followed in the
- * browser; and tabs that change window, group, or pin are marked → or ← where
- * they end up only, so a tab that stays open never looks like it closes.
+ * browser; and tabs that change window, group, or pin are marked →, ↔, or ←
+ * where they end up only, so a tab that stays open never looks like it closes.
  */
 export function listChanges(
   snap: Readonly<Snap>,
@@ -439,8 +439,10 @@ function fileTab(
   const ids = {winID: pairs.winIDs.get(snapTab)!, tabID: snapTab.id}
   const {block} = pairs.spots.get(snapTab)!
   if (ids.winID !== snapWin?.id) return {...line, ...ids, mark: '→'}
-  if (block === blockOf(snapTab)) return {...line, mark: ' '}
-  return {...line, ...ids, mark: block == null ? '←' : '→'}
+  const from = blockOf(snapTab)
+  if (block === from) return {...line, mark: ' '}
+  if (block == null) return {...line, ...ids, mark: '←'}
+  return {...line, ...ids, mark: from == null ? '→' : '↔'}
 }
 
 function push<K, V>(map: Map<K, V[]>, key: K, val: V): void {

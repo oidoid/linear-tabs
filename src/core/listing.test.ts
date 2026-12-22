@@ -436,9 +436,38 @@ for (const row of [
       '  Window - A',
       '-   work',
       '    play',
-      '→     https://a/ A',
+      '↔     https://a/ A',
       '      https://b/ B',
       '      https://c/ C'
+    ]
+  },
+  {
+    name: 'a tab from a group that stays shows it came from another',
+    browser:
+      'work\n  https://a/ A\n  https://b/ B\nplay\n  https://c/ C\n' +
+      '  https://d/ D\n',
+    in:
+      'work\n  https://a/ A\nplay\n  https://b/ B\n  https://c/ C\n' +
+      '  https://d/ D\n',
+    want: [
+      '  Window - A',
+      '    …',
+      '    play',
+      '↔     https://b/ B',
+      '      https://c/ C',
+      '      https://d/ D'
+    ]
+  },
+  {
+    name: 'a tab going from a pin to a group shows it came from another',
+    browser: 'pin\n  https://a/ A\nwork\n  https://b/ B\n',
+    in: 'work\n  https://a/ A\n  https://b/ B\n',
+    want: [
+      '  Window - A',
+      '-   pin',
+      '    work',
+      '↔     https://a/ A',
+      '      https://b/ B'
     ]
   },
   {
@@ -472,7 +501,7 @@ for (const row of [
     want: [
       '  Window - A',
       '+   pin',
-      '→     https://b/ B',
+      '↔     https://b/ B',
       '-   pin',
       '←   https://a/ A',
       '    work',
@@ -513,7 +542,7 @@ for (const row of [
       '-   work',
       '-     https://b/ B',
       '    play',
-      '→     https://a/ A',
+      '↔     https://a/ A',
       '      https://c/ C',
       '      https://d/ D'
     ]

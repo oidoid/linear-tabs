@@ -140,6 +140,7 @@ function renderLine(line: Readonly<ListLine>): HTMLElement {
     '-': 'close',
     '+': 'open',
     '→': 'move',
+    '↔': 'move',
     '←': 'move',
     ' ': 'context'
   }[line.mark]

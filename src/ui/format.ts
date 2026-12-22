@@ -273,6 +273,7 @@ export function formatNoChanges(
 export function formatMark(line: Readonly<ListLine>): string | undefined {
   if (line.mark === ' ') return
   if (line.mark === '→') return 'moves here'
+  if (line.mark === '↔') return 'comes from another group'
   if (line.mark === '←') return 'leaves its group'
   const shows = line.kind === 'Tab' || line.kind === 'Window'
   if (line.mark === '-') return shows ? 'closes' : 'removed'

@@ -96,7 +96,7 @@ test(
   "confirm: an answer names a question rebuilt with a moving tab's new " +
     'title, but not one that moves another tab',
   () => {
-    for (const mark of ['→', '←'] as const) {
+    for (const mark of ['→', '↔', '←'] as const) {
       const moving = (tabID: number, title: string): Confirmation => ({
         ...edit,
         lines: [

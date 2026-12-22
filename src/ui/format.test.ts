@@ -823,6 +823,7 @@ for (const [line, want] of [
   [{mark: '+', kind: 'Group'}, 'added'],
   [{mark: '+', kind: 'Text'}, 'added'],
   [{mark: '→', kind: 'Tab', winID: 1, tabID: 2}, 'moves here'],
+  [{mark: '↔', kind: 'Tab', winID: 1, tabID: 2}, 'comes from another group'],
   [{mark: '←', kind: 'Tab', winID: 1, tabID: 2}, 'leaves its group'],
   [{mark: ' ', kind: 'Tab'}, undefined]
 ] as const)
