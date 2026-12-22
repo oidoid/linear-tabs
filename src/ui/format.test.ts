@@ -74,6 +74,18 @@ for (const [label, state, want] of [
     'linear.tabs paused: fix the errors below.'
   ],
   [
+    "paused by a file: tab that can't open",
+    {
+      filename: 'linear.tabs',
+      problems: [{type: 'FileURL', msg: 'No file:///x.'}],
+      confirming: false,
+      lostAccess: false,
+      manualSync: false,
+      lastSyncAt: undefined
+    },
+    'linear.tabs paused: fix the errors below.'
+  ],
+  [
     'waiting on a big-close confirmation',
     {
       filename: 'linear.tabs',

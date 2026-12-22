@@ -148,8 +148,6 @@ browser.windows.onFocusChanged.addListener(
 setTimeout(
   fire(async () => {
     try {
-      if (await browser.extension.isAllowedFileSchemeAccess())
-        await sync.clearFileURLProblems()
       await sync.resume()
     } finally {
       // after resume(), so a stopped worker's unfinished sync is redone

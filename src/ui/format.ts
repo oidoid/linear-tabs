@@ -108,7 +108,7 @@ export function formatFileStatus(state: Readonly<FileState>): FileStatus {
   const last = when ? ` Last synced ${when}.` : ''
   if (state.lostAccess)
     return [file, ` lost access: Open File… to pick it again.${last}`]
-  if (state.problems.some(problem => problem.type === 'Parse'))
+  if (state.problems.some(problem => problem.type !== 'Failure'))
     return [file, ` paused: fix the errors below.${last}`]
   if (state.confirming)
     return [file, ` waiting: answer the question in the prompt window.${last}`]

@@ -129,6 +129,16 @@ byID('clear-backups').addEventListener(
   'click',
   fire(async () => await sendMsg({type: 'ClearBackups'}))
 )
+byID('extension-details').addEventListener(
+  'click',
+  fire(async () => {
+    // a popup, which syncing ignores: a new tab would go in the file.
+    await browser.windows.create({
+      url: `chrome://extensions/?id=${browser.runtime.id}`,
+      type: 'popup'
+    })
+  })
+)
 byID('show-question').addEventListener(
   'click',
   fire(async () => {
@@ -226,7 +236,8 @@ async function render(): Promise<void> {
     backups,
     pendingConfirm,
     backupsDisabled,
-    manualSyncSetting
+    manualSyncSetting,
+    opensFileURLs
   ] = await Promise.all([
     held.read(),
     store.getLocal('status'),
@@ -234,7 +245,8 @@ async function render(): Promise<void> {
     store.queryBackups(),
     store.getSession('pendingConfirm'),
     store.getLocal('disableBackups'),
-    store.getLocal('manualSyncOnly')
+    store.getLocal('manualSyncOnly'),
+    browser.extension.isAllowedFileSchemeAccess()
   ])
   const manualSync = manualSyncSetting === true
   // without the grant, nothing syncs until Open File… asks again, so the
@@ -263,6 +275,9 @@ async function render(): Promise<void> {
   byID<HTMLInputElement>('disable-backups').checked = backupsDisabled === true
   byID<HTMLInputElement>('manual-sync-only').checked = manualSync
   renderErrors(stat)
+  const mark = byID('file-urls')
+  mark.textContent = opensFileURLs ? '✓' : '✗'
+  mark.ariaLabel = opensFileURLs ? 'On' : 'Off'
 
   const disabled = backupsDisabled === true
   byID('backups-about').hidden = disabled
@@ -423,36 +438,15 @@ function backupDiff(lines: readonly DiffLine[]): HTMLElement {
 function renderErrors(stat: Readonly<Status> | undefined): void {
   const problems = stat?.problems ?? []
   byID('no-errors').hidden = problems.length > 0
-  const firstFileURL = problems.find(problem => problem.type === 'FileURL')
   const list = byID('errors')
   list.replaceChildren(
     ...problems.map(problem => {
       const item = document.createElement('li')
       item.className = 'error'
       item.textContent = formatProblem(problem)
-      // one setting covers every `file:` tab, so one button does.
-      if (problem === firstFileURL) item.append(' ', newDetailsButton())
       return item
     })
   )
-}
-
-/** opens the extension's page in chrome://extensions, which has the setting. */
-function newDetailsButton(): HTMLButtonElement {
-  const button = document.createElement('button')
-  button.textContent = 'Open Extension Details'
-  button.addEventListener(
-    'click',
-    fire(async () => {
-      // a popup, which syncing ignores: a new tab would write the file, and
-      // drop the `file:` line.
-      await browser.windows.create({
-        url: `chrome://extensions/?id=${browser.runtime.id}`,
-        type: 'popup'
-      })
-    })
-  )
-  return button
 }
 
 function formatProblem(problem: Readonly<Problem>): string {

@@ -85,41 +85,36 @@ test(
   }
 )
 
-test(
-  'options: a refused file: tab has one button, which opens the setting, ' +
-    'until its error clears',
-  async () => {
-    const fileURL = {type: 'FileURL', msg: 'No file:///x.'} as const
+test('options: one button opens the setting for file: tabs, errors or not', async () => {
+  for (const problems of [
+    [],
+    [
+      {type: 'FileURL', msg: 'No file:///x.'},
+      {type: 'FileURL', msg: 'No file:///y.'}
+    ]
+  ] as const) {
     const page = await open({
       handle: linked().api,
-      status: synced({
-        problems: [fileURL, {type: 'FileURL', msg: 'No file:///y.'}]
-      })
+      status: synced({problems: [...problems]})
     })
-    const buttons = [...page.byID('errors').querySelectorAll('button')]
-    expect(buttons.map(button => button.textContent)).toStrictEqual([
-      'Open Extension Details'
-    ])
+    const buttons = [...document.querySelectorAll('button')].filter(
+      button => button.textContent.trim() === 'Open Extension Details'
+    )
+    expect(buttons).toHaveLength(1)
     await page.click(buttons[0]!)
     expect(page.shown).toStrictEqual([
       'popup chrome://extensions/?id=linear-tabs'
     ])
-    await page.store.setLocal('status', synced())
-    await page.receive({type: 'Status', status: synced()})
-    expect(page.byID('errors').querySelector('button')).toBeNull()
-    expect(page.byID('no-errors').hidden).toBe(false)
   }
-)
+})
 
-test('options: other errors have no button', async () => {
-  const page = await open({
-    handle: linked().api,
-    status: synced({
-      problems: [{type: 'Failure', msg: 'CreateTab https://x/: refused'}]
-    })
-  })
-  expect(page.text('errors')).toBe('CreateTab https://x/: refused')
-  expect(page.byID('errors').querySelector('button')).toBeNull()
+test('options: a mark says whether file: tabs can open', async () => {
+  const page = await open({handle: linked().api, status: synced()})
+  const mark = page.byID('file-urls')
+  expect([mark.textContent, mark.ariaLabel]).toStrictEqual(['✗', 'Off'])
+  page.allowsFileURLs = true
+  await page.receive({type: 'Status', status: synced()})
+  expect([mark.textContent, mark.ariaLabel]).toStrictEqual(['✓', 'On'])
 })
 
 test('options: the status line follows each status the worker sends', async () => {

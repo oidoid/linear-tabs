@@ -26,6 +26,8 @@ export class DOMPage implements Disposable {
   readonly shown: string[] = []
   /** tabs and windows closed since, which can't be shown. */
   readonly gone: Set<string> = new Set()
+  /** the "Allow access to file URLs" setting. */
+  allowsFileURLs: boolean = false
   /** whether the page closed its own window. */
   closed: boolean = false
   readonly #listeners: ((msg: unknown) => void)[] = []
@@ -57,6 +59,11 @@ export class DOMPage implements Disposable {
     this.store = store
     spyOn(Store, 'open').mockReturnValue(store as unknown as Store)
     const fakeBrowser = {
+      extension: {
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        isAllowedFileSchemeAccess: async () => this.allowsFileURLs
+      },
       runtime: {
         id: 'linear-tabs',
         sendMessage: async (msg: Msg) => {

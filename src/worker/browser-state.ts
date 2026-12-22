@@ -3,6 +3,10 @@ import {parseURL, readTitle} from '../core/url.ts'
 
 /** the tab strip over `browser.*`; ignores incognito and non-normal windows. */
 export class ChromeStrip implements TabStrip {
+  async opensFileURLs(): Promise<boolean> {
+    return await browser.extension.isAllowedFileSchemeAccess()
+  }
+
   async querySnap(): Promise<Snap> {
     const wins = await browser.windows.getAll({
       populate: true,
