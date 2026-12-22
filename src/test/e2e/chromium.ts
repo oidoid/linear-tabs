@@ -48,8 +48,7 @@ const devToolsInstallFlag: number = 1 << 15
 export type LaunchOpts = {
   /**
    * an X display to draw on instead of running headless, eg `:99` for an
-   * Xvfb. Chromium then starts with an empty environment besides it, so it
-   * can't reach the owner's Wayland desktop or session bus.
+   * Xvfb.
    */
   display?: string | undefined
   /** more flags, eg a window's position and size. */
@@ -81,6 +80,7 @@ export class Chromium {
     )
     // Chromium runs `xdg-email` for a `mailto:` URL, even headless, which would
     // open the owner's mail app. `xdg-open` is in case another URL asks for it.
+    // it can ask the desktop over the session bus instead, so see newEnvCmd().
     for (const name of desktopOpeners) {
       const path = join(profile, stubDir, name)
       await Bun.write(path, '#!/bin/sh\n')
@@ -761,19 +761,9 @@ export class Chromium {
     const profile = this.#profile
     // left by the last run, naming its port.
     await rm(join(profile, 'DevToolsActivePort'), {force: true})
-    // HOME is the profile too, so nothing lands in the owner's home folder.
-    const env = this.#opts.display
-      ? [
-          'env',
-          '--ignore-environment',
-          `DISPLAY=${this.#opts.display}`,
-          `HOME=${profile}`,
-          `PATH=${join(profile, stubDir)}:/usr/bin:/bin`
-        ]
-      : ['env', `PATH=${join(profile, stubDir)}:${process.env['PATH']}`]
     this.#proc = Bun.spawn(
       [
-        ...env,
+        ...newEnvCmd(profile, this.#opts.display),
         'chromium',
         ...(this.#opts.display ? [] : ['--headless=new']),
         `--user-data-dir=${profile}`,
@@ -912,6 +902,25 @@ export class Chromium {
     )
     return await new Promise(resolve => this.#pending.set(id, resolve))
   }
+}
+
+/**
+ * the start of a command that runs with an empty environment, so even headless
+ * Chromium can't reach the owner's screen or session bus, where a `mailto:` URL
+ * opened their mail app. HOME is the profile, so nothing lands in their home
+ * folder.
+ */
+export function newEnvCmd(
+  profile: string,
+  display: string | undefined
+): string[] {
+  return [
+    'env',
+    '--ignore-environment',
+    ...(display ? [`DISPLAY=${display}`] : []),
+    `HOME=${profile}`,
+    `PATH=${join(profile, stubDir)}:${process.env['PATH']}`
+  ]
 }
 
 /**
