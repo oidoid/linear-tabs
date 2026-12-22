@@ -149,7 +149,7 @@ test(
     await pick('https://a.test/ A\nhttps://b.test/ B\n')
     await waitForTabs([['https://a.test/', 'https://b.test/']])
     // three spaces: an uneven indent, error E3.
-    await chromium.writeFile('https://a.test/ A\nwork\n   https://c.test/ C\n')
+    await save('https://a.test/ A\nwork\n   https://c.test/ C\n')
     await chromium.resume()
     const problems = await waitFor(
       async () =>
@@ -195,7 +195,7 @@ test(
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
     await askBigApplies()
-    await chromium.writeFile(`${urls[0]} T\n`)
+    await save(`${urls[0]} T\n`)
     await chromium.resume()
     const confirm = await attachPrompt()
     expect(
@@ -237,7 +237,7 @@ test(
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
     await askBigApplies()
-    await chromium.writeFile(`${urls[0]} T\n`)
+    await save(`${urls[0]} T\n`)
     await chromium.resume()
     const confirm = await attachPrompt()
     await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
@@ -400,6 +400,16 @@ async function tabIDs(): Promise<unknown> {
   )
 }
 
+/**
+ * writes the file as an editor saves it, once the worker is quiet: a save
+ * landing between a sync's last check and its write is replaced by that
+ * write, a real but narrow window the tests shouldn't hit at random.
+ */
+async function save(text: string): Promise<void> {
+  await chromium.waitForQuiet()
+  await chromium.writeFile(text)
+}
+
 /** past the debounce and a write, so a churn would show. */
 async function settle(): Promise<void> {
   await Bun.sleep(1500)
@@ -560,7 +570,7 @@ test(
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
     await askBigApplies()
-    await chromium.writeFile(`${urls[0]} T\n`)
+    await save(`${urls[0]} T\n`)
     await chromium.resume()
     await attachPrompt()
     await chromium.evalWorker(
@@ -570,8 +580,14 @@ test(
       async () => !(await chromium.hasPage('prompt.html')) || undefined,
       'the prompt window to close'
     )
+    // the worker unlinks a moment after the window closes; a focus before
+    // then reads the edit below and asks again.
+    await waitFor(
+      async () => !(await chromium.isLinked()) || undefined,
+      'the file to unlink'
+    )
     // later reads and edits, as on focus, find no file to ask about.
-    await chromium.writeFile(`${urls[1]} T\n`)
+    await save(`${urls[1]} T\n`)
     for (let i = 0; i < 3; i++) {
       await chromium.resume()
       await Bun.sleep(700)
@@ -591,7 +607,7 @@ test(
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
     await askBigApplies()
-    await chromium.writeFile(`${urls[0]} T\n`)
+    await save(`${urls[0]} T\n`)
     await chromium.resume()
     await attachPrompt()
     // as when the owner reads the confirm past the worker's idle timeout.
@@ -617,7 +633,7 @@ test(
     await pick(urls.map(url => `${url} T\n`).join(''))
     await waitForTabs([urls])
     await askBigApplies()
-    await chromium.writeFile(`${urls[0]} T\n`)
+    await save(`${urls[0]} T\n`)
     await chromium.resume()
     const confirm = await attachPrompt()
     await chromium.evalIn(
@@ -647,7 +663,7 @@ test(
     await waitForTabs([['https://a.test/'], ['https://b.test/']])
     await waitForTitles()
     await askBigApplies()
-    await chromium.writeFile('https://a.test/ A\n')
+    await save('https://a.test/ A\n')
     await chromium.resume()
     const confirm = await attachPrompt()
     expect(await confirmText(confirm)).toEqual({
@@ -1127,6 +1143,9 @@ async function pick(text: string): Promise<void> {
       async () => !(await chromium.hasPage('prompt.html')) || undefined,
       'the apply prompt to close'
     )
+  // the apply's tabs load and retitle a moment later, and their write
+  // replaces a test's save or change landing mid-write.
+  if (answered !== 'Asked') await chromium.waitForQuiet()
 }
 
 /** for tests about other things, whose files open a window or many tabs. */

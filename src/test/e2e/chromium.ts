@@ -492,6 +492,17 @@ export class Chromium {
     })`)
   }
 
+  /** whether the worker still has a file linked. */
+  async isLinked(): Promise<boolean> {
+    return (await this.evalPage(`new Promise(resolve => {
+      const req = indexedDB.open('linear-tabs')
+      req.onsuccess = () => {
+        const get = req.result.transaction('local').objectStore('local').get('handle')
+        get.onsuccess = () => resolve(get.result != null)
+      }
+    })`)) as boolean
+  }
+
   /** writes the file, then picks it as the options page would. */
   async pick(text: string): Promise<void> {
     await this.writeFile(text)
@@ -560,6 +571,29 @@ export class Chromium {
           problems: {type: string; line?: number; code?: string}[]
         }
       | undefined
+  }
+
+  /**
+   * waits until the worker has no sync running and no browser change waiting
+   * to be written, on two polls in a row, since queued work clears `syncing`
+   * for a moment between runs. a file write landing mid-sync, between its
+   * check and its write, is replaced by the sync's write.
+   */
+  async waitForQuiet(): Promise<void> {
+    let quietPolls = 0
+    await waitFor(async () => {
+      const busy = await this.evalPage(`new Promise(resolve => {
+        const req = indexedDB.open('linear-tabs')
+        req.onsuccess = () => {
+          const store = req.result.transaction('session').objectStore('session')
+          const syncing = store.get('syncing')
+          const dirty = store.get('dirty')
+          dirty.onsuccess = () => resolve(syncing.result === true || dirty.result === true)
+        }
+      })`)
+      quietPolls = busy ? 0 : quietPolls + 1
+      return quietPolls >= 2 || undefined
+    }, 'the worker to go quiet')
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
