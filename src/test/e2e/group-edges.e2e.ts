@@ -2,6 +2,7 @@
 // against the fake browser that the unit tests trust to behave the same.
 import {afterAll, beforeAll, expect, test} from 'bun:test'
 import {isNewTab} from '../../core/url.ts'
+import {tabs} from '../examples.ts'
 import {FakeBrowser} from '../fake-browser.ts'
 import {Chromium} from './chromium.ts'
 
@@ -172,7 +173,13 @@ test(
   })()`)
     expect(chrome).toBe('failed')
     const browser = FakeBrowser.of(
-      'https://a/\n\nG\n  https://x/\n  https://y/\n'
+      tabs`
+        https://a/
+
+        G
+          https://x/
+          https://y/
+        `
     )
     const [one, two] = browser.wins
     expect(await settled(browser.moveTab(one!.tabs[0]!.id, two!.id, 1))).toBe(
@@ -265,7 +272,14 @@ async function runInChrome(op: Readonly<Op> | readonly Op[]): Promise<string> {
 
 async function runInFake(op: Readonly<Op> | readonly Op[]): Promise<string> {
   const browser = FakeBrowser.of(
-    'https://a/\nG\n  https://b/\n  https://c/\n  https://d/\nhttps://e/\n'
+    tabs`
+      https://a/
+      G
+        https://b/
+        https://c/
+        https://d/
+      https://e/
+      `
   )
   const win = browser.wins[0]!
   const id = (letter: string): number =>

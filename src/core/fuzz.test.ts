@@ -3,7 +3,9 @@ import {FakeBrowser} from '../test/fake-browser.ts'
 import {readClosing, readOpening} from './diff.ts'
 import {listChanges} from './listing.ts'
 import {match} from './match.ts'
+import {escapeGroupName} from './merge.ts'
 import type {Snap, TabSnap} from './model.ts'
+import {noGroupID} from './model.ts'
 import {parse} from './parse.ts'
 import {serialize} from './serialize.ts'
 import {mergeThreeWay} from './three-way.ts'
@@ -116,7 +118,7 @@ test('fuzz: a question lists each tab that closes, opens, or moves once', () =>
     const doc = parse(file!)
     if (doc.type === 'Failed' || !browser) return
     const snap = readSnap(browser)
-    const {tabs, wins} = match(doc, snap)
+    const {tabs, wins, groups} = match(doc, snap)
     const winIDs = new Map(
       snap.wins.flatMap(win => win.tabs.map(tab => [tab, win.id] as const))
     )
@@ -125,7 +127,15 @@ test('fuzz: a question lists each tab that closes, opens, or moves once', () =>
       for (const node of win.nodes)
         for (const tab of node.type === 'Tab' ? [node] : node.tabs) {
           const tabSnap = tabs.get(tab)
-          if (tabSnap && winIDs.get(tabSnap) !== wins.get(win)?.id)
+          if (!tabSnap) continue
+          const pinned = node.type === 'Group' && node.pinned
+          const groupID =
+            node.type === 'Group' && !pinned ? groups.get(node)?.id : noGroupID
+          if (
+            winIDs.get(tabSnap) !== wins.get(win)?.id ||
+            tabSnap.pinned !== pinned ||
+            tabSnap.groupID !== groupID
+          )
             moved.push(tabSnap)
         }
     const lines = listChanges(snap, doc).filter(ln => ln.kind === 'Tab')
@@ -133,7 +143,9 @@ test('fuzz: a question lists each tab that closes, opens, or moves once', () =>
       closes: lines.flatMap(ln =>
         ln.mark === '-' && 'tabID' in ln ? [ln.tabID] : []
       ),
-      moves: lines.flatMap(ln => (ln.mark === '→' ? [ln.tabID] : [])),
+      moves: lines.flatMap(ln =>
+        ln.mark === '→' || ln.mark === '↔' || ln.mark === '←' ? [ln.tabID] : []
+      ),
       opens: lines.filter(ln => ln.mark === '+').length
     }
     const want = {
@@ -141,6 +153,20 @@ test('fuzz: a question lists each tab that closes, opens, or moves once', () =>
       moves: moved.map(tab => tab.id),
       opens: readOpening(snap, doc).tabs.length
     }
+    const kept = new Set(
+      [...groups].flatMap(([group, {id}]) =>
+        group.tabs.some(tab => tabs.get(tab)?.groupID === id) ? [id] : []
+      )
+    )
+    const names = listChanges(snap, doc).flatMap(ln =>
+      ln.kind === 'Group' && ln.mark === '-' ? [ln.text] : []
+    )
+    for (const {id, title} of snap.groups)
+      if (
+        !kept.has(id) &&
+        !names.includes(escapeGroupName(title) || '(unnamed group)')
+      )
+        return `left out group ${title}`
     for (const ids of [got.closes, got.moves, want.closes, want.moves])
       ids.sort((l, r) => l - r)
     if (!Bun.deepEquals(got, want))

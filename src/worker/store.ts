@@ -54,15 +54,14 @@ export type LocalValues = {
   rawBase: string
   /**
    * the options page's don't ask before a file edit opens or closes more than
-   * 10 tabs or a window (readme: Safety); off unless true.
+   * 10 tabs or a window; off unless true.
    */
   dontAskBigApplies: boolean
   /**
-   * a file was just loaded, so its first change to the browser asks (readme:
-   * Safety).
+   * a file was just loaded, so its first change to the browser asks.
    */
   firstApplyPending: boolean
-  /** the options page's Disable backups (readme: Safety); off unless true. */
+  /** the options page's Disable backups; off unless true. */
   disableBackups: boolean
   /**
    * the options page's Manual syncs only: sync only by Read File… and Write
@@ -116,20 +115,18 @@ export type SessionValues = {
 export type Change = {tabs: number; wins: number}
 
 /**
- * changes to the browser beyond opens and closes, listed under Also: a first
- * apply's or a Read's.
+ * what a first apply's, a Read's, or a Restore's question counts under Also.
  */
 export type FirstApply = {
   filename: string
+  /** existing tabs that change place, a moved group's included. */
   moves: number
-  pins: number
-  groups: number
 }
 
 /**
  * what asked (core/ask.ts): a file edit or the first apply after Open
  * File…, whose Cancel unsyncs the file, named for the intro, or a backup's
- * Restore, whose Cancel changes nothing (readme: Safety).
+ * Restore, whose Cancel changes nothing.
  */
 export type ConfirmOrigin =
   | {type: 'Edit' | 'FirstApply'; filename: string}
@@ -180,7 +177,7 @@ export type Confirmation = {
   opening: Change | undefined
   /** every change, as one diff in the file's order. */
   lines: ListLine[]
-  /** when the file was just loaded, which lists every change. */
+  /** when a button asked, eg Open File…, which counts every change. */
   firstApply: FirstApply | undefined
   origin: ConfirmOrigin
   /**

@@ -7,6 +7,7 @@ import {
   maxWaitMillis,
   minWriteGapMillis
 } from '../../worker/throttle.ts'
+import {tabs} from '../examples.ts'
 import type {FocusReport} from '../focus-report.ts'
 import {focusReports} from '../focus-report.ts'
 import {Chromium, waitFor} from './chromium.ts'
@@ -101,9 +102,18 @@ test(
 test(
   'sync: picking a file makes the browser match it, and keeps its comments',
   async () => {
-    const text =
-      'pin\n  https://p.test/ P\nhttps://a.test/ A\n  a comment\nwork\n' +
-      '  https://b.test/ B\n  https://c.test/ C\n\n\nhttps://d.test/ D\n'
+    const text = tabs`
+      pin
+        https://p.test/ P
+      https://a.test/ A
+        a comment
+      work
+        https://b.test/ B
+        https://c.test/ C
+
+
+      https://d.test/ D
+      `
     await allowBigOpens()
     await pick(text)
     expect(
@@ -128,7 +138,11 @@ test(
 test(
   'sync: browser changes are written to the file',
   async () => {
-    await pick('work\n  https://a.test/ A\nhttps://b.test/ B\n')
+    await pick(tabs`
+      work
+        https://a.test/ A
+      https://b.test/ B
+      `)
     await waitForTabs([['[work] https://a.test/', 'https://b.test/']])
     await chromium.evalWorker(`(async () => {
       const [group] = await chrome.tabGroups.query({})
@@ -168,7 +182,11 @@ for (const report of Object.keys(focusReports) as FocusReport[])
       await editor.focus()
       // 2-3.
       await chromium.writeFile(
-        'https://a.test/ A\nfood\n  https://example.test/\n'
+        tabs`
+          https://a.test/ A
+          food
+            https://example.test/
+          `
       )
       await editor.returnToChromium()
       await waitForTabs([['https://a.test/', '[food] https://example.test/']])
@@ -178,8 +196,12 @@ for (const report of Object.keys(focusReports) as FocusReport[])
       // 4-6.
       await editor.focus()
       await chromium.writeFile(
-        'https://a.test/ A\nfood\n  https://example.test/\n' +
-          '  https://example.test/\n'
+        tabs`
+          https://a.test/ A
+          food
+            https://example.test/
+            https://example.test/
+          `
       )
       await editor.returnToChromium()
       await waitForTabs([
@@ -212,7 +234,10 @@ test(
     await chromium.focus(-1)
     await settle()
     await chromium.focus(winID)
-    await chromium.writeFile('https://a.test/ A\nhttps://b.test/ B\n')
+    await chromium.writeFile(tabs`
+      https://a.test/ A
+      https://b.test/ B
+      `)
     expect(await waitForTabs([['https://a.test/', 'https://b.test/']])).toBe(
       true
     )
@@ -223,10 +248,17 @@ test(
 test(
   'sync: a parse error pauses syncing until the file is fixed',
   async () => {
-    await pick('https://a.test/ A\nhttps://b.test/ B\n')
+    await pick(tabs`
+      https://a.test/ A
+      https://b.test/ B
+      `)
     await waitForTabs([['https://a.test/', 'https://b.test/']])
     // three spaces: an uneven indent, error E3.
-    await save('https://a.test/ A\nwork\n   https://c.test/ C\n')
+    await save(tabs`
+      https://a.test/ A
+      work
+         https://c.test/ C
+      `)
     await chromium.resume()
     const problems = await waitFor(
       async () =>
@@ -247,7 +279,10 @@ test(
     expect(await chromium.tabs()).toEqual([
       ['https://a.test/', 'https://b.test/']
     ])
-    await chromium.writeFile('https://a.test/ A\nhttps://c.test/ C\n')
+    await chromium.writeFile(tabs`
+      https://a.test/ A
+      https://c.test/ C
+      `)
     await chromium.resume()
     await waitForTabs([['https://a.test/', 'https://c.test/']])
     // the status is saved after the fix's write, a moment after the tabs.
@@ -331,10 +366,16 @@ test(
   'sync: a file of a lone pinned new tab pins a new tab, and the file ' +
     'keeps its about:blank',
   async () => {
-    await pick('pin\n  about:blank\n')
+    await pick(tabs`
+      pin
+        about:blank
+      `)
     await waitForTabs([['pin newtab']])
     await settle()
-    expect(await chromium.readFile()).toBe('pin\n  about:blank\n')
+    expect(await chromium.readFile()).toBe(tabs`
+      pin
+        about:blank
+      `)
   },
   testTimeoutMillis
 )
@@ -344,7 +385,11 @@ test(
     'then sit still',
   async () => {
     const [blankID] = (await tabIDs()) as number[]
-    await pick('https://a.test/ A\nchrome://newtab/\nchrome://newtab/\n')
+    await pick(tabs`
+      https://a.test/ A
+      chrome://newtab/
+      chrome://newtab/
+      `)
     await waitForTabs([['https://a.test/', 'newtab', 'newtab']])
     expect(await tabIDs()).toContain(blankID)
     await waitForTitles()
@@ -370,87 +415,231 @@ test(
 for (const [name, file, wantTabs, wantFile] of [
   [
     'a 301',
-    '/a\n/301\n  one\n/b\n',
+    tabs`
+      /a
+      /301
+        one
+      /b
+      `,
     [['/a', '/to', '/b']],
-    '/a T\n/to T\n  one\n/b T\n'
+    tabs`
+      /a T
+      /to T
+        one
+      /b T
+      `
   ],
   [
     'a 302',
-    '/a\n/302\n  one\n/b\n',
+    tabs`
+      /a
+      /302
+        one
+      /b
+      `,
     [['/a', '/to', '/b']],
-    '/a T\n/to T\n  one\n/b T\n'
+    tabs`
+      /a T
+      /to T
+        one
+      /b T
+      `
   ],
   [
     'a 302 after 60 ms, about when the sync ends',
-    '/a\n/60ms\n  one\n/b\n',
+    tabs`
+      /a
+      /60ms
+        one
+      /b
+      `,
     [['/a', '/to', '/b']],
-    '/a T\n/to T\n  one\n/b T\n'
+    tabs`
+      /a T
+      /to T
+        one
+      /b T
+      `
   ],
   [
     'a 302 after the sync',
-    '/a\n/held\n  one\n/b\n',
+    tabs`
+      /a
+      /held
+        one
+      /b
+      `,
     [['/a', '/to', '/b']],
-    '/a T\n/to T\n  one\n/b T\n'
+    tabs`
+      /a T
+      /to T
+        one
+      /b T
+      `
   ],
   [
     "a page's script",
-    '/a\n/script\n  one\n/b\n',
+    tabs`
+      /a
+      /script
+        one
+      /b
+      `,
     [['/a', '/to', '/b']],
-    '/a T\n/to T\n  one\n/b T\n'
+    tabs`
+      /a T
+      /to T
+        one
+      /b T
+      `
   ],
   [
     "a page's script after the sync",
-    '/a\n/script-held\n  one\n/b\n',
+    tabs`
+      /a
+      /script-held
+        one
+      /b
+      `,
     [['/a', '/to', '/b']],
-    '/a T\n/to T\n  one\n/b T\n'
+    tabs`
+      /a T
+      /to T
+        one
+      /b T
+      `
   ],
   [
     'about:',
-    'about:\n  one\n',
+    tabs`
+      about:
+        one
+      `,
     [['chrome://version/']],
-    'chrome://version/ About Version\n  one\n'
+    tabs`
+      chrome://version/ About Version
+        one
+      `
   ],
   [
     'about:version',
-    '/a\nabout:version\n  one\n',
+    tabs`
+      /a
+      about:version
+        one
+      `,
     [['/a', 'chrome://version/']],
-    '/a T\nchrome://version/ About Version\n  one\n'
+    tabs`
+      /a T
+      chrome://version/ About Version
+        one
+      `
   ],
   [
     'two lines to one URL',
-    '/301\n  one\n/302\n  two\n',
+    tabs`
+      /301
+        one
+      /302
+        two
+      `,
     [['/to', '/to']],
-    '/to T\n  one\n/to T\n  two\n'
+    tabs`
+      /to T
+        one
+      /to T
+        two
+      `
   ],
   [
     'the same line twice',
-    '/302\n  one\n/302\n  two\n',
+    tabs`
+      /302
+        one
+      /302
+        two
+      `,
     [['/to', '/to']],
-    '/to T\n  one\n/to T\n  two\n'
+    tabs`
+      /to T
+        one
+      /to T
+        two
+      `
   ],
   [
     'in a group',
-    '/a\nwork\n  /302\n    one\n  /b\n',
+    tabs`
+      /a
+      work
+        /302
+          one
+        /b
+      `,
     [['/a', '[work] /to', '[work] /b']],
-    '/a T\nwork\n  /to T\n    one\n  /b T\n'
+    tabs`
+      /a T
+      work
+        /to T
+          one
+        /b T
+      `
   ],
   [
     'alone in a group',
-    '/a\nwork\n  /302\n    one\n',
+    tabs`
+      /a
+      work
+        /302
+          one
+      `,
     [['/a', '[work] /to']],
-    '/a T\nwork\n  /to T\n    one\n'
+    tabs`
+      /a T
+      work
+        /to T
+          one
+      `
   ],
   [
     'pinned',
-    'pin\n  /302\n    one\n/a\n',
+    tabs`
+      pin
+        /302
+          one
+      /a
+      `,
     [['pin /to', '/a']],
-    'pin\n  /to T\n    one\n/a T\n'
+    tabs`
+      pin
+        /to T
+          one
+      /a T
+      `
   ],
   [
     'alone in a window',
-    '/a\n\n\n\n/302\n  one\n\n/b\n',
+    tabs`
+      /a
+
+
+
+      /302
+        one
+
+      /b
+      `,
     [['/a'], ['/to'], ['/b']],
-    '/a T\n\n\n\n/to T\n  one\n\n/b T\n'
+    tabs`
+      /a T
+
+
+
+      /to T
+        one
+
+      /b T
+      `
   ]
 ] as const)
   test(
@@ -477,9 +666,25 @@ test(
   'redirect: redirected tabs and the file hold through a reload',
   async () => {
     using server = new RedirectServer()
-    await pick(server.toURLs('/302\n  one\nwork\n  /script\n\nabout:version\n'))
+    await pick(
+      server.toURLs(tabs`
+        /302
+          one
+        work
+          /script
+
+        about:version
+        `)
+    )
     const want = server.toURLs(
-      '/to T\n  one\nwork\n  /to T\n\nchrome://version/ About Version\n'
+      tabs`
+        /to T
+          one
+        work
+          /to T
+
+        chrome://version/ About Version
+        `
     )
     await waitForFile(text => text === want)
     const ids = await tabIDs()
@@ -507,13 +712,37 @@ for (const [session, restoreSession] of [
         await allowBigOpens()
         await pick(
           server.toURLs(
-            'pin\n  /302\n    one\n/a\nwork\n  /script\n    two\n  /b\n\n' +
-              'about:version\n  three\n/302\n'
+            tabs`
+              pin
+                /302
+                  one
+              /a
+              work
+                /script
+                  two
+                /b
+
+              about:version
+                three
+              /302
+              `
           )
         )
         const text = server.toURLs(
-          'pin\n  /to T\n    one\n/a T\nwork\n  /to T\n    two\n  /b T\n\n' +
-            'chrome://version/ About Version\n  three\n/to T\n'
+          tabs`
+            pin
+              /to T
+                one
+            /a T
+            work
+              /to T
+                two
+              /b T
+
+            chrome://version/ About Version
+              three
+            /to T
+            `
         )
         await waitForFile(now => now === text)
         await chromium.waitForQuiet()
@@ -522,8 +751,17 @@ for (const [session, restoreSession] of [
           await chromium.editClosed(
             text,
             server.toURLs(
-              '/a T\n/302\n  new\nwork\n  /to T\n    two\n\n' +
-                'chrome://version/ About Version\n  three\n'
+              tabs`
+                /a T
+                /302
+                  new
+                work
+                  /to T
+                    two
+
+                chrome://version/ About Version
+                  three
+                `
             )
           )
         await chromium.restart()
@@ -531,8 +769,17 @@ for (const [session, restoreSession] of [
           ? [
               [['/a', '/to', '[work] /to'], ['chrome://version/']],
               server.toURLs(
-                '/a T\n/to T\n  new\nwork\n  /to T\n    two\n\n' +
-                  'chrome://version/ About Version\n  three\n'
+                tabs`
+                  /a T
+                  /to T
+                    new
+                  work
+                    /to T
+                      two
+
+                  chrome://version/ About Version
+                    three
+                  `
               )
             ]
           : [
@@ -566,7 +813,11 @@ test(
     'emptying it',
   async () => {
     using server = new RedirectServer()
-    const text = server.toURLs('/a T\n/b T\n/to T\n')
+    const text = server.toURLs(tabs`
+      /a T
+      /b T
+      /to T
+      `)
     await pickAndQuit(text)
     await chromium.restart()
     // Chromium never drops access to the harness's file, so this fakes it,
@@ -589,7 +840,11 @@ test(
     'one to open the tabs',
   async () => {
     using server = new RedirectServer()
-    const text = server.toURLs('/a T\n/b T\n/to T\n')
+    const text = server.toURLs(tabs`
+      /a T
+      /b T
+      /to T
+      `)
     await pickAndQuit(text)
     await chromium.restart()
     await chromium.stopWorker()
@@ -731,7 +986,12 @@ for (const [other, incognito] of [
     async () => {
       using server = new RedirectServer()
       await allowBigOpens()
-      const text = server.toURLs('/a T\n  note\nwork\n  /b T\n')
+      const text = server.toURLs(tabs`
+        /a T
+          note
+        work
+          /b T
+        `)
       await pick(text)
       await waitForFile(now => now === text)
       await chromium.waitForQuiet()
@@ -959,8 +1219,14 @@ test(
   'sync: tabs that move to another window are listed as moving, and stay open',
   async () => {
     await pick(
-      'https://a.test/ A\nhttps://b.test/ B\nhttps://c.test/ C\n\n' +
-        'https://m.test/ M\nhttps://n.test/ N\n'
+      tabs`
+        https://a.test/ A
+        https://b.test/ B
+        https://c.test/ C
+
+        https://m.test/ M
+        https://n.test/ N
+        `
     )
     await waitForTabs([
       ['https://a.test/', 'https://b.test/', 'https://c.test/'],
@@ -1010,7 +1276,11 @@ test(
     await waitForTabs([urls])
     await waitForTitles()
     await chromium.setLocal('dontAskBigApplies', false)
-    await chromium.writeFile('https://t0.test/ T\n\nhttps://w.test/ W\n')
+    await chromium.writeFile(tabs`
+      https://t0.test/ T
+
+      https://w.test/ W
+      `)
     await chromium.resume()
     const confirm = await attachPrompt()
     expect(await confirmText(confirm)).toEqual({
@@ -1207,7 +1477,11 @@ test(
   'sync: closing a one-tab window lists the window and its tab',
   async () => {
     await allowBigOpens()
-    await pick('https://a.test/ A\n\nhttps://b.test/ B\n')
+    await pick(tabs`
+      https://a.test/ A
+
+      https://b.test/ B
+      `)
     await waitForTabs([['https://a.test/'], ['https://b.test/']])
     await waitForTitles()
     await askBigApplies()
@@ -1311,6 +1585,50 @@ test(
         !(await chromium.readFile()).includes('https://b.test/') || undefined,
       'the restored file'
     )
+  },
+  testTimeoutMillis
+)
+
+test(
+  'sync: Restore… lists a group made by hand that it undoes, and its tabs ' +
+    'stay open',
+  async () => {
+    const urls = ['https://a.test/', 'https://b.test/']
+    await pick(tabs`
+      https://a.test/ T
+      https://b.test/ T
+      `)
+    await waitForTabs([urls])
+    await waitForTitles()
+    await chromium.waitForQuiet()
+    const before = await tabIDs()
+    await chromium.evalWorker(`(async () => {
+      const tabs = await chrome.tabs.query({windowType: 'normal'})
+      // else it groups in the current window, which may be the prompt's popup.
+      const createProperties = {windowId: tabs[0].windowId}
+      const groupId = await chrome.tabs.group({tabIds: tabs.map(tab => tab.id), createProperties})
+      await chrome.tabGroups.update(groupId, {title: 'work'})
+    })()`)
+    await waitForFile(text => text.includes('work'))
+    await chromium.waitForQuiet()
+    await waitFor(async () => (await backupRows()) > 0 || undefined, 'a backup')
+    const backupID = (await backups()).findLast(
+      backup => !/^(work| {2})/m.test(backup.text)
+    )?.id
+    await chromium.evalPage(
+      `document.querySelector('#backups [aria-controls="backup-detail-${backupID}"]').closest('tr').querySelectorAll('button')[2].click()`
+    )
+    const confirm = await attachPrompt()
+    const {lines} = await confirmText(confirm)
+    expect(lines.slice(1).map(ln => ln.split(' https')[0])).toEqual([
+      '-   work',
+      '←  ',
+      '←  '
+    ])
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitForFile(text => !text.includes('work'))
+    expect(await chromium.tabs()).toEqual([urls])
+    expect(await tabIDs()).toEqual(before)
   },
   testTimeoutMillis
 )
@@ -1709,7 +2027,12 @@ test(
     "backup's Diff",
   async () => {
     await allowBigOpens()
-    await pick('https://a.test/ A\nhttps://b.test/ B\n\nhttps://c.test/ C\n')
+    await pick(tabs`
+      https://a.test/ A
+      https://b.test/ B
+
+      https://c.test/ C
+      `)
     await waitForTabs([
       ['https://a.test/', 'https://b.test/'],
       ['https://c.test/']
@@ -1874,7 +2197,12 @@ test(
     'write gap',
   async () => {
     await allowBigOpens()
-    await pick('https://a.test/ A\n\n\nhttps://d.test/ D\n')
+    await pick(tabs`
+      https://a.test/ A
+
+
+      https://d.test/ D
+      `)
     await waitForTabs([['https://a.test/'], ['https://d.test/']])
     // past any write the pick caused, so only the quiet period applies.
     await Bun.sleep(minWriteGapMillis + 1_000)

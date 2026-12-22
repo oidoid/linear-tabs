@@ -3,6 +3,7 @@
 // syncs, is in the e2e tests.
 import {afterEach, expect, test} from 'bun:test'
 import {DOMPage, FakeHandle, PageStore} from '../../test/dom-page.ts'
+import {tabs} from '../../test/examples.ts'
 import type {Status} from '../../worker/store.ts'
 
 let page: DOMPage | undefined
@@ -197,7 +198,10 @@ test(
     const page = await open({handle: handle.api, status: synced()})
     expect(page.byID<HTMLButtonElement>('view').disabled).toBe(false)
     // read fresh, not from the last sync, even with parse errors.
-    handle.text = 'https://a.test/ A\nlater\n'
+    handle.text = tabs`
+      https://a.test/ A
+      later
+      `
     await page.click('view')
     expect(page.byID('view').getAttribute('aria-expanded')).toBe('true')
     expect(page.byID('file-text').hidden).toBe(false)
@@ -396,7 +400,10 @@ test(
   async () => {
     const page = await open({handle: linked().api, status: synced()}, {}, [
       'https://a.test/ A\n',
-      'https://a.test/ A\nhttps://b.test/ B\n'
+      tabs`
+        https://a.test/ A
+        https://b.test/ B
+        `
     ])
     // newest first; only the oldest has no backup before it to compare with.
     expect(backupRows(page)).toEqual([
@@ -420,7 +427,13 @@ test(
     await page.click(backupButton(page, 1, 'View'))
     expect(backupRows(page)).toEqual([
       'View (open) Diff Restore…',
-      [5, 'https://a.test/ A\nhttps://b.test/ B\n'],
+      [
+        5,
+        tabs`
+          https://a.test/ A
+          https://b.test/ B
+          `
+      ],
       'View (open) Diff (disabled) Restore…',
       [5, 'https://a.test/ A\n']
     ])

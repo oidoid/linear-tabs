@@ -1,4 +1,5 @@
 import {expect, test} from 'bun:test'
+import {tabs} from '../test/examples.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {apply} from './execute.ts'
 import type {Doc} from './model.ts'
@@ -11,10 +12,21 @@ const dragging: string =
 test(
   'execute: a move Chromium refuses once ' + 'succeeds on the next pass',
   async () => {
-    const browser = FakeBrowser.of('https://a/\nhttps://b/\n')
+    const browser = FakeBrowser.of(tabs`
+      https://a/
+      https://b/
+      `)
     const tries = refuseMoves(browser, 1)
     expect(
-      (await apply(read('https://b/\nhttps://a/\n'), browser)).failures
+      (
+        await apply(
+          read(tabs`
+            https://b/
+            https://a/
+            `),
+          browser
+        )
+      ).failures
     ).toStrictEqual([])
     expect(await urls(browser)).toStrictEqual(['https://b/', 'https://a/'])
     expect(tries()).toBe(2)
@@ -24,9 +36,18 @@ test(
 test(
   'execute: a move Chromium always refuses ' + 'is reported after 3 passes',
   async () => {
-    const browser = FakeBrowser.of('https://a/\nhttps://b/\n')
+    const browser = FakeBrowser.of(tabs`
+      https://a/
+      https://b/
+      `)
     const tries = refuseMoves(browser, Infinity)
-    const {failures} = await apply(read('https://b/\nhttps://a/\n'), browser)
+    const {failures} = await apply(
+      read(tabs`
+        https://b/
+        https://a/
+        `),
+      browser
+    )
     expect(failures.length).toBeGreaterThan(0)
     for (const failure of failures) expect(failure.msg).toBe(dragging)
     // each pass tries every move once.
@@ -38,7 +59,10 @@ test(
   "execute: a tab the user opens during an apply isn't closed by a later " +
     'pass, and a tab the apply opened still can be',
   async () => {
-    const browser = FakeBrowser.of('https://a/\nhttps://b/\n')
+    const browser = FakeBrowser.of(tabs`
+      https://a/
+      https://b/
+      `)
     const createTab = browser.createTab.bind(browser)
     let opened = false
     // eg Ctrl+T while the first pass opens c.
@@ -61,32 +85,58 @@ for (const [label, file, want] of [
   ['alone', 'https://r/\n', [['https://to/']]],
   [
     'between others',
-    'https://a/\nhttps://r/\nhttps://b/\n',
+    tabs`
+      https://a/
+      https://r/
+      https://b/
+      `,
     [['https://a/', 'https://to/', 'https://b/']]
   ],
   [
     'on two lines',
-    'https://r/\nhttps://r/\n',
+    tabs`
+      https://r/
+      https://r/
+      `,
     [['https://to/', 'https://to/']]
   ],
   [
     'to the same URL as another line',
-    'https://r/\nhttps://r2/\nhttps://to/\n',
+    tabs`
+      https://r/
+      https://r2/
+      https://to/
+      `,
     [['https://to/', 'https://to/', 'https://to/']]
   ],
   [
     'in a group',
-    'https://a/\nwork\n  https://r/\n  https://b/\n',
+    tabs`
+      https://a/
+      work
+        https://r/
+        https://b/
+      `,
     [['https://a/', '[work] https://to/', '[work] https://b/']]
   ],
   [
     'pinned',
-    'pin\n  https://r/\nhttps://a/\n',
+    tabs`
+      pin
+        https://r/
+      https://a/
+      `,
     [['pin https://to/', 'https://a/']]
   ],
   [
     'as a window',
-    'https://a/\n\nhttps://r/\n\nhttps://b/\n',
+    tabs`
+      https://a/
+
+      https://r/
+
+      https://b/
+      `,
     [['https://a/'], ['https://to/'], ['https://b/']]
   ]
 ] as const)
@@ -117,7 +167,13 @@ test(
       tab.url = 'https://to/'
       return await createTab(winID, url)
     }
-    const applied = await apply(read('https://r/\nhttps://b/\n'), browser)
+    const applied = await apply(
+      read(tabs`
+        https://r/
+        https://b/
+        `),
+      browser
+    )
     expect(applied.failures).toStrictEqual([])
     expect(await urls(browser)).toStrictEqual(['https://to/', 'https://b/'])
     expect(applied.urlsByTabID.get(tab.id)).toBe('https://r/')
