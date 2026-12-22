@@ -2393,7 +2393,11 @@ test(
     const env = await newReadEnv()
     const pending = env.session.get('pendingConfirm')
     env.file.edit('work\n', Date.now() + 2_000)
-    expect(await env.sync.checkQuestion()).toBe(true)
+    const {reads} = env.file
+    for (let i = 0; i < 3; i++)
+      expect(await env.sync.checkQuestion()).toBe(true)
+    // once a save, not each poll, or Apply would wait behind each read.
+    expect(env.file.reads).toBe(reads + 1)
     expect(env.session.get('pendingConfirm')).toStrictEqual(pending)
     expect(env.prompts).toStrictEqual(['Open'])
     expect(env.problems()).toStrictEqual([])
@@ -2447,6 +2451,45 @@ for (const row of [
     expect(env.asked.length).toBe(asks)
     expect(env.urls()).toStrictEqual(['https://a/'])
   })
+
+test(
+  "manual sync: a save updates the list of turning it off's question, and " +
+    'one that leaves nothing to change still waits for Apply',
+  async () => {
+    const env = await newManualSyncEnv('https://a/ A\n')
+    env.file.edit(
+      tabs`
+        https://a/ A
+        https://b/ B
+        `,
+      Date.now() + 1_000
+    )
+    await env.sync.endManualSync()
+    env.file.edit(
+      tabs`
+        https://a/ A
+        https://c/ C
+        `,
+      Date.now() + 2_000
+    )
+    expect(await env.poll.tick()).toBe(true)
+    expect(listText(env.asked[1]!.lines)).toInclude('+   https://c/ C')
+    env.file.edit('https://a/ A\n', Date.now() + 3_000)
+    expect(await env.poll.tick()).toBe(true)
+    expect(env.prompts).toStrictEqual(['Open', 'Update', 'Update'])
+    expect(env.asked.map(asked => asked.origin.type)).toStrictEqual([
+      'EndManualSync',
+      'EndManualSync',
+      'EndManualSync'
+    ])
+    expect(env.asked[2]!.lines).toStrictEqual([])
+    expect(env.local.get('manualSyncOnly')).toBe(true)
+    await env.answer(2, true)
+    expect(env.local.get('manualSyncOnly')).toBe(false)
+    expect(env.urls()).toStrictEqual(['https://a/'])
+    expect(env.asked.length).toBe(3)
+  }
+)
 
 test("manual sync: a save found as the X closes Read's question opens no other window", async () => {
   const env = await newReadEnv()

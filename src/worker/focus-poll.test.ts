@@ -25,7 +25,7 @@ class World {
   autoSyncFileReads: number = 0
   /** the next checkFile() throws. */
   checkThrows: boolean = false
-  /** Read File…'s question waits, in manual sync. */
+  /** a question checkQuestion() keeps current waits, in manual sync. */
   asks: boolean = false
   /** what checkFile() waits on after it starts, eg a slow stat. */
   checkGate: Promise<void> = Promise.resolve()

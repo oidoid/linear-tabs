@@ -71,7 +71,7 @@ export type SyncUI = {
 /**
  * whether a read of a file version already asked about focuses its confirm
  * window again, or leaves focus where it is. an Update leaves it for a newer
- * version too, and never closes the question.
+ * version too, and never closes or answers the question.
  */
 export type Reask = 'Focus' | 'Check' | 'Update'
 
@@ -175,6 +175,11 @@ export class Sync {
    * a stat while its question waits, rather than reading it each poll.
    */
   #askedStamp: Stamp | undefined
+  /**
+   * the last file version `checkQuestion()` read that doesn't parse, so it's
+   * read once, not each poll.
+   */
+  #brokenStamp: Stamp | undefined
   /**
    * the stored stamp, kept in step by `#writeStamp()`, so a poll's
    * `checkFile()` reads no store. it can't go stale, since nothing but this
@@ -678,25 +683,28 @@ export class Sync {
   }
 
   /**
-   * in manual sync, has Read File…'s waiting question list a save made since
-   * it was asked, as `FocusPoll` asks each second. returns whether the
-   * question waits, so polling goes on.
+   * in manual sync, has the waiting question of Read File…, or of turning
+   * manual sync off, list a save made since it was asked, as `FocusPoll` asks
+   * each second. returns whether the question waits, so polling goes on.
    */
   async checkQuestion(): Promise<boolean> {
     if (!(await this.#manualSync())) return false
-    const pending = await this.#readQuestion()
+    const pending = await this.#manualReadAsk()
     const file = pending && (await this.#openFile())
     if (!file || !(await file.hasAccess())) return false
     const asked =
       this.#askedStamp?.hash === pending.hash ? this.#askedStamp : undefined
     if (!(await readChangedQuietly(file, asked))) return true
+    const broken = this.#brokenStamp
+    if (broken && !(await readChangedQuietly(file, broken))) return true
     await this.#locked(async () => {
-      // answered while this waited on the lock.
-      if (!(await this.#readQuestion())) return
+      // may have been answered while this waited on the lock.
+      const waiting = await this.#manualReadAsk()
+      if (!waiting) return
       await this.#readFile(
         'Force',
         'Update',
-        {origin: 'Read', approved: undefined},
+        {origin: waiting.origin, approved: undefined},
         'Merge'
       )
     })
@@ -879,12 +887,16 @@ export class Sync {
     return fileAskHash(await this.#store.getSession('pendingConfirm')) === hash
   }
 
-  /** Read File…'s question, while a window shows it. */
-  async #readQuestion(): Promise<Confirmation | undefined> {
+  /** a manual read's question, and the file version it's about, while shown. */
+  async #manualReadAsk(): Promise<
+    {hash: string; origin: 'Read' | 'EndManualSync'} | undefined
+  > {
     const pending = await this.#store.getSession('pendingConfirm')
-    if (pending?.origin.type !== 'Read') return
+    if (!pending) return
+    const {type} = pending.origin
+    if (type !== 'Read' && type !== 'EndManualSync') return
     const winID = await this.#store.getSession('promptWinID')
-    return winID == null ? undefined : pending
+    return winID == null ? undefined : {hash: pending.hash, origin: type}
   }
 
   /** runs work one at a time, recording it so a restarted worker can finish. */
@@ -1074,7 +1086,10 @@ export class Sync {
     if (result.type === 'Failed') {
       // eg saved mid-edit: the question keeps its list until a save parses,
       // and Apply before then reports the error.
-      if (reask === 'Update') return
+      if (reask === 'Update') {
+        this.#brokenStamp = current.stamp
+        return
+      }
       await this.#dropFileAsk()
       await this.#writeStamp(current.stamp)
       await this.#store.setSession('paused', true)
@@ -1119,6 +1134,8 @@ export class Sync {
       // an answer that missed a tab asks again, however little is left to do,
       // and a question that did stays up.
       (answeredTabIDs ||
+        // eg a save that leaves nothing to change, which isn't an answer.
+        reask === 'Update' ||
         closing.tabs.some(tab => !firstTabIDs.includes(tab.id)) ||
         asksFirst(
           origin,

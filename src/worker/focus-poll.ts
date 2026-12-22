@@ -16,8 +16,8 @@ export type FocusPollDeps = {
   /** reads the file if a save landed since the last sync. */
   checkFile: (file: Readonly<SyncFile>) => Promise<void>
   /**
-   * in manual sync, updates Read File…'s waiting question if a save landed
-   * since. false when none waits.
+   * in manual sync, updates the waiting question of Read File…, or of turning
+   * manual sync off, if a save landed since. false when neither waits.
    */
   checkQuestion: () => Promise<boolean>
   sleep: (millis: number) => Promise<void>
@@ -65,8 +65,9 @@ export async function readFocusedWinID(
  * so a save landing just after the return, eg an editor saving as it loses
  * focus, applies too. the event stays as the fast path where it fires.
  *
- * in manual sync, it polls only while Read File…'s question waits, for a save
- * its list should show, whichever app has focus.
+ * in manual sync, it polls only while the question of Read File…, or of
+ * turning manual sync off, waits, for a save its list should show, whichever
+ * app has focus.
  *
  * TODO: delete the poll once Chromium's fix ships, in 162 at the earliest
  * (https://chromium-review.googlesource.com/c/chromium/src/+/9005018).
@@ -95,11 +96,11 @@ export class FocusPoll {
   }
 
   /**
-   * polls until sync stops running on its own, eg on Unlink File, and no Read
-   * File… question waits. a call while polling makes the poll check once more
-   * before it stops, so sync turned back on just as it stopped still polls. the
-   * next poll finds the file again, since a call follows each message, which
-   * may change it. never rejects.
+   * polls until sync stops running on its own, eg on Unlink File, and
+   * `checkQuestion()` finds no question. a call while polling makes the poll
+   * check once more before it stops, so sync turned back on just as it stopped
+   * still polls. the next poll finds the file again, since a call follows each
+   * message, which may change it. never rejects.
    */
   async run(): Promise<void> {
     this.#runs++
