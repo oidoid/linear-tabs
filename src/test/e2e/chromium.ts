@@ -1,7 +1,7 @@
 // drives a headless Chromium over the DevTools protocol, with linear-tabs
 // loaded from public/, a throwaway profile, and an origin-private (OPFS) file
 // in place of a picked one, since a test can't click a file picker.
-import {mkdir, mkdtemp, rm} from 'node:fs/promises'
+import {chmod, mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
@@ -34,6 +34,9 @@ const extensionDir: string = new URL('../../../public/', import.meta.url)
   .pathname
 const pollMillis: number = 100
 const prefsPath: string = 'Default/Preferences'
+/** in the profile, first on Chromium's path, so its programs do nothing. */
+const stubDir: string = 'stubs'
+const desktopOpeners: readonly string[] = ['xdg-email', 'xdg-open']
 /**
  * set in the profile's `creation_flags` for an extension DevTools installed.
  * Chromium 156 drops one with it at the next start. what it means is a guess
@@ -76,6 +79,13 @@ export class Chromium {
         session: {restore_on_startup: opts.restoreSession ? 1 : 5}
       })
     )
+    // Chromium runs these for a `mailto:` or `tel:` URL, even headless, which
+    // would open the owner's mail app.
+    for (const name of desktopOpeners) {
+      const path = join(profile, stubDir, name)
+      await Bun.write(path, '#!/bin/sh\n')
+      await chmod(path, 0o755)
+    }
     const chromium = new Chromium(profile, opts)
     try {
       await chromium.#start('Install')
@@ -215,23 +225,63 @@ export class Chromium {
    * page opens again.
    */
   async reloadExtension(): Promise<void> {
-    const old = this.#workerTarget
-    // through chrome://extensions, as its reload button does.
-    const extensions = await this.openPage('chrome://extensions/')
-    await this.evalIn(
-      extensions,
+    await this.#reloadBy(
       `chrome.developerPrivate.reload('${this.#extensionID}', {failQuietly: true})`
     )
-    await this.closePage('chrome://extensions/')
-    await waitFor(async () => {
-      const rsp = await this.#send('Target.getTargets', {})
-      return (
-        !rsp.result?.targetInfos?.some(info => info.targetId === old) ||
-        undefined
-      )
-    }, 'the old worker to stop')
-    await this.#attachWorker()
-    await this.#openOptions()
+  }
+
+  /**
+   * turns on "Allow in Incognito", without which the extension never hears of
+   * a private window. Chromium reloads it for that.
+   */
+  async allowPrivate(): Promise<void> {
+    await this.#reloadBy(
+      `chrome.developerPrivate.updateExtensionConfiguration({extensionId: '${this.#extensionID}', incognitoAccess: true})`
+    )
+  }
+
+  /** opens DevTools for a page, in a window of its own. */
+  async openDevTools(url: string): Promise<void> {
+    const targetId = (await this.targets()).find(
+      info => info.type === 'page' && info.url === url
+    )?.targetId
+    const devTools = (await this.#send('Target.openDevTools', {targetId}))
+      .result?.targetId
+    const session = (
+      await this.#send('Target.attachToTarget', {
+        targetId: devTools,
+        flatten: true
+      })
+    ).result?.sessionId
+    if (!session) throw Error(`no DevTools for ${url}`)
+    await waitFor(
+      async () =>
+        ((await this.evalIn(
+          session,
+          `typeof InspectorFrontendHost === 'object' && document.readyState === 'complete'`
+        )) as boolean) || undefined,
+      'DevTools to load'
+    )
+    await this.evalIn(
+      session,
+      `new Promise(resolve => InspectorFrontendHost.setIsDocked(false, () => resolve(undefined)))`
+    )
+  }
+
+  /**
+   * deletes the extension's stored state, as clearing its site data does. the
+   * synced file stays.
+   */
+  async clearData(): Promise<void> {
+    const rsp = await this.#send(
+      'Storage.clearDataForOrigin',
+      {
+        origin: `chrome-extension://${this.#extensionID}`,
+        storageTypes: 'indexeddb'
+      },
+      this.#page
+    )
+    if (rsp.error) throw Error(rsp.error.message)
   }
 
   /** opens a page in a new tab and attaches to it. */
@@ -640,12 +690,14 @@ export class Chromium {
    */
   async servePages(
     titleFor: (url: string) => Promise<string | undefined> | string | undefined,
-    bodyFor: (title: string) => string = () => ''
+    bodyFor: (title: string) => string = () => '',
+    /** the URLs answered; the rest load for real. */
+    urlPatterns: readonly string[] = ['http://*', 'https://*']
   ): Promise<void> {
     this.#titleFor = titleFor
     this.#bodyFor = bodyFor
     await this.#send('Fetch.enable', {
-      patterns: [{urlPattern: 'http://*'}, {urlPattern: 'https://*'}]
+      patterns: urlPatterns.map(urlPattern => ({urlPattern}))
     })
   }
 
@@ -684,9 +736,10 @@ export class Chromium {
           'env',
           '--ignore-environment',
           `DISPLAY=${this.#opts.display}`,
-          `HOME=${profile}`
+          `HOME=${profile}`,
+          `PATH=${join(profile, stubDir)}:/usr/bin:/bin`
         ]
-      : []
+      : ['env', `PATH=${join(profile, stubDir)}:${process.env['PATH']}`]
     this.#proc = Bun.spawn(
       [
         ...env,
@@ -729,6 +782,23 @@ export class Chromium {
       })
       if (rsp.error) throw Error(rsp.error.message)
     }
+    await this.#attachWorker()
+    await this.#openOptions()
+  }
+
+  /** runs code on chrome://extensions that reloads the extension. */
+  async #reloadBy(expr: string): Promise<void> {
+    const old = this.#workerTarget
+    const extensions = await this.openPage('chrome://extensions/')
+    await this.evalIn(extensions, expr)
+    await this.closePage('chrome://extensions/')
+    await waitFor(async () => {
+      const rsp = await this.#send('Target.getTargets', {})
+      return (
+        !rsp.result?.targetInfos?.some(info => info.targetId === old) ||
+        undefined
+      )
+    }, 'the old worker to stop')
     await this.#attachWorker()
     await this.#openOptions()
   }
