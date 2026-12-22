@@ -9,6 +9,7 @@ import {FocusPoll} from '../worker/focus-poll.ts'
 import type {Change, Confirmation, Stamp, Status} from '../worker/store.ts'
 import type {Reask, SyncFile} from '../worker/sync.ts'
 import {noWinID, Sync} from '../worker/sync.ts'
+import type {FakeWin} from './fake-browser.ts'
 import {FakeBrowser} from './fake-browser.ts'
 import {FakeChrome} from './fake-chrome.ts'
 import {FakeSyncStore} from './fake-sync-store.ts'
@@ -33,6 +34,21 @@ export async function newRestoreEnv(): Promise<Env> {
   env.backups.push('https://a/ A\nhttps://c/ C\n')
   await env.sync.restore(0)
   return env
+}
+
+/**
+ * a browser start's question waiting to close 11 tabs, then 3 closed by hand,
+ * so the rest are under the limit to ask.
+ */
+export async function newShrunkStartEnv(): Promise<{env: Env; win: FakeWin}> {
+  const text = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join('')
+  const env = new Env(text, text, 'Confirm')
+  await env.sync.readFromFile('Force')
+  env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+  await env.startBrowser()
+  const win = env.browser.wins[0]!
+  await env.browser.closeTabs(win.tabs.slice(1, 4).map(tab => tab.id))
+  return {env, win}
 }
 
 /** synced once on its own, then switched to manual sync. */

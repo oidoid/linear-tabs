@@ -13,6 +13,7 @@ import {
   newEditor,
   newManualSyncEnv,
   newRestoreEnv,
+  newShrunkStartEnv,
   restoreApproved,
   side,
   sides
@@ -1150,16 +1151,7 @@ for (const row of [
     "startup: Apply on a start's question that shrank under the limit asks " +
       `${row.asks === 1 ? 'once' : 'again'} with ${row.name}`,
     async () => {
-      const text = Array.from(
-        {length: 12},
-        (_, i) => `https://t${i}/ T\n`
-      ).join('')
-      const env = new Env(text, text, 'Confirm')
-      await env.sync.readFromFile('Force')
-      env.file.edit('https://t0/ T\n', Date.now() + 1_000)
-      await env.startBrowser()
-      const win = env.browser.wins[0]!
-      await env.browser.closeTabs(win.tabs.slice(1, 4).map(tab => tab.id))
+      const {env, win} = await newShrunkStartEnv()
       for (const tab of win.tabs) tab.title += ' (1)'
       if (row.asks === 2) await env.browser.createTab(win.id, 'https://new/')
       await env.answer(-1, true)
@@ -1173,6 +1165,73 @@ for (const row of [
       expect(env.urls()).toStrictEqual(['https://t0/'])
     }
   )
+
+for (const row of [
+  {name: 'stays up, and lists a tab opened since', opens: true},
+  {name: 'applies on its own with no tab opened since', opens: false}
+])
+  test(
+    "startup: a start's question that shrank under the limit, reread on " +
+      `returning to Chromium, ${row.name}`,
+    async () => {
+      const {env, win} = await newShrunkStartEnv()
+      const tabID = row.opens
+        ? await env.browser.createTab(win.id, 'https://new/')
+        : undefined
+      // twice, since the second read finds the tab already listed.
+      for (let i = 0; i < 2; i++) {
+        await env.focus(noWinID, 'Reported')
+        await env.focus(win.id, 'Reported')
+      }
+      if (tabID == null) {
+        expect(env.asked.length).toBe(1)
+        expect(env.urls()).toStrictEqual(['https://t0/'])
+        return
+      }
+      expect(env.browser.closed).not.toContain(tabID)
+      expect(env.asked.at(-1)!.closingTabIDs).toContain(tabID)
+      expect(listText(env.asked.at(-1)!.lines)).toContain('-   https://new/')
+      await env.answer(-1, true)
+      expect(env.urls()).toStrictEqual(['https://t0/'])
+      expect(env.session.has('pendingConfirm')).toBe(false)
+    }
+  )
+
+test(
+  "startup: closing the tab opened since lets a start's question that shrank " +
+    'under the limit apply on its own again',
+  async () => {
+    const {env, win} = await newShrunkStartEnv()
+    const tabID = await env.browser.createTab(win.id, 'https://new/')
+    await env.sync.onFocusChanged(win.id)
+    expect(env.session.has('pendingConfirm')).toBe(true)
+    await env.browser.closeTabs([tabID])
+    await env.sync.onFocusChanged(win.id)
+    expect(env.session.has('pendingConfirm')).toBe(false)
+    expect(env.urls()).toStrictEqual(['https://t0/'])
+  }
+)
+
+test("startup: a title change alone never brings a start's waiting question forward", async () => {
+  const {env, win} = await newShrunkStartEnv()
+  await env.browser.createTab(win.id, 'https://new/')
+  await env.focus(noWinID, 'Reported')
+  await env.focus(win.id, 'Reported')
+  const prompts = env.prompts.length
+  const scope = confirmScope(env.asked.at(-1)!)
+  for (let i = 0; i < 5; i++) {
+    for (const tab of win.tabs) tab.title = `(${i})`
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    await env.poll.tick()
+  }
+  expect(env.prompts.length).toBe(prompts)
+  // moving between Chromium's windows rereads it, but leaves it where it is.
+  await env.sync.onFocusChanged(win.id)
+  expect(env.prompts.slice(prompts)).toStrictEqual(['Check'])
+  // so an answer to it still counts.
+  expect(confirmScope(env.asked.at(-1)!)).toBe(scope)
+})
 
 test("startup: an answer left from the last session doesn't make a small edit ask", async () => {
   const env = new Env(
