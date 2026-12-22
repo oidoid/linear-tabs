@@ -1,5 +1,5 @@
 import type {Snap, TabStrip} from '../core/model.ts'
-import {parseURL} from '../core/url.ts'
+import {parseURL, readTitle} from '../core/url.ts'
 
 /** the tab strip over `browser.*`; ignores incognito and non-normal windows. */
 export class ChromeStrip implements TabStrip {
@@ -22,7 +22,7 @@ export class ChromeStrip implements TabStrip {
             {
               id: tab.id,
               url,
-              title: tab.title ?? '',
+              title: readTitle(url, tab.title ?? ''),
               pinned: tab.pinned,
               groupID: tab.groupId
             }
