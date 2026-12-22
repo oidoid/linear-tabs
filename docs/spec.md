@@ -32,7 +32,7 @@ https://h.example.com Example H in a New Window
 
 ## Special Cases
 
-- An empty or blank file is read as a single window with one new tab, and that tab alone is written as an empty file unless pinned, grouped, or commented. A pinned or grouped one is written as an indented `about:blank` under its group, since an empty file would lose the pin or group. A commented one, even if pinned or grouped, is written like any other tab, with its comments. Any new tab URL, such as `about:blank` or `chrome://newtab/`, opens the browser's own new tab page.
+- An empty or blank file is read as a single window with one new tab, which is written as an empty file unless pinned, grouped, or commented. A lone pinned or grouped new tab is written as an indented `about:blank` under its group, since an empty file would lose the pin or group. A commented new tab, even if pinned or grouped, is written like any other tab, with its comments. Any new tab URL, such as `about:blank` or `chrome://newtab/`, opens the browser's own new tab page.
 - A parse error pauses syncing until the file is fixed. Each error names its line, counting from 1, and a code: E1 for a group name with no indented tab after it, E2 for a line in a group that isn't a tab, and E3 for an indent that doesn't fit.
 - Leading and trailing blank lines are ignored on read and not written. Blank lines between windows are written back as they were, whitespace included.
 - Lines may end with a line feed (LF), a carriage return and line feed (CR LF), or the end of the file. On write, every line ends with the file's more common ending, or LF on a tie or none. A file that ends without a line ending is written without one, and a new file ends with one.
