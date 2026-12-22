@@ -8,7 +8,8 @@ export type FocusPollDeps = {
   /** the focused window's ID, or -1 when no Chromium window has focus. */
   focusedWinID: () => Promise<number>
   /**
-   * the file sync runs on by itself: linked and allowed, outside manual sync.
+   * the file sync runs on by itself: linked and allowed, outside manual sync
+   * unless a question about reading it waits (see `Sync.autoSyncFile()`).
    * polling stops once there's none.
    */
   autoSyncFile: () => Promise<SyncFile | undefined>
@@ -58,7 +59,8 @@ export async function readFocusedWinID(
  * works as the event does: leaving writes pending changes, and returning
  * reads the file. while Chromium has focus, each poll also stats the file,
  * so a save landing just after the return, eg an editor saving as it loses
- * focus, applies too. the event stays as the fast path where it fires.
+ * focus, applies too. the event stays as the fast path where it fires. in
+ * manual sync, it polls only while a question about reading the file waits.
  *
  * TODO: delete the poll once Chromium's fix ships, in 162 at the earliest
  * (https://chromium-review.googlesource.com/c/chromium/src/+/9005018).
