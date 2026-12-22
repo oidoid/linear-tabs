@@ -107,16 +107,32 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 
 ### The Focus Loop
 
-| When                                                | Linear Tabs                                                                                |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| A window, tab, or tab group changes                 | Writes the file soon after, at most once a second.                                         |
-| Chromium loses focus                                | Writes a pending change.                                                                   |
-| Any Chromium window gains focus                     | Checks the file's modified time and size, and reads and applies it only if either changed. |
-| Every second while a file syncs, focused or not     | Asks Chromium which window has focus, and handles a change of focus as above.              |
-| Then, only if Chromium has focus                    | Checks the file the same way, so a save landing just after you return still applies.       |
-| Browser startup, extension reload, or a file picked | Reads the file.                                                                            |
+| When                                            | Linear Tabs                                                                                 |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| A window, tab, or tab group changes             | Writes the file soon after, at most once a second.                                          |
+| Chromium loses focus                            | Writes a pending change.                                                                    |
+| Any Chromium window gains focus                 | Checks the file's modified time and size, and reads and applies it only if either changed.  |
+| Every second while a file syncs, focused or not | Asks Chromium which window has focus, and handles a change of focus as above.               |
+| Then, only if Chromium has focus                | Checks the file the same way, so a save landing just after you return still applies.        |
+| Extension reload, or a file picked              | Reads the file.                                                                             |
+| Browser startup                                 | Writes the browser if the file is unchanged since the last sync, and reads the file if not. |
 
 None of these happen while "Manual syncs only" is checked.
+
+### Browser Startup
+
+Chromium's own setting decides what opens, and Linear Tabs follows it, unless you edited the file while Chromium was closed:
+
+- File unchanged since the last sync: Chromium's tabs win, and the file is written to match, after a backup.
+  - If Chromium opens only a new tab page, the file is emptied, comments included. Pinned tabs stay, since Chromium brings them back anyway.
+  - Ctrl+Shift+T brings the tabs back and writes them again. Their comments stay only in the backup, or are gone if "Disable backups" is checked.
+- File changed: the file wins, so its tabs open and any others close, asking first if that's a lot. Ctrl+Shift+T then opens the last session's tabs as well, and any doubles are written too.
+
+Comments and blank lines stay with each tab Chromium brings back. Nothing syncs until no tab has opened for a second, or for 10 seconds at most, so a restore still going isn't written half done. If one pauses longer than that, its later tabs are added as they open, without their comments, which the backup keeps.
+
+Closing the last window while Chromium still runs, eg with an incognito window or a site's popup open, keeps the file as it is. The next window counts as a startup.
+
+If Chromium dropped file access, all this waits for Open File…, and still compares the file with the last sync.
 
 ## Develop
 
