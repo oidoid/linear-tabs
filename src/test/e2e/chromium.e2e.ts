@@ -71,6 +71,34 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
     ).toBe(1)
   }, 60_000)
 
+test("e2e: headless Chromium can't reach the desktop", async () => {
+  // fake, so even a failure can't reach a real desktop.
+  const desktop: {readonly [name: string]: string} = {
+    DISPLAY: ':fake',
+    WAYLAND_DISPLAY: 'fake',
+    DBUS_SESSION_BUS_ADDRESS: 'unix:path=/fake/bus',
+    XDG_RUNTIME_DIR: '/fake',
+    XDG_CURRENT_DESKTOP: 'GNOME'
+  }
+  // in a child, since Bun starts programs with the environment it began with,
+  // whatever `process.env` says since. `SingletonLock` is `<host>-<PID>`.
+  const script = `
+    import {readFile, readlink} from 'node:fs/promises'
+    import {Chromium} from ${JSON.stringify(import.meta.resolve('./chromium.ts'))}
+    await using chromium = await Chromium.launch()
+    const lock = await readlink(chromium.profile + '/SingletonLock')
+    console.log(await readFile('/proc/' + lock.split('-').at(-1) + '/environ', 'utf8'))`
+  const proc = Bun.spawn(['bun', '--eval', script], {
+    env: {...process.env, ...desktop},
+    stdout: 'pipe'
+  })
+  const names = (await new Response(proc.stdout).text())
+    .split('\0')
+    .map(val => val.split('=')[0])
+  expect(names).toContain('HOME')
+  expect(names.filter(name => name && desktop[name])).toStrictEqual([])
+}, 60_000)
+
 async function exists(path: string): Promise<boolean> {
   return await access(path).then(
     () => true,
