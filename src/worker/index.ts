@@ -8,6 +8,8 @@ import {
   writeFileText
 } from './file.ts'
 import {fire} from './fire.ts'
+import {FocusPoll, readFocusedWinID} from './focus-poll.ts'
+import type {Msg} from './msgs.ts'
 import {isMsg, sendMsg} from './msgs.ts'
 import {badgeText} from './notify.ts'
 import {startKind} from './start.ts'
@@ -41,6 +43,17 @@ const sync: Sync = new Sync(
   openFile
 )
 
+const focusPoll: FocusPoll = new FocusPoll({
+  focusedWinID: async () =>
+    await readFocusedWinID(async () => await browser.windows.getLastFocused()),
+  autoSyncFile: async () => await sync.autoSyncFile(),
+  onFocusChanged: async winID => await sync.onFocusChanged(winID),
+  checkFile: async file => await sync.checkFile(file),
+  sleep: async millis =>
+    await new Promise(resolve => setTimeout(resolve, millis)),
+  reportError
+})
+
 const winWatch: WinWatch = new WinWatch({
   getAll: async () => await browser.windows.getAll({windowTypes: winTypes}),
   promptPageOpen,
@@ -70,30 +83,12 @@ browser.action.onClicked.addListener(
 
 browser.runtime.onMessage.addListener(async (msg: unknown) => {
   if (!isMsg(msg)) return
-  switch (msg.type) {
-    case 'Picked':
-      return await sync.switchFile()
-    case 'Regranted':
-      return await sync.regranted()
-    case 'Unlink':
-      await sync.unlinkFile()
-      return await refreshPages()
-    case 'Read':
-      return await sync.read()
-    case 'Write':
-      return await sync.write()
-    case 'EndManualSync':
-      await sync.endManualSync()
-      return await refreshPages()
-    case 'Restore':
-      return await sync.restore(msg.backupID)
-    case 'ClearBackups':
-      return await sync.clearBackups()
-    case 'ConfirmAnswer':
-      await sync.answerConfirm(msg.hash, msg.ok)
-      return await refreshPages()
-    case 'Status':
-      return
+  try {
+    await onMsg(msg)
+  } finally {
+    // a message can start sync on its own, eg Open File… allowing the file
+    // again, or manual sync ending, and with it polling.
+    void focusPoll.run()
   }
 })
 
@@ -158,11 +153,51 @@ for (const ev of [
 browser.tabGroups.onUpdated.addListener(group =>
   fire(async () => await winWatch.onWinEvent(group.windowId, 'Change'))()
 )
+// the fast path; FocusPoll covers what it misses.
 browser.windows.onFocusChanged.addListener(
-  winID => void sync.onFocusChanged(winID)
+  fire(async (winID: number) => await focusPoll.onFocusEvent(winID))
 )
 
-setTimeout(() => void sync.resume(), resumeDelayMillis)
+setTimeout(
+  fire(async () => {
+    try {
+      await sync.resume()
+    } finally {
+      // after resume(), so a stopped worker's unfinished sync is redone
+      // before any focus read.
+      void focusPoll.run()
+    }
+  }),
+  resumeDelayMillis
+)
+
+async function onMsg(msg: Readonly<Msg>): Promise<void> {
+  switch (msg.type) {
+    case 'Picked':
+      return await sync.switchFile()
+    case 'Regranted':
+      return await sync.regranted()
+    case 'Unlink':
+      await sync.unlinkFile()
+      return await refreshPages()
+    case 'Read':
+      return await sync.read()
+    case 'Write':
+      return await sync.write()
+    case 'EndManualSync':
+      await sync.endManualSync()
+      return await refreshPages()
+    case 'Restore':
+      return await sync.restore(msg.backupID)
+    case 'ClearBackups':
+      return await sync.clearBackups()
+    case 'ConfirmAnswer':
+      await sync.answerConfirm(msg.hash, msg.ok)
+      return await refreshPages()
+    case 'Status':
+      return
+  }
+}
 
 async function openFile(): Promise<SyncFile | undefined> {
   const handle = await store.getLocal('handle')

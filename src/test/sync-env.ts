@@ -4,12 +4,14 @@ import {expect} from 'bun:test'
 import type {TabStrip} from '../core/model.ts'
 import {ChromeStrip} from '../worker/browser-state.ts'
 import {hash} from '../worker/file.ts'
+import {FocusPoll} from '../worker/focus-poll.ts'
 import type {Change, Confirmation, Stamp, Status} from '../worker/store.ts'
 import type {ConfirmKind, SyncFile} from '../worker/sync.ts'
-import {Sync} from '../worker/sync.ts'
+import {noWinID, Sync} from '../worker/sync.ts'
 import {FakeBrowser} from './fake-browser.ts'
 import {FakeChrome} from './fake-chrome.ts'
 import {FakeSyncStore} from './fake-sync-store.ts'
+import type {FocusReport} from './focus-report.ts'
 
 /** a backup's Restore, approved on the prompt window it always opens. */
 export async function restoreApproved(
@@ -34,12 +36,12 @@ export async function newManualSyncEnv(
 }
 
 /**
- * the owner's editor: focusing it reports Chromium losing focus only when
- * the window manager does; returning reports Chromium's window.
+ * the owner's editor: Chromium reports leaving for it and coming back as
+ * report says, and the poll sees both either way.
  */
 export function newEditor(
-  env: Readonly<Env>,
-  report: 'Reported' | 'NeverReported'
+  env: Env,
+  report: FocusReport
 ): {
   focus(): Promise<void>
   save(text: string): void
@@ -47,14 +49,20 @@ export function newEditor(
 } {
   return {
     async focus() {
-      if (report === 'Reported') await env.sync.onFocusChanged(-1)
+      await env.focus(
+        noWinID,
+        report === 'Reported' ? 'Reported' : 'Unreported'
+      )
     },
     save(text) {
       // later than any write, as a hand edit is.
       env.file.edit(text, Math.max(Date.now(), env.file.lastModified) + 1_000)
     },
     async returnToChromium() {
-      await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+      await env.focus(
+        env.browser.wins[0]!.id,
+        report === 'Unreported' ? 'Unreported' : 'Reported'
+      )
     }
   }
 }
@@ -210,6 +218,13 @@ export class Env {
   readonly touched: string[] = []
   /** every status reported, oldest first. */
   readonly reported: Status[] = []
+  /**
+   * the window `getLastFocused()` reports focused, or -1 for another app:
+   * what the poll sees, whatever Chromium reports.
+   */
+  focusedWinID: number
+  /** the worker's focus poll, which a test runs a poll at a time. */
+  readonly poll: FocusPoll
   readonly #strip: TabStrip
   /** the prompt window, open once asked until closePrompt(). */
   #promptOpen: boolean = true
@@ -247,6 +262,29 @@ export class Env {
     this.session = this.store.session
     this.backups = this.store.backups
     this.sync = this.restartWorker()
+    this.focusedWinID = this.browser.wins[0]?.id ?? noWinID
+    this.poll = new FocusPoll({
+      focusedWinID: async () => await Promise.resolve(this.focusedWinID),
+      autoSyncFile: async () => await this.sync.autoSyncFile(),
+      onFocusChanged: async winID => await this.sync.onFocusChanged(winID),
+      checkFile: async file => await this.sync.checkFile(file),
+      sleep: async () => await Promise.resolve(),
+      reportError: err => {
+        throw err
+      }
+    })
+  }
+
+  /**
+   * focus moves to the window, or -1 for another app, with the poll running
+   * before and after, as it does every second. Chromium reports the
+   * change only when Reported.
+   */
+  async focus(winID: number, report: 'Reported' | 'Unreported'): Promise<void> {
+    await this.poll.tick()
+    this.focusedWinID = winID
+    if (report === 'Reported') await this.poll.onFocusEvent(winID)
+    await this.poll.tick()
   }
 
   /** the private windows' URLs, in order. */

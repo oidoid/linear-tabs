@@ -9,17 +9,31 @@ export class FakeSyncStore implements SyncStore {
   readonly session: Map<string, unknown> = new Map()
   /** each backup's text, oldest first; its index is its ID. */
   readonly backups: string[] = []
+  /** how many times a value was read, local or session. */
+  gets: number = 0
+  /**
+   * the next read of this key returns its value as it was, but only once
+   * `until` settles, as a slow IndexedDB read would, eg so a write lands first.
+   */
+  holdNextGet: {key: keyof LocalValues; until: Promise<void>} | undefined
+  /** how many times a value was set, local or session. */
+  sets: number = 0
 
   constructor(local: ReadonlyMap<string, unknown>) {
     this.local = new Map(local)
   }
 
-  // fakes an async API.
-  // eslint-disable-next-line @typescript-eslint/require-await
   async getLocal<K extends keyof LocalValues>(
     key: K
   ): Promise<LocalValues[K] | undefined> {
-    return this.local.get(key) as LocalValues[K] | undefined
+    this.gets++
+    const val = this.local.get(key) as LocalValues[K] | undefined
+    const hold = this.holdNextGet
+    if (hold?.key === key) {
+      this.holdNextGet = undefined
+      await hold.until
+    }
+    return val
   }
 
   // fakes an async API.
@@ -28,6 +42,7 @@ export class FakeSyncStore implements SyncStore {
     key: K,
     val: LocalValues[K] | undefined
   ): Promise<void> {
+    this.sets++
     if (val === undefined) this.local.delete(key)
     else this.local.set(key, val)
   }
@@ -37,6 +52,7 @@ export class FakeSyncStore implements SyncStore {
   async getSession<K extends keyof SessionValues>(
     key: K
   ): Promise<SessionValues[K] | undefined> {
+    this.gets++
     return this.session.get(key) as SessionValues[K] | undefined
   }
 
@@ -46,6 +62,7 @@ export class FakeSyncStore implements SyncStore {
     key: K,
     val: SessionValues[K] | undefined
   ): Promise<void> {
+    this.sets++
     if (val === undefined) this.session.delete(key)
     else this.session.set(key, val)
   }

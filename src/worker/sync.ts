@@ -169,6 +169,17 @@ export class Sync {
   #timer: ReturnType<typeof setTimeout> | undefined
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
+  /**
+   * the last file version asked about, so `checkFile()` passes over it with
+   * a stat while its question waits, rather than reading it each poll.
+   */
+  #askedStamp: Stamp | undefined
+  /**
+   * the stored stamp, kept in step by `#writeStamp()`, so a poll's
+   * `checkFile()` reads no store. it can't go stale, since nothing but this
+   * worker writes the stamp. undefined until first read.
+   */
+  #stamp: {val: Stamp | undefined} | undefined
   #lastCreatedAt: number = 0
   /** start() ran, so resume() has nothing to finish. */
   #started: boolean = false
@@ -309,7 +320,7 @@ export class Sync {
       // filled even in manual sync.
       if (!blank && (await this.#manualSync())) {
         await this.#store.setLocal('firstApplyPending', false)
-        await this.#store.setLocal('stamp', undefined)
+        await this.#writeStamp(undefined)
         await this.#matchFile(current)
         return await this.#report('Linked', [])
       }
@@ -548,9 +559,9 @@ export class Sync {
 
   /**
    * losing focus writes now; any window gaining it checks the file, even one
-   * focused already or another Chromium window's, since some window managers,
-   * eg GNOME on Wayland, never report losing focus to another app. the check
-   * is a stat unless the file changed (readme: File Access).
+   * focused already, as when an event trails the poll that saw the change
+   * (see `FocusPoll`), or another Chromium window's. the check is a stat
+   * unless the file changed (readme: File Access).
    */
   async onFocusChanged(winID: number): Promise<void> {
     const prev = this.#focusedWinID
@@ -564,6 +575,43 @@ export class Sync {
       'IfChanged',
       prev == null || prev === noWinID ? 'Focus' : 'Check'
     )
+  }
+
+  /**
+   * the file sync runs on by itself now, which `FocusPoll` polls with: linked
+   * and allowed, outside manual sync. lost access is reported, as a read
+   * would, since nothing may read again until Open File….
+   */
+  async autoSyncFile(): Promise<SyncFile | undefined> {
+    if (await this.#manualSync()) return
+    const file = await this.#openFile()
+    if (!file) return
+    if (await file.hasAccess()) return file
+    await this.#locked(async () => void (await this.#accessFile()))
+    return undefined
+  }
+
+  /**
+   * reads the file if a save landed since the last sync, as `FocusPoll` asks
+   * while Chromium has focus, with the file `autoSyncFile()` just found: a
+   * stat and no store writes unless it changed. a version waiting on the
+   * prompt window is passed over, but a newer save is read.
+   */
+  async checkFile(file: Readonly<SyncFile>): Promise<void> {
+    if (this.#settling > 0) return
+    if (!(await readChangedQuietly(file, await this.#readStamp()))) return
+    const asked = this.#askedStamp
+    if (
+      asked &&
+      !(await readChangedQuietly(file, asked)) &&
+      (await this.#holds(asked.hash))
+    )
+      return
+    // manual sync may have begun since autoSyncFile() found the file. checked
+    // only once the file changed, since a store read each poll costs CPU.
+    if (await this.#manualSync()) return
+    // 'Check', since a pending question already shows: polls don't focus it.
+    await this.readFromFile('IfChanged', 'Check')
   }
 
   /**
@@ -773,6 +821,20 @@ export class Sync {
     return (await this.#store.getLocal('manualSyncOnly')) === true
   }
 
+  /** the stored stamp, read from the store at most once per worker. */
+  async #readStamp(): Promise<Stamp | undefined> {
+    if (this.#stamp) return this.#stamp.val
+    const val = await this.#store.getLocal('stamp')
+    // a write meanwhile is newer than this read.
+    this.#stamp ??= {val}
+    return this.#stamp.val
+  }
+
+  async #writeStamp(stamp: Readonly<Stamp> | undefined): Promise<void> {
+    await this.#store.setLocal('stamp', stamp)
+    this.#stamp = {val: stamp}
+  }
+
   /**
    * matches the file's comments and gaps to the browser without changing
    * either, as manual sync does at start and on linking a file, so the
@@ -883,7 +945,7 @@ export class Sync {
     // and its Cancel would unlink the file just synced.
     await this.#dropOlderAsk(current.stamp.hash)
     if (result.type === 'Failed') {
-      await this.#store.setLocal('stamp', current.stamp)
+      await this.#writeStamp(current.stamp)
       await this.#store.setSession('paused', true)
       const lines = current.text.split(/\r?\n/)
       return await this.#report(
@@ -950,6 +1012,7 @@ export class Sync {
             ? 'Reask'
             : 'Check'
           : 'Ask'
+      this.#askedStamp = current.stamp
       await this.#store.setSession('pendingConfirm', confirmation)
       if ((await this.#ui.askConfirm(confirmation, kind)) !== 'Closed') return
       // in manual sync, an unanswered ask changes nothing and keeps the file.
@@ -1046,7 +1109,7 @@ export class Sync {
    * isn't read again, and the raw text, as the next merge's base.
    */
   async #synced(stamp: Readonly<Stamp>, rawText: string): Promise<void> {
-    await this.#store.setLocal('stamp', stamp)
+    await this.#writeStamp(stamp)
     await this.#store.setLocal('rawBase', rawText)
   }
 
@@ -1257,6 +1320,22 @@ export function lostAccessStatus(
         msg: `Chromium dropped access to ${filename}. Open File… to allow it again.`
       }
     ]
+  }
+}
+
+/**
+ * a stat for `checkFile()`: whether the file may differ from the stamp. a
+ * file gone, eg moved, reads as unchanged, since a read on returning to the
+ * browser or writing reports it, rather than one every poll.
+ */
+async function readChangedQuietly(
+  file: Readonly<SyncFile>,
+  stamp: Readonly<Stamp> | undefined
+): Promise<boolean> {
+  try {
+    return await file.readChanged(stamp)
+  } catch {
+    return false
   }
 }
 
