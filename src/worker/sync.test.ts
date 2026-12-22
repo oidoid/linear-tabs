@@ -113,6 +113,17 @@ for (const row of [
     expect(env.problems()).toStrictEqual([...row.problems])
   })
 
+test('sync: a no-break space alone on a line splits windows, and stays', async () => {
+  const text = 'https://a/ A\n\u00a0\nhttps://b/ B\n'
+  const env = new Env('https://a/ A\n\nhttps://b/ B\n', text)
+  await env.sync.readFromFile('Force')
+  expect(env.problems()).toStrictEqual([])
+  expect(
+    env.browser.wins.map(win => win.tabs.map(tab => tab.url))
+  ).toStrictEqual([['https://a/'], ['https://b/']])
+  expect(env.file.text).toBe(text)
+})
+
 test('sync: a tab that is only a scheme is written, and its line deleted closes it', async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
