@@ -302,6 +302,80 @@ test(
   }
 )
 
+for (const how of ['closing 3 of its tabs', "turning on Don't ask"] as const)
+  test(
+    `confirm: a waiting edit that no longer asks after ${how} applies and ` +
+      'drops its question, so changes write and closing its prompt keeps ' +
+      'the file',
+    async () => {
+      const tabs = Array.from(
+        {length: 12},
+        (_, i) => `https://t${i}/ T\n`
+      ).join('')
+      const env = new Env(tabs, tabs, 'Confirm')
+      await env.sync.readFromFile('Force')
+      env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+      await env.sync.readFromFile('IfChanged')
+      expect(env.asked.length).toBe(1)
+      const win = env.browser.wins[0]!
+      // 8 left to close, under the limit of 10.
+      if (how === 'closing 3 of its tabs') {
+        await env.browser.closeTabs(win.tabs.slice(1, 4).map(tab => tab.id))
+        await env.sync.onBrowserEvent()
+      } else env.local.set('dontAskBigApplies', true)
+      // eg clicking into the prompt window, which reads the version again.
+      await env.sync.onFocusChanged(win.id)
+      expect(env.urls()).toStrictEqual(['https://t0/'])
+      expect(env.session.has('pendingConfirm')).toBe(false)
+      await env.browser.createTab(win.id, 'https://new/')
+      await env.sync.onBrowserEvent()
+      await env.sync.flush()
+      expect(env.file.text).toBe('https://t0/ T\nhttps://new/\n')
+      await env.sync.onPromptClosed()
+      expect(env.local.has('handle')).toBe(true)
+    }
+  )
+
+test(
+  'confirm: Apply landing while a refocus read asks again applies once and ' +
+    'drops the question, so the page closing keeps the file',
+  async () => {
+    const tabs = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(tabs, tabs, 'Confirm')
+    await env.sync.readFromFile('Force')
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    const asked = env.asked[0]!
+    // Apply lands after the read found no approval but before it asks, so
+    // the read asks again.
+    const getLocal = env.store.getLocal.bind(env.store)
+    let answering: Promise<void> | undefined
+    env.store.getLocal = async key => {
+      const val = await getLocal(key)
+      if (key === 'approval' && !answering) {
+        answering = env.sync.answerConfirm(
+          asked.hash,
+          true,
+          confirmScope(asked)
+        )
+        while (env.session.has('pendingConfirm')) await Promise.resolve()
+      }
+      return val
+    }
+    // a refocus, eg clicking into the prompt window.
+    await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    await answering
+    env.store.getLocal = getLocal
+    expect(env.urls()).toStrictEqual(['https://t0/'])
+    expect(env.session.has('pendingConfirm')).toBe(false)
+    // the page closes once answered, which reads as the X.
+    await env.sync.onPromptClosed()
+    expect(env.local.has('handle')).toBe(true)
+  }
+)
+
 test(
   'confirm: Apply, then Cancel or the X before the window closes, applies ' +
     'once and ' +
