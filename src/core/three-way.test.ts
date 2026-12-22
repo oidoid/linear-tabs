@@ -1,4 +1,5 @@
 import {expect, test} from 'bun:test'
+import {tabs} from '../test/examples.ts'
 import {parse} from './parse.ts'
 import {mergeThreeWay, readUnits} from './three-way.ts'
 
@@ -19,12 +20,13 @@ function lines(text: string): string[] {
   return text ? text.replace(/\n$/, '').split('\n') : []
 }
 
-const base =
-  'Work\n' +
-  '  https://a.example/ A\n' +
-  '  https://b.example/ B\n' +
-  'Read\n' +
-  '  https://c.example/ C\n'
+const base = tabs`
+  Work
+    https://a.example/ A
+    https://b.example/ B
+  Read
+    https://c.example/ C
+  `
 
 test('three-way: no change on either side keeps base', () => {
   expect(merge3(base, base, base)).toStrictEqual({text: base, lost: []})
@@ -37,18 +39,20 @@ test("three-way: one side's change is taken whole", () => {
 })
 
 test('three-way: the decision example: the file wins each conflict', () => {
-  const file =
-    'Work\n' +
-    '  https://a.example/v2 A\n' +
-    '  https://b.example/ B\n' +
-    '    ask Jill about this.\n' +
-    'Later\n' +
-    '  https://c.example/ C\n'
-  const browser =
-    'Work\n' +
-    '  https://a.example/login A\n' +
-    'Queue\n' +
-    '  https://c.example/ C\n'
+  const file = tabs`
+    Work
+      https://a.example/v2 A
+      https://b.example/ B
+        ask Jill about this.
+    Later
+      https://c.example/ C
+    `
+  const browser = tabs`
+    Work
+      https://a.example/login A
+    Queue
+      https://c.example/ C
+    `
   expect(merge3(base, file, browser)).toStrictEqual({
     text: file,
     lost: ['  https://a.example/login A', '', 'Queue']
@@ -59,12 +63,13 @@ test('three-way: edits to neighboring tabs both apply', () => {
   const file = base.replace('/ A', '/ A\n    note')
   const browser = base.replace('  https://b.example/ B\n', '')
   expect(merge3(base, file, browser)).toStrictEqual({
-    text:
-      'Work\n' +
-      '  https://a.example/ A\n' +
-      '    note\n' +
-      'Read\n' +
-      '  https://c.example/ C\n',
+    text: tabs`
+      Work
+        https://a.example/ A
+          note
+      Read
+        https://c.example/ C
+      `,
     lost: []
   })
 })
@@ -103,10 +108,23 @@ for (const space of ['\u00a0', '\u2003', '\u3000', '\ufeff'])
   })
 
 test('three-way: closing two tabs while the file edits one closes the other', () => {
-  const tabs = 'https://a/ A\nhttps://b/ B\nhttps://c/ C\n'
-  const file = 'https://a/ A\nhttps://b/ B\n  keep\nhttps://c/ C\n'
-  expect(merge3(tabs, file, 'https://c/ C\n')).toStrictEqual({
-    text: 'https://b/ B\n  keep\nhttps://c/ C\n',
+  const before = tabs`
+    https://a/ A
+    https://b/ B
+    https://c/ C
+    `
+  const file = tabs`
+    https://a/ A
+    https://b/ B
+      keep
+    https://c/ C
+    `
+  expect(merge3(before, file, 'https://c/ C\n')).toStrictEqual({
+    text: tabs`
+      https://b/ B
+        keep
+      https://c/ C
+      `,
     lost: ['']
   })
 })
@@ -142,7 +160,11 @@ test("three-way: tabs added at the same place keep both, the file's first", () =
 
 test('three-way: a group the browser closed stays for a tab the file added to it', () => {
   const file = base + '  https://d.example/\n'
-  const browser = 'Work\n  https://a.example/ A\n  https://b.example/ B\n'
+  const browser = tabs`
+    Work
+      https://a.example/ A
+      https://b.example/ B
+    `
   expect(merge3(base, file, browser)).toStrictEqual({
     text: file,
     lost: ['', '']
@@ -159,7 +181,11 @@ test('three-way: a group the browser renamed takes a tab the file added', () => 
 })
 
 test('three-way: a group the file closed drops a tab the browser added to it', () => {
-  const file = 'Work\n  https://a.example/ A\n  https://b.example/ B\n'
+  const file = tabs`
+    Work
+      https://a.example/ A
+      https://b.example/ B
+    `
   const browser = base + '  https://d.example/\n'
   expect(merge3(base, file, browser)).toStrictEqual({
     text: file,
@@ -168,8 +194,15 @@ test('three-way: a group the file closed drops a tab the browser added to it', (
 })
 
 test('three-way: a tab the browser grouped keeps its new indent', () => {
-  const flat = 'https://a.example/ A\nhttps://b.example/ B\n'
-  const grouped = 'https://a.example/ A\nNew\n  https://b.example/ B\n'
+  const flat = tabs`
+    https://a.example/ A
+    https://b.example/ B
+    `
+  const grouped = tabs`
+    https://a.example/ A
+    New
+      https://b.example/ B
+    `
   expect(merge3(flat, flat, grouped).text).toBe(grouped)
 })
 
@@ -178,12 +211,13 @@ test(
     'the file has it, once',
   () => {
     const file = base.replace('/ A', '/ A\n    note')
-    const browser =
-      'Work\n' +
-      '  https://b.example/ B\n' +
-      'Read\n' +
-      '  https://c.example/ C\n' +
-      '  https://a.example/ A\n'
+    const browser = tabs`
+      Work
+        https://b.example/ B
+      Read
+        https://c.example/ C
+        https://a.example/ A
+      `
     expect(merge3(base, file, browser)).toStrictEqual({
       text: file,
       lost: ['', '  https://a.example/ A']
@@ -192,12 +226,13 @@ test(
 )
 
 test('three-way: a tab the browser moved, untouched by the file, moves', () => {
-  const browser =
-    'Work\n' +
-    '  https://b.example/ B\n' +
-    'Read\n' +
-    '  https://c.example/ C\n' +
-    '  https://a.example/ A\n'
+  const browser = tabs`
+    Work
+      https://b.example/ B
+    Read
+      https://c.example/ C
+      https://a.example/ A
+    `
   expect(merge3(base, base, browser).text).toBe(browser)
 })
 
@@ -239,9 +274,20 @@ test(
   'three-way: a tab the file moved into a group the browser ungrouped keeps ' +
     'the group, rather than reading as a comment',
   () => {
-    const grouped = 'G\n  https://a/ A\nhttps://b/ B\n'
-    const file = 'G\n  https://a/ A\n  https://b/ B\n'
-    const browser = 'https://a/ A\nhttps://b/ B\n'
+    const grouped = tabs`
+      G
+        https://a/ A
+      https://b/ B
+      `
+    const file = tabs`
+      G
+        https://a/ A
+        https://b/ B
+      `
+    const browser = tabs`
+      https://a/ A
+      https://b/ B
+      `
     expect(merge3(grouped, file, browser)).toStrictEqual({
       text: file,
       lost: ['', 'https://a/ A']
@@ -252,199 +298,700 @@ test(
 for (const [name, base, file, browser, want] of [
   [
     "a tab the browser ungrouped isn't a replacement for one both closed",
-    'https://a/\nG\n  https://b/\n',
-    'G\n  https://b/\n',
+    tabs`
+      https://a/
+      G
+        https://b/
+      `,
+    tabs`
+      G
+        https://b/
+      `,
     'https://b/\n',
     'https://b/\n'
   ],
   [
     'a tab the browser unpinned stays',
-    'https://a/\n\npin\n  https://b/\nhttps://c/\n',
-    '\npin\n  https://b/\nhttps://c/\n',
-    'https://b/\nhttps://c/\n',
-    'https://b/\nhttps://c/\n'
+    tabs`
+      https://a/
+
+      pin
+        https://b/
+      https://c/
+      `,
+    tabs`
+
+      pin
+        https://b/
+      https://c/
+      `,
+    tabs`
+      https://b/
+      https://c/
+      `,
+    tabs`
+      https://b/
+      https://c/
+      `
   ],
   [
     'a tab the browser took out of an unnamed group stays',
-    'https://a/\n\n  https://b/\n',
-    '\n  https://b/\n',
+    tabs`
+      https://a/
+
+        https://b/
+      `,
+    tabs`
+
+        https://b/
+      `,
     'https://b/\n',
     'https://b/\n'
   ],
   [
     'a tab the browser moved to another window stays',
-    'https://a/\nhttps://b/\n\nhttps://c/\nhttps://d/\n',
-    'https://a/\nhttps://b/\n\nhttps://d/\n',
-    'https://a/\n\nhttps://b/\nhttps://d/\n',
-    'https://a/\n\nhttps://b/\nhttps://d/\n'
+    tabs`
+      https://a/
+      https://b/
+
+      https://c/
+      https://d/
+      `,
+    tabs`
+      https://a/
+      https://b/
+
+      https://d/
+      `,
+    tabs`
+      https://a/
+
+      https://b/
+      https://d/
+      `,
+    tabs`
+      https://a/
+
+      https://b/
+      https://d/
+      `
   ],
   [
     'a tab the browser ungrouped keeps its comments',
-    'https://a/\nG\n  https://b/\n    note\n',
-    'G\n  https://b/\n    note\n',
-    'https://b/\n  note\n',
-    'https://b/\n  note\n'
+    tabs`
+      https://a/
+      G
+        https://b/
+          note
+      `,
+    tabs`
+      G
+        https://b/
+          note
+      `,
+    tabs`
+      https://b/
+        note
+      `,
+    tabs`
+      https://b/
+        note
+      `
   ],
   [
     'a tab the browser moved into a group the file closed stays put',
-    'G\n  https://a/\nhttps://b/\nH\n  https://c/\n',
-    'G\n  https://a/\nhttps://b/\n',
-    'G\n  https://a/\nH\n  https://b/\n  https://c/\n',
-    'G\n  https://a/\nhttps://b/\n'
+    tabs`
+      G
+        https://a/
+      https://b/
+      H
+        https://c/
+      `,
+    tabs`
+      G
+        https://a/
+      https://b/
+      `,
+    tabs`
+      G
+        https://a/
+      H
+        https://b/
+        https://c/
+      `,
+    tabs`
+      G
+        https://a/
+      https://b/
+      `
   ],
   [
     'a tab stays in its group if the group it moved to is gone',
-    'https://a/\nG\n  https://b/\nH\n  https://c/\n',
-    'https://a/\nG\n  https://b/\n',
-    'https://a/\nH\n  https://b/\n  https://c/\n',
-    'https://a/\nG\n  https://b/\n'
+    tabs`
+      https://a/
+      G
+        https://b/
+      H
+        https://c/
+      `,
+    tabs`
+      https://a/
+      G
+        https://b/
+      `,
+    tabs`
+      https://a/
+      H
+        https://b/
+        https://c/
+      `,
+    tabs`
+      https://a/
+      G
+        https://b/
+      `
   ],
   [
     'a tab both sides moved goes where the file has it, once',
-    'https://a/\nG\n  https://b/\n  https://c/\nH\n  https://d/\n',
-    'https://a/\nG\n  https://c/\nH\n  https://d/\n  https://b/\n',
-    'https://b/\nhttps://a/\nG\n  https://c/\nH\n  https://d/\n',
-    'https://a/\nG\n  https://c/\nH\n  https://d/\n  https://b/\n'
+    tabs`
+      https://a/
+      G
+        https://b/
+        https://c/
+      H
+        https://d/
+      `,
+    tabs`
+      https://a/
+      G
+        https://c/
+      H
+        https://d/
+        https://b/
+      `,
+    tabs`
+      https://b/
+      https://a/
+      G
+        https://c/
+      H
+        https://d/
+      `,
+    tabs`
+      https://a/
+      G
+        https://c/
+      H
+        https://d/
+        https://b/
+      `
   ],
   [
     'each side closing a different one of two tabs with a URL keeps one',
-    'https://a/\nhttps://b/\nhttps://a/\n',
-    'https://b/\nhttps://a/\n',
-    'https://a/\nhttps://b/\n',
-    'https://b/\nhttps://a/\n'
+    tabs`
+      https://a/
+      https://b/
+      https://a/
+      `,
+    tabs`
+      https://b/
+      https://a/
+      `,
+    tabs`
+      https://a/
+      https://b/
+      `,
+    tabs`
+      https://b/
+      https://a/
+      `
   ],
   [
     'an opened tab is ungrouped with the tab above it',
-    'G\n  https://a/\n  https://b/\n  https://c/\n',
-    'G\n  https://a/\nhttps://b/\nhttps://c/\n',
-    'G\n  https://a/\n  https://b/\n  https://new/\n  https://c/\n',
-    'G\n  https://a/\nhttps://b/\nhttps://new/\nhttps://c/\n'
+    tabs`
+      G
+        https://a/
+        https://b/
+        https://c/
+      `,
+    tabs`
+      G
+        https://a/
+      https://b/
+      https://c/
+      `,
+    tabs`
+      G
+        https://a/
+        https://b/
+        https://new/
+        https://c/
+      `,
+    tabs`
+      G
+        https://a/
+      https://b/
+      https://new/
+      https://c/
+      `
   ],
   [
     'an opened tab is unpinned with the tab above it',
-    'pin\n  https://a/\n  https://b/\n',
-    'pin\n  https://a/\nhttps://b/\n',
-    'pin\n  https://a/\n  https://b/\n  https://new/\n',
-    'pin\n  https://a/\nhttps://b/\nhttps://new/\n'
+    tabs`
+      pin
+        https://a/
+        https://b/
+      `,
+    tabs`
+      pin
+        https://a/
+      https://b/
+      `,
+    tabs`
+      pin
+        https://a/
+        https://b/
+        https://new/
+      `,
+    tabs`
+      pin
+        https://a/
+      https://b/
+      https://new/
+      `
   ],
   [
     'an opened tab leaves an unnamed group with the tab above it',
-    'https://a/\n\n  https://b/\n  https://c/\n',
-    'https://a/\nhttps://b/\nhttps://c/\n',
-    'https://a/\n\n  https://b/\n  https://new/\n  https://c/\n',
-    'https://a/\nhttps://b/\nhttps://new/\nhttps://c/\n'
+    tabs`
+      https://a/
+
+        https://b/
+        https://c/
+      `,
+    tabs`
+      https://a/
+      https://b/
+      https://c/
+      `,
+    tabs`
+      https://a/
+
+        https://b/
+        https://new/
+        https://c/
+      `,
+    tabs`
+      https://a/
+      https://b/
+      https://new/
+      https://c/
+      `
   ],
   [
     'an opened tab follows the tab above it to another group',
-    'G\n  https://a/\n  https://b/\nH\n  https://c/\n',
-    'G\n  https://a/\nH\n  https://c/\n  https://b/\n',
-    'G\n  https://a/\n  https://b/\n  https://new/\nH\n  https://c/\n',
-    'G\n  https://a/\nH\n  https://c/\n  https://b/\n  https://new/\n'
+    tabs`
+      G
+        https://a/
+        https://b/
+      H
+        https://c/
+      `,
+    tabs`
+      G
+        https://a/
+      H
+        https://c/
+        https://b/
+      `,
+    tabs`
+      G
+        https://a/
+        https://b/
+        https://new/
+      H
+        https://c/
+      `,
+    tabs`
+      G
+        https://a/
+      H
+        https://c/
+        https://b/
+        https://new/
+      `
   ],
   [
     'an opened tab follows the tab above it to another window',
-    'https://a/\nhttps://b/\n\nhttps://c/\n',
-    'https://a/\n\nhttps://c/\nhttps://b/\n',
-    'https://a/\nhttps://b/\nhttps://new/\n\nhttps://c/\n',
-    'https://a/\n\nhttps://c/\nhttps://b/\nhttps://new/\n'
+    tabs`
+      https://a/
+      https://b/
+
+      https://c/
+      `,
+    tabs`
+      https://a/
+
+      https://c/
+      https://b/
+      `,
+    tabs`
+      https://a/
+      https://b/
+      https://new/
+
+      https://c/
+      `,
+    tabs`
+      https://a/
+
+      https://c/
+      https://b/
+      https://new/
+      `
   ],
   [
     'an opened tab is grouped with the tab above it',
-    'https://a/\nhttps://b/\n',
-    'G\n  https://a/\n  https://b/\n',
-    'https://a/\nhttps://new/\nhttps://b/\n',
-    'G\n  https://a/\n  https://new/\n  https://b/\n'
+    tabs`
+      https://a/
+      https://b/
+      `,
+    tabs`
+      G
+        https://a/
+        https://b/
+      `,
+    tabs`
+      https://a/
+      https://new/
+      https://b/
+      `,
+    tabs`
+      G
+        https://a/
+        https://new/
+        https://b/
+      `
   ],
   [
     'an opened tab stays in its group when the tab above it closes',
-    'G\n  https://a/\n  https://b/\n',
-    'G\n  https://a/\n',
-    'G\n  https://a/\n  https://b/\n  https://new/\n',
-    'G\n  https://a/\n  https://new/\n'
+    tabs`
+      G
+        https://a/
+        https://b/
+      `,
+    tabs`
+      G
+        https://a/
+      `,
+    tabs`
+      G
+        https://a/
+        https://b/
+        https://new/
+      `,
+    tabs`
+      G
+        https://a/
+        https://new/
+      `
   ],
   [
     'an opened tab stays in its group, before a tab the file adds after it',
-    'G\n  https://a/\n',
-    'G\n  https://a/\nhttps://b/\n',
-    'G\n  https://a/\n  https://new/\n',
-    'G\n  https://a/\n  https://new/\nhttps://b/\n'
+    tabs`
+      G
+        https://a/
+      `,
+    tabs`
+      G
+        https://a/
+      https://b/
+      `,
+    tabs`
+      G
+        https://a/
+        https://new/
+      `,
+    tabs`
+      G
+        https://a/
+        https://new/
+      https://b/
+      `
   ],
   [
     'an opened tab atop a group the file ungrouped is ungrouped',
-    'https://a/\nG\n  https://b/\n',
-    'https://a/\nhttps://b/\n',
-    'https://a/\nG\n  https://new/\n  https://b/\n',
-    'https://a/\nhttps://new/\nhttps://b/\n'
+    tabs`
+      https://a/
+      G
+        https://b/
+      `,
+    tabs`
+      https://a/
+      https://b/
+      `,
+    tabs`
+      https://a/
+      G
+        https://new/
+        https://b/
+      `,
+    tabs`
+      https://a/
+      https://new/
+      https://b/
+      `
   ],
   [
     'a tab the file grouped stays grouped, not a comment under an opened one',
-    'G\n  https://a/\nhttps://b/\n',
-    'G\n  https://a/\n  https://b/\n',
-    'G\n  https://a/\nhttps://new/\nhttps://b/\n',
-    'G\n  https://a/\n  https://b/\nhttps://new/\n'
+    tabs`
+      G
+        https://a/
+      https://b/
+      `,
+    tabs`
+      G
+        https://a/
+        https://b/
+      `,
+    tabs`
+      G
+        https://a/
+      https://new/
+      https://b/
+      `,
+    tabs`
+      G
+        https://a/
+        https://b/
+      https://new/
+      `
   ],
   [
     'a tab the file added to a group stays there, not under an ungrouped one',
-    'G\n  https://a/\n  https://b/\n',
-    'G\n  https://a/\n  https://b/\n  https://c/\n',
-    'G\n  https://a/\nhttps://b/\n',
-    'G\n  https://a/\n  https://c/\nhttps://b/\n'
+    tabs`
+      G
+        https://a/
+        https://b/
+      `,
+    tabs`
+      G
+        https://a/
+        https://b/
+        https://c/
+      `,
+    tabs`
+      G
+        https://a/
+      https://b/
+      `,
+    tabs`
+      G
+        https://a/
+        https://c/
+      https://b/
+      `
   ],
   [
     'a group whose tabs were closed, some by each side, goes',
-    'G\n  https://a/\n  https://b/\nhttps://c/\n',
-    'G\n  https://b/\nhttps://c/\n',
-    'G\n  https://a/\nhttps://c/\nhttps://new/\n',
-    'https://c/\nhttps://new/\n'
+    tabs`
+      G
+        https://a/
+        https://b/
+      https://c/
+      `,
+    tabs`
+      G
+        https://b/
+      https://c/
+      `,
+    tabs`
+      G
+        https://a/
+      https://c/
+      https://new/
+      `,
+    tabs`
+      https://c/
+      https://new/
+      `
   ],
   [
     'an unnamed group whose tabs were closed, some by each side, goes, without splitting its window',
-    'https://x/\n\n  https://a/\n  https://b/\nhttps://y/\n',
-    'https://x/\n\n  https://b/\nhttps://y/\n',
-    'https://x/\n\n  https://a/\nhttps://y/\n',
-    'https://x/\nhttps://y/\n'
+    tabs`
+      https://x/
+
+        https://a/
+        https://b/
+      https://y/
+      `,
+    tabs`
+      https://x/
+
+        https://b/
+      https://y/
+      `,
+    tabs`
+      https://x/
+
+        https://a/
+      https://y/
+      `,
+    tabs`
+      https://x/
+      https://y/
+      `
   ],
   [
     'an unnamed group that goes from the start of a window leaves the gap above it',
-    'https://x/\n\n\n\n  https://a/\n  https://b/\nhttps://y/\n',
-    'https://x/\n\n\n\n  https://b/\nhttps://y/\n',
-    'https://x/\n\n\n\n  https://a/\nhttps://y/\n',
-    'https://x/\n\n\nhttps://y/\n'
+    tabs`
+      https://x/
+
+
+
+        https://a/
+        https://b/
+      https://y/
+      `,
+    tabs`
+      https://x/
+
+
+
+        https://b/
+      https://y/
+      `,
+    tabs`
+      https://x/
+
+
+
+        https://a/
+      https://y/
+      `,
+    tabs`
+      https://x/
+
+
+      https://y/
+      `
   ],
   [
     'an unnamed group that goes from the end of a window leaves the gap below it',
-    'https://x/\n\n  https://a/\n  https://b/\n\nhttps://y/\n',
-    'https://x/\n\n  https://b/\n\nhttps://y/\n',
-    'https://x/\n\n  https://a/\n\nhttps://y/\n',
-    'https://x/\n\nhttps://y/\n'
+    tabs`
+      https://x/
+
+        https://a/
+        https://b/
+
+      https://y/
+      `,
+    tabs`
+      https://x/
+
+        https://b/
+
+      https://y/
+      `,
+    tabs`
+      https://x/
+
+        https://a/
+
+      https://y/
+      `,
+    tabs`
+      https://x/
+
+      https://y/
+      `
   ],
   [
     'an unnamed group that goes from the start of the file leaves no gap',
-    '  https://a/\n  https://b/\nhttps://y/\n',
-    '  https://b/\nhttps://y/\n',
-    '  https://a/\nhttps://y/\n',
+    tabs`
+        https://a/
+        https://b/
+      https://y/
+      `,
+    tabs`
+        https://b/
+      https://y/
+      `,
+    tabs`
+        https://a/
+      https://y/
+      `,
     'https://y/\n'
   ],
   [
     'an opened tab stays in its window, before one the file adds',
     'https://x/\n',
-    'https://x/\n\nhttps://y/\n',
-    'https://x/\nhttps://new/\n',
-    'https://x/\nhttps://new/\n\nhttps://y/\n'
+    tabs`
+      https://x/
+
+      https://y/
+      `,
+    tabs`
+      https://x/
+      https://new/
+      `,
+    tabs`
+      https://x/
+      https://new/
+
+      https://y/
+      `
   ],
   [
     'an opened tab after a group stays in its window, before one the file adds',
-    'G\n  https://a/\n',
-    'G\n  https://a/\n\nhttps://y/\n',
-    'G\n  https://a/\nhttps://new/\n',
-    'G\n  https://a/\nhttps://new/\n\nhttps://y/\n'
+    tabs`
+      G
+        https://a/
+      `,
+    tabs`
+      G
+        https://a/
+
+      https://y/
+      `,
+    tabs`
+      G
+        https://a/
+      https://new/
+      `,
+    tabs`
+      G
+        https://a/
+      https://new/
+
+      https://y/
+      `
   ],
   [
     'an opened tab atop a group the file ungrouped stays in its window',
-    'https://x/\n\nG\n  https://a/\n',
-    'https://x/\n\nhttps://a/\n',
-    'https://x/\n\nG\n  https://new/\n  https://a/\n',
-    'https://x/\n\nhttps://new/\nhttps://a/\n'
+    tabs`
+      https://x/
+
+      G
+        https://a/
+      `,
+    tabs`
+      https://x/
+
+      https://a/
+      `,
+    tabs`
+      https://x/
+
+      G
+        https://new/
+        https://a/
+      `,
+    tabs`
+      https://x/
+
+      https://new/
+      https://a/
+      `
   ]
 ] as const)
   test(`three-way: ${name}`, () =>

@@ -2,6 +2,7 @@ import {expect, test} from 'bun:test'
 import type {ListLine} from '../../core/listing.ts'
 import {listChanges} from '../../core/listing.ts'
 import {parse} from '../../core/parse.ts'
+import {tabs} from '../../test/examples.ts'
 import {FakeBrowser} from '../../test/fake-browser.ts'
 import type {Focuser} from './focus.ts'
 import {activatesButton, showLine} from './focus.ts'
@@ -36,7 +37,12 @@ test(
   'focus: a closing tab line shows its ' + 'tab, and a window line its window',
   async () => {
     const browser = FakeBrowser.of(
-      'https://a/ A\nhttps://b/ B\n\nhttps://w/ W\n'
+      tabs`
+        https://a/ A
+        https://b/ B
+
+        https://w/ W
+        `
     )
     const lines = await closingLines(browser)
     const shown: string[] = []
@@ -52,7 +58,10 @@ test(
 )
 
 test('focus: a tab closed since says so instead of throwing', async () => {
-  const browser = FakeBrowser.of('https://a/ A\nhttps://b/ B\n')
+  const browser = FakeBrowser.of(tabs`
+    https://a/ A
+    https://b/ B
+    `)
   const line = (await closingLines(browser)).find(ln => 'tabID' in ln)
   await browser.closeTabs([line!.tabID])
   expect(await showLine(line!, focuser(browser, []))).toBe(

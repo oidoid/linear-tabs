@@ -1,11 +1,27 @@
 import {expect, test} from 'bun:test'
+import {tabs} from '../../test/examples.ts'
 import {backupDiffLines} from './backup-diff.ts'
 
 /** newest first, as the options page lists them. */
 const backups: readonly {text: string}[] = [
-  {text: 'https://a/ A\nhttps://c/ C\n'},
-  {text: 'https://a/ A\nhttps://b/ B\n'},
-  {text: 'https://a/ A\nhttps://b/ B\n'}
+  {
+    text: tabs`
+      https://a/ A
+      https://c/ C
+      `
+  },
+  {
+    text: tabs`
+      https://a/ A
+      https://b/ B
+      `
+  },
+  {
+    text: tabs`
+      https://a/ A
+      https://b/ B
+      `
+  }
 ]
 
 test(
@@ -29,7 +45,11 @@ test(
   'backup diff: compares a backup with ' +
     'the one before it, the next row down',
   () => {
-    expect(diff(0)).toBe('  https://a/ A\n- https://b/ B\n+ https://c/ C')
+    expect(diff(0)).toBe(tabs`
+        https://a/ A
+      - https://b/ B
+      + https://c/ C␄
+      `)
   }
 )
 
