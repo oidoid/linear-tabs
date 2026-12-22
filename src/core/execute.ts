@@ -1,7 +1,7 @@
 import type {Anchor, GroupRef, NewRef, Op, TabRef, WinRef} from './diff.ts'
 import {diff} from './diff.ts'
 import {withURLs} from './match.ts'
-import type {Doc, TabStrip} from './model.ts'
+import type {Doc, Snap, TabStrip} from './model.ts'
 import {isNewTab} from './url.ts'
 
 export type OpFailure = {op: Op; msg: string}
@@ -32,12 +32,13 @@ const retryDelayMillis: number = 200
  * none, each op still left once the passes are spent, so a browser that
  * never matches is never taken for synced. a tab whose URL changes meanwhile,
  * eg by a redirect, still counts as the one it was, so it isn't opened again.
+ * start is the browser the doc was made for, so a tab opened since is spared.
  */
 export async function apply(
   doc: Readonly<Doc>,
-  strip: Readonly<TabStrip>
+  strip: Readonly<TabStrip>,
+  start: Readonly<Snap>
 ): Promise<Applied> {
-  const start = await strip.querySnap()
   const urlsByTabID = new Map(
     start.wins.flatMap(win => win.tabs.map(tab => [tab.id, tab.url] as const))
   )

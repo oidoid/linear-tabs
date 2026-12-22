@@ -1,7 +1,13 @@
 import type {AskSettings, ChangeOrigin} from '../core/ask.ts'
 import {asksFirst} from '../core/ask.ts'
 import type {Closing, Op, Opening} from '../core/diff.ts'
-import {countMoves, diff, readClosing, readOpening} from '../core/diff.ts'
+import {
+  countMoves,
+  diff,
+  isSameTabs,
+  readClosing,
+  readOpening
+} from '../core/diff.ts'
 import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
@@ -1195,23 +1201,29 @@ export class Sync {
       this.#askedStamp = current.stamp
       return await this.#ask(confirmation, reask)
     }
-    // eg an edit whose question waits shrinking under the limit, or Apply
-    // landing while a refocus read asked again.
-    await this.#dropFileAsk()
     // the browser's side of a conflict the file won.
     if (lost != null) await this.#backup(file.name, lost)
-    if (origin === 'EndManualSync')
-      await this.#store.setLocal('manualSyncOnly', false)
-    await this.#store.setLocal('firstApplyPending', false)
-    // used up: the same text later, eg by undo, is a new edit, so it asks.
-    await this.#store.setLocal('approval', undefined)
     await this.#store.setSession('applying', true)
-    let applied: Applied
+    let applied: Applied | undefined
     try {
-      applied = await apply(doc, this.#strip)
+      const start = await this.#strip.querySnap()
+      if (isSameTabs(snap, start)) {
+        applied = await apply(doc, this.#strip, start)
+        // these wait for the apply, since a read started over needs them.
+        // eg an edit whose question waits shrinking under the limit, or Apply
+        // landing while a refocus read asked again.
+        await this.#dropFileAsk()
+        if (origin === 'EndManualSync')
+          await this.#store.setLocal('manualSyncOnly', false)
+        await this.#store.setLocal('firstApplyPending', false)
+        // used up: the same text later, eg by undo, is a new edit, so it asks.
+        await this.#store.setLocal('approval', undefined)
+      }
     } finally {
       await this.#store.setSession('applying', false)
     }
+    // a tab changed since the merge, which applying would undo: merge again.
+    if (!applied) return await this.#fromFile(file, current, reask, by, sides)
     const {failures, urlsByTabID} = applied
     if (failures.length) {
       // the browser doesn't match the file, so writing the browser would
@@ -1287,10 +1299,11 @@ export class Sync {
     // a save since the read is seen by the next check, never marked read here.
     if (text === read.text) await this.#synced(read.stamp, text)
     else {
-      // a stat, just before the write, narrows the gap a save can land in.
+      await this.#backup(file.name, read.text)
+      // a stat after the backup, just before the write, narrows the gap a save
+      // can land in.
       if (await file.readChanged(read.stamp))
         return await this.#fromFile(file, await file.readText(), 'Focus', by)
-      await this.#backup(file.name, read.text)
       await this.#synced(await file.writeText(text), text)
       await this.#throttle.onWrite()
     }
