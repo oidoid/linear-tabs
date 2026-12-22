@@ -88,6 +88,14 @@ export class DOMPage implements Disposable {
     globalThis.reportError = err => this.errors.push(err)
     // jsdom does no layout, so it has no scrolling and logs each call.
     window.scrollTo = () => {}
+    // nor has it modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      if (this.open) throw Error('already open')
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
   }
 
   [Symbol.dispose](): void {

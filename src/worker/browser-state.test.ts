@@ -46,6 +46,15 @@ test(
   }
 )
 
+test('browser state: only an incognito window open reads as none', async () => {
+  const browser = new FakeBrowser()
+  browser.add('https://secret.test/ Secret\n', true)
+  expect(await stripOver(browser).querySnap()).toStrictEqual({
+    wins: [],
+    groups: []
+  })
+})
+
 test(
   'browser state: a sync through Chromium leaves an incognito window, its ' +
     'tabs, and its groups as they were',

@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import type {WinInfo} from './windows.ts'
-import {winTypes, WinWatch} from './windows.ts'
+import {findLostTab, winTypes, WinWatch} from './windows.ts'
 
 /**
  * a worker's window listeners over a recorded browser: open windows, and the
@@ -143,3 +143,20 @@ test(
     expect(calls).toStrictEqual(['TabCreated', 'Change'])
   }
 )
+
+for (const [name, tab, want] of [
+  ['showing the prompt', {id: 3, url: 'x://prompt.html'}, undefined],
+  [
+    'still loading the prompt',
+    {id: 3, url: '', pendingUrl: 'x://prompt.html'},
+    undefined
+  ],
+  [
+    'on its way to a new tab page',
+    {id: 3, url: 'x://prompt.html', pendingUrl: 'chrome://newtab/'},
+    3
+  ],
+  ['left on a new tab page', {id: 3, url: 'chrome://newtab/'}, 3]
+] as const)
+  test(`findLostTab(): a prompt window ${name}`, () =>
+    expect(findLostTab([tab], 'x://prompt.html')).toBe(want))

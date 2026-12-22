@@ -673,6 +673,48 @@ test(
   testTimeoutMillis
 )
 
+for (const [other, incognito] of [
+  ['a popup', false],
+  ['an incognito window', true]
+] as const)
+  test(
+    `last window: closing it with ${other} open keeps the file, and the next ` +
+      'window opens its tabs again',
+    async () => {
+      using server = new RedirectServer()
+      await allowBigOpens()
+      const text = server.toURLs('/a T\n  note\nwork\n  /b T\n')
+      await pick(text)
+      await waitForFile(now => now === text)
+      await chromium.waitForQuiet()
+      if (incognito) {
+        await chromium.evalWorker(
+          `chrome.windows.create({incognito: true}).then(() => 0)`
+        )
+        // the harness's own popup.
+        await chromium.closePage('opts.html')
+      }
+      await chromium.evalWorker(
+        `chrome.windows.remove(${await chromium.normalWinID()})`
+      )
+      await settle()
+      expect(await chromium.tabs()).toEqual([])
+      expect(await chromium.readFile()).toBe(text)
+      await chromium.evalWorker(`chrome.windows.create({}).then(() => 0)`)
+      await waitFor(
+        async () =>
+          Bun.deepEquals(server.toPaths(await chromium.tabs()), [
+            ['/a', '[work] /b']
+          ]) || undefined,
+        'the tabs',
+        writeTimeoutMillis
+      )
+      await settle()
+      await waitForFile(now => now === text)
+    },
+    testTimeoutMillis
+  )
+
 /** the browser and file hold text's tabs, past any late change. */
 async function expectFileWon(
   server: Readonly<RedirectServer>,
@@ -1422,6 +1464,117 @@ test(
   },
   testTimeoutMillis
 )
+
+test(
+  'sync: a waiting question blocks the options page until it ends, and a ' +
+    'click that beats the dialog leaves it waiting',
+  async () => {
+    const urls = Array.from({length: 12}, (_, i) => `https://t${i}.test/`)
+    await allowBigOpens()
+    await pick(urls.map(url => `${url} T\n`).join(''))
+    await waitForTabs([urls])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://b.test/'))
+    await chromium.waitForQuiet()
+    const saved = await backupRows()
+    expect(saved).toBeGreaterThan(0)
+    expect(await isBlocked()).toBe(false)
+
+    // the X ends a button's question, and unblocks the page.
+    await clickClearBackups()
+    await waitForBlocked(true)
+    await chromium.closePage('prompt.html')
+    await waitForBlocked(false)
+
+    await askBigApplies()
+    await save(`${urls[0]} T\n`)
+    await chromium.resume()
+    const prompt = await attachPrompt()
+    await waitForBlocked(true)
+    const question = await confirmText(prompt)
+    // the mouse can't reach the button, and Escape can't dismiss the dialog,
+    // even twice, since a page can stop only the first. checked before the next
+    // status, which would open it again.
+    await chromium.click(chromium.page, '#clear-backups')
+    for (let i = 0; i < 2; i++) await chromium.pressEscape(chromium.page)
+    expect(await isBlocked()).toBe(true)
+    // a click sent anyway asks nothing.
+    await chromium.sendMsg({type: 'ClearBackups'})
+    await settle()
+    expect(await isBlocked()).toBe(true)
+    expect(await confirmText(prompt)).toEqual(question)
+    // blocked on a fresh load too.
+    await chromium.reload(chromium.page)
+    await waitForBlocked(true)
+    await chromium.click(chromium.page, '#show-question')
+    await settle()
+    expect(await chromium.hasPage('prompt.html')).toBe(true)
+
+    await chromium.evalIn(prompt, `document.getElementById('cancel').click()`)
+    await waitForBlocked(false)
+    expect(await chromium.readFile()).toBe(`${urls[0]} T\n`)
+    expect(await backupRows()).toBe(saved)
+  },
+  testTimeoutMillis
+)
+
+test(
+  'sync: Show Question shows the question again after the extension is ' +
+    'disabled and enabled',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://b.test/'))
+    expect(await backupRows()).toBeGreaterThan(0)
+    await clickClearBackups()
+    const extensions = await chromium.openPage('chrome://extensions/')
+    for (const enabled of [false, true])
+      await chromium.evalIn(
+        extensions,
+        `chrome.management.setEnabled('${chromium.extensionID}', ${enabled})`
+      )
+    const page = await chromium.openPage(
+      `chrome-extension://${chromium.extensionID}/opts.html`
+    )
+    await waitForBlocked(true, page)
+    expect(await chromium.hasPage('prompt.html')).toBe(false)
+    await chromium.click(page, '#show-question')
+    await chromium.evalIn(
+      await attachPrompt(),
+      `document.getElementById('cancel').click()`
+    )
+    await waitForBlocked(false, page)
+  },
+  testTimeoutMillis
+)
+
+/**
+ * whether the options page's dialog blocks it, or undefined until the page
+ * shows, since a click before that lands on nothing.
+ */
+async function isBlocked(
+  page: string = chromium.page
+): Promise<boolean | undefined> {
+  return (await chromium.evalIn(
+    page,
+    `document.body.hasAttribute('data-loading') ? undefined : document.getElementById('waiting').matches(':modal')`
+  )) as boolean | undefined
+}
+
+async function waitForBlocked(
+  want: boolean,
+  page: string = chromium.page
+): Promise<void> {
+  await waitFor(
+    async () => (await isBlocked(page)) === want || undefined,
+    `the options page to be ${want ? 'blocked' : 'unblocked'}`
+  )
+}
 
 test(
   "sync: after Unlink File, Clear Backups…' Cancel and Delete each close " +

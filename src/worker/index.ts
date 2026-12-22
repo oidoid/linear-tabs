@@ -17,7 +17,7 @@ import {Store} from './store.ts'
 import type {Status} from './store.ts'
 import type {Reask, SyncFile} from './sync.ts'
 import {Sync} from './sync.ts'
-import {winTypes, WinWatch} from './windows.ts'
+import {findLostTab, winTypes, WinWatch} from './windows.ts'
 
 /**
  * a worker woken for anything but browser start finishes earlier work after
@@ -29,7 +29,7 @@ const store: Store = Store.open()
 const sync: Sync = new Sync(
   store,
   new ChromeStrip(),
-  {showStatus, openPrompt, showPrompt},
+  {showStatus, openPrompt, showPrompt, refreshPages},
   openFile
 )
 
@@ -178,6 +178,8 @@ async function onMsg(msg: Readonly<Msg>): Promise<void> {
       return await sync.restore(msg.backupID)
     case 'ClearBackups':
       return await sync.clearBackups()
+    case 'ShowQuestion':
+      return await sync.showQuestion()
     case 'ConfirmAnswer':
       await sync.answer(msg.key, msg.ok)
       return await refreshPages()
@@ -233,8 +235,11 @@ async function openPrompt(): Promise<number | undefined> {
 
 async function showPrompt(winID: number, reask: Reask): Promise<boolean> {
   try {
+    const url = browser.runtime.getURL('prompt.html')
+    const win = await browser.windows.get(winID, {populate: true})
+    const lostTabID = findLostTab(win.tabs ?? [], url)
+    if (lostTabID != null) await browser.tabs.update(lostTabID, {url})
     if (reask === 'Focus') await browser.windows.update(winID, {focused: true})
-    else await browser.windows.get(winID)
   } catch {
     // no window with this ID: closed.
     return false
