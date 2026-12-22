@@ -13,6 +13,8 @@ export type Problem =
     }
   /** a failed op or an unexpected error. */
   | {type: 'Failure'; msg: string}
+  /** a `file:` tab refused until "Allow access to file URLs" is on. */
+  | {type: 'FileURL'; msg: string}
 
 export type Status = {
   filename: string | undefined

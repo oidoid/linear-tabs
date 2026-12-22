@@ -85,6 +85,43 @@ test(
   }
 )
 
+test(
+  'options: a refused file: tab has one button, which opens the setting, ' +
+    'until its error clears',
+  async () => {
+    const fileURL = {type: 'FileURL', msg: 'No file:///x.'} as const
+    const page = await open({
+      handle: linked().api,
+      status: synced({
+        problems: [fileURL, {type: 'FileURL', msg: 'No file:///y.'}]
+      })
+    })
+    const buttons = [...page.byID('errors').querySelectorAll('button')]
+    expect(buttons.map(button => button.textContent)).toStrictEqual([
+      'Open Details'
+    ])
+    await page.click(buttons[0]!)
+    expect(page.shown).toStrictEqual([
+      'popup chrome://extensions/?id=linear-tabs'
+    ])
+    await page.store.setLocal('status', synced())
+    await page.receive({type: 'Status', status: synced()})
+    expect(page.byID('errors').querySelector('button')).toBeNull()
+    expect(page.byID('no-errors').hidden).toBe(false)
+  }
+)
+
+test('options: other errors have no button', async () => {
+  const page = await open({
+    handle: linked().api,
+    status: synced({
+      problems: [{type: 'Failure', msg: 'CreateTab https://x/: refused'}]
+    })
+  })
+  expect(page.text('errors')).toBe('CreateTab https://x/: refused')
+  expect(page.byID('errors').querySelector('button')).toBeNull()
+})
+
 test('options: the status line follows each status the worker sends', async () => {
   const handle = linked()
   const page = await open({handle: handle.api, status: synced()})

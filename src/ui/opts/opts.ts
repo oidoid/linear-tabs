@@ -423,15 +423,36 @@ function backupDiff(lines: readonly DiffLine[]): HTMLElement {
 function renderErrors(stat: Readonly<Status> | undefined): void {
   const problems = stat?.problems ?? []
   byID('no-errors').hidden = problems.length > 0
+  const firstFileURL = problems.find(problem => problem.type === 'FileURL')
   const list = byID('errors')
   list.replaceChildren(
     ...problems.map(problem => {
       const item = document.createElement('li')
       item.className = 'error'
       item.textContent = formatProblem(problem)
+      // one setting covers every `file:` tab, so one button does.
+      if (problem === firstFileURL) item.append(' ', newDetailsButton())
       return item
     })
   )
+}
+
+/** opens the extension's page in chrome://extensions, which has the setting. */
+function newDetailsButton(): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.textContent = 'Open Details'
+  button.addEventListener(
+    'click',
+    fire(async () => {
+      // a popup, which syncing ignores: a new tab would write the file, and
+      // drop the `file:` line.
+      await browser.windows.create({
+        url: `chrome://extensions/?id=${browser.runtime.id}`,
+        type: 'popup'
+      })
+    })
+  )
+  return button
 }
 
 function formatProblem(problem: Readonly<Problem>): string {
@@ -442,6 +463,7 @@ function formatProblem(problem: Readonly<Problem>): string {
         `${problem.text}`
       )
     case 'Failure':
+    case 'FileURL':
       return problem.msg
   }
 }

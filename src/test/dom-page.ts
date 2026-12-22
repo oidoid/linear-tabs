@@ -22,7 +22,7 @@ export class DOMPage implements Disposable {
   readonly answers: boolean[] = []
   /** every error the page reported as uncaught, eg from a click. */
   readonly errors: unknown[] = []
-  /** each tab and window shown, eg `tab 3`, `win 1`. */
+  /** each tab and window shown, eg `tab 3`, `win 1`, `popup chrome://x/`. */
   readonly shown: string[] = []
   /** tabs and windows closed since, which can't be shown. */
   readonly gone: Set<string> = new Set()
@@ -58,6 +58,7 @@ export class DOMPage implements Disposable {
     spyOn(Store, 'open').mockReturnValue(store as unknown as Store)
     const fakeBrowser = {
       runtime: {
+        id: 'linear-tabs',
         sendMessage: async (msg: Msg) => {
           this.sent.push(structuredClone(msg))
           if (msg.type === 'ConfirmAnswer') await this.#answer(msg.key, msg.ok)
@@ -71,6 +72,10 @@ export class DOMPage implements Disposable {
         update: async (id: number) => await this.#show(`tab ${id}`)
       },
       windows: {
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        create: async (opts: {readonly url: string; readonly type: string}) =>
+          this.shown.push(`${opts.type} ${opts.url}`),
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
         getCurrent: async () => ({id: promptWinID}),

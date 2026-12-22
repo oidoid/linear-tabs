@@ -789,6 +789,23 @@ export class Sync {
   }
 
   /**
+   * clears refused `file:` tabs' errors, once the setting is on. Chromium
+   * reloads the extension as it's turned on, but reports no start.
+   */
+  async clearFileURLProblems(): Promise<void> {
+    await this.#lock.run(async () => {
+      const stat = await this.#store.getLocal('status')
+      if (!stat?.problems.some(isFileURLProblem)) return
+      const next: Status = {
+        ...stat,
+        problems: stat.problems.filter(problem => !isFileURLProblem(problem))
+      }
+      await this.#store.setLocal('status', next)
+      await this.#ui.showStatus(next)
+    })
+  }
+
+  /**
    * browser to file, unless the file changed since the last sync, which
    * leaves the merge to the next focus.
    */
@@ -830,7 +847,12 @@ export class Sync {
         (await this.#store.getSession('commentsByTabID')) ?? new Map(),
         (await this.#store.getSession('gapsByWinID')) ?? new Map()
       )
-      await this.#report('Synced', [])
+      // kept, or opening the options page, a tab itself, would clear it.
+      const stat = await this.#store.getLocal('status')
+      await this.#report(
+        'Synced',
+        stat?.problems.filter(isFileURLProblem) ?? []
+      )
     })
   }
 
@@ -1148,13 +1170,7 @@ export class Sync {
         by
       )
     }
-    await this.#report(
-      'Synced',
-      failures.map(failure => ({
-        type: 'Failure',
-        msg: describeFailure(failure)
-      }))
-    )
+    await this.#report('Synced', failures.map(toProblem))
   }
 
   /**
@@ -1399,7 +1415,11 @@ function toChange(
   return tabs || wins ? {tabs, wins} : undefined
 }
 
-function describeFailure(failure: Readonly<OpFailure>): string {
+function isFileURLProblem(problem: Readonly<Problem>): boolean {
+  return problem.type === 'FileURL'
+}
+
+function toProblem(failure: Readonly<OpFailure>): Problem {
   const op = failure.op
   const url =
     op.type === 'CreateTab'
@@ -1408,11 +1428,16 @@ function describeFailure(failure: Readonly<OpFailure>): string {
         ? op.seed.url
         : undefined
   if (url?.startsWith('file:'))
-    return (
-      `couldn't open ${url}: open chrome://extensions, click Details under ` +
-      `Linear Tabs, and turn on "Allow access to file URLs" (${failure.msg})`
-    )
-  return `${op.type}${url ? ` ${url}` : ''}: ${failure.msg}`
+    return {
+      type: 'FileURL',
+      msg:
+        `couldn't open ${url}: open chrome://extensions, click Details under ` +
+        `Linear Tabs, and turn on "Allow access to file URLs" (${failure.msg})`
+    }
+  return {
+    type: 'Failure',
+    msg: `${op.type}${url ? ` ${url}` : ''}: ${failure.msg}`
+  }
 }
 
 /**

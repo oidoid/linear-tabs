@@ -3671,13 +3671,70 @@ for (const [name, line] of [
     await env.sync.readFromFile('IfChanged')
     expect(env.status()?.problems).toStrictEqual([
       {
-        type: 'Failure',
+        type: 'FileURL',
         msg:
           "couldn't open file:///x: open chrome://extensions, click Details " +
           'under Linear Tabs, and turn on "Allow access to file URLs" (refused)'
       }
     ])
   })
+
+/** an env whose browser refused this tab. */
+async function refuseTab(url: string): Promise<Env> {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const createTab = env.browser.createTab.bind(env.browser)
+  env.browser.createTab = async (winID, created) => {
+    if (created === url) throw Error('refused')
+    return await createTab(winID, created)
+  }
+  env.file.edit(`https://a/ A\n${url}\n`, Date.now() + 1_000)
+  await env.sync.readFromFile('IfChanged')
+  return env
+}
+
+function problemTypes(env: Readonly<Env>): string[] {
+  return (env.status()?.problems ?? []).map(problem => problem.type)
+}
+
+test('sync: only a refused file: URL points to the setting', async () => {
+  for (const url of ['https://x/', 'javascript:x', 'data:x', 'chrome://x/'])
+    expect(problemTypes(await refuseTab(url))).toStrictEqual(['Failure'])
+})
+
+test(
+  "sync: a refused file: URL's error outlives a browser change, eg opening " +
+    'the options page, and other errors do not',
+  async () => {
+    for (const [url, want] of [
+      ['file:///x', ['FileURL']],
+      ['https://x/', []]
+    ] as const) {
+      const env = await refuseTab(url)
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+      await env.sync.onBrowserEvent()
+      await env.sync.flush()
+      expect(env.file.text).toBe('https://a/ A\nhttps://b/\n')
+      expect(problemTypes(env)).toStrictEqual([...want])
+    }
+  }
+)
+
+test("sync: an edit without the file: line clears a refused one's error", async () => {
+  const env = await refuseTab('file:///x')
+  env.file.edit('https://a/ A\nhttps://b/\n', Date.now() + 2_000)
+  await env.sync.readFromFile('IfChanged')
+  expect(problemTypes(env)).toStrictEqual([])
+})
+
+test("sync: turning the setting on clears refused file: URLs' errors, and no others", async () => {
+  const env = await refuseTab('file:///x')
+  await env.restartWorker().clearFileURLProblems()
+  expect(problemTypes(env)).toStrictEqual([])
+  const other = await refuseTab('https://x/')
+  await other.restartWorker().clearFileURLProblems()
+  expect(problemTypes(other)).toStrictEqual(['Failure'])
+})
 
 /** every tab's ID, in order. */
 function tabIDs(env: Readonly<Env>): number[] {

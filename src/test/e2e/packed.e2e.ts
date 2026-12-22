@@ -33,10 +33,23 @@ test(
       const problems = (await chromium.status())?.problems
       return problems?.length ? problems : undefined
     }, 'the error')
-    expect(problems.map(problem => problem.type)).toStrictEqual(['Failure'])
+    expect(problems.map(problem => problem.type)).toStrictEqual(['FileURL'])
     expect((await chromium.tabs()).flat()).not.toContain(licenseURL)
 
+    // the button's window is a popup, so the file keeps its line.
+    const details = `chrome://extensions/?id=${chromium.extensionID}`
+    await chromium.click(chromium.page, '#errors button')
+    await chromium.attach(details)
+    await chromium.waitForQuiet()
+    expect((await chromium.tabs()).flat()).not.toContain(details)
+    expect(await chromium.readFile()).toContain(licenseURL)
+    await chromium.closePage(details)
+
     await chromium.allowFileURLs()
+    await waitFor(
+      async () => (await chromium.status())?.problems.length === 0 || undefined,
+      'the error to clear'
+    )
     await save(chromium, text)
     await waitFor(
       async () =>
