@@ -25,6 +25,16 @@ export async function restoreApproved(
   await env.answer(-1, true)
 }
 
+/** a Restore's question waiting: a stays, b closes, and c opens. */
+export async function newRestoreEnv(): Promise<Env> {
+  const text = 'https://a/ A\nhttps://b/ B\n'
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  env.backups.push('https://a/ A\nhttps://c/ C\n')
+  await env.sync.restore(0)
+  return env
+}
+
 /** synced once on its own, then switched to manual sync. */
 export async function newManualSyncEnv(
   browserText: string,
