@@ -35,16 +35,32 @@ test(
       const problems = (await chromium.status())?.problems
       return problems?.length ? problems : undefined
     }, 'the error')
-    expect(problems.map(problem => problem.type)).toStrictEqual(['Failure'])
+    expect(problems.map(problem => problem.type)).toStrictEqual(['FileURL'])
     expect((await chromium.tabs()).flat()).not.toContain(licenseURL)
 
+    // paused, so a tab change doesn't write over the line.
+    expect(await chromium.readFile()).toBe(text)
+
+    // the button's window is a popup, which syncing ignores.
+    const details = `chrome://extensions/?id=${chromium.extensionID}`
+    await chromium.click(chromium.page, '#extension-details')
+    await chromium.attach(details)
+    await chromium.waitForQuiet()
+    expect((await chromium.tabs()).flat()).not.toContain(details)
+    await chromium.closePage(details)
+
+    // the reload that turning it on causes resumes, with no other edit.
     await chromium.allowFileURLs()
-    await save(chromium, text)
     await waitFor(
       async () =>
         (await chromium.tabs()).flat().includes(licenseURL) || undefined,
       'the file: tab'
     )
+    await waitFor(
+      async () => (await chromium.status())?.problems.length === 0 || undefined,
+      'the error to clear'
+    )
+    expect(await chromium.readFile()).toContain(licenseURL)
   },
   testTimeoutMillis
 )

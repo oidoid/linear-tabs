@@ -1,6 +1,6 @@
 import type {AskSettings, ChangeOrigin} from '../core/ask.ts'
 import {asksFirst} from '../core/ask.ts'
-import type {Closing, Opening} from '../core/diff.ts'
+import type {Closing, Op, Opening} from '../core/diff.ts'
 import {countMoves, diff, readClosing, readOpening} from '../core/diff.ts'
 import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
@@ -132,13 +132,13 @@ const storedKinds: {
   disableBackups: 'Setting',
   manualSyncOnly: 'Setting',
   status: 'Link',
+  paused: 'Link',
   approval: 'Link',
   syncing: 'Session',
   applying: 'Session',
   dirty: 'Session',
   lastEventAt: 'Session',
   lastWriteAt: 'Session',
-  paused: 'Session',
   pendingConfirm: 'Session',
   promptWinID: 'Session',
   commentsByTabID: 'Session',
@@ -301,10 +301,10 @@ export class Sync {
         'commentsByTabID',
         'gapsByWinID',
         'urlsByTabID',
-        'paused',
         'pendingConfirm'
       ] as const)
         await this.#store.setSession(key, undefined)
+      await this.#store.setLocal('paused', undefined)
       // the last file's text is no base for this one's.
       await this.#store.setLocal('rawBase', undefined)
       const file = await this.#accessFile()
@@ -354,9 +354,24 @@ export class Sync {
     const parsed = parse(backup.text)
     const doc = parsed.type === 'Doc' ? parsed : undefined
     const snap = await this.#strip.querySnap()
+    const ops = doc ? diff(snap, doc) : []
+    const refusedURLs = await this.#readRefusedURLs(ops)
+    if (refusedURLs.length) {
+      const stat = await this.#store.getLocal('status')
+      return await this.#report('NotSynced', [
+        // a pause's own errors stay, since it does.
+        ...(stat?.problems.filter(problem => problem.type !== 'Failure') ?? []),
+        ...refusedURLs.map(url => ({
+          type: 'Failure' as const,
+          msg:
+            `Can't restore the backup, since ${url} can't open until "Allow ` +
+            'access to file URLs" is on. Turn it on with Open Extension ' +
+            'Details, then restore again.'
+        }))
+      ])
+    }
     const closing = doc && readClosing(snap, doc)
     const opening = doc && readOpening(snap, doc)
-    const ops = doc ? diff(snap, doc) : []
     const closingTabIDs = readTabIDs(closing)
     const covered =
       answeredTabIDs != null &&
@@ -777,10 +792,14 @@ export class Sync {
       // asked again, since eg Open File… may have synced meanwhile.
       if (await this.#awaitsStart()) return await this.#readAtStart('Merge')
     }
+    const allowed = await this.#fileURLsAllowed()
     if (await this.#manualSync()) {
       await this.#store.setSession('applying', false)
+      // the refused Read File… is left to press again too.
+      if (allowed) await this.#locked(async () => await this.#unpause())
       return
     }
+    if (allowed) return await this.readFromFile('Force')
     const dirty = await this.#throttle.isDirty()
     if (!this.#worked && (await this.#store.getSession('syncing'))) {
       const applying = (await this.#store.getSession('applying')) === true
@@ -789,6 +808,23 @@ export class Sync {
         return await this.readFromFile('Force')
     }
     if (dirty) await this.#throttle.schedule()
+  }
+
+  /**
+   * whether the setting that paused syncing is on now. turning it on reloads
+   * the extension, but Chromium reports no start.
+   */
+  async #fileURLsAllowed(): Promise<boolean> {
+    const stat = await this.#store.getLocal('status')
+    return (
+      (stat?.problems.some(problem => problem.type === 'FileURL') ?? false) &&
+      (await this.#strip.opensFileURLs())
+    )
+  }
+
+  async #unpause(): Promise<void> {
+    await this.#store.setLocal('paused', undefined)
+    await this.#report('NotSynced', [])
   }
 
   /**
@@ -820,8 +856,8 @@ export class Sync {
       // you return to the browser, not on any browser event, eg a title change,
       // while you're still editing.
       if (changed) return
-      // paused by a parse error: the fix merges in the browser's changes.
-      if (await this.#store.getSession('paused')) return
+      // the fix, or turning the setting on, merges in the browser's changes.
+      if (await this.#store.getLocal('paused')) return
       // not synced since the browser started, so the file wins.
       if ((await this.#store.getLocal('rawBase')) == null)
         return await this.#fromFile(file, current)
@@ -998,7 +1034,7 @@ export class Sync {
       await this.#synced(await file.writeText(text), text)
       await this.#throttle.onWrite()
     }
-    await this.#store.setSession('paused', false)
+    await this.#store.setLocal('paused', undefined)
     await this.#wrote(doc, snap, changes, new Map())
     await this.#report('Synced', [])
   }
@@ -1038,7 +1074,7 @@ export class Sync {
     if (result.type === 'Failed') {
       await this.#dropFileAsk()
       await this.#writeStamp(current.stamp)
-      await this.#store.setSession('paused', true)
+      await this.#store.setLocal('paused', true)
       const lines = current.text.split(/\r?\n/)
       return await this.#report(
         'NotSynced',
@@ -1049,7 +1085,6 @@ export class Sync {
         }))
       )
     }
-    await this.#store.setSession('paused', false)
     const snap = await this.#strip.querySnap()
     const firstApply =
       (await this.#store.getLocal('firstApplyPending')) === true
@@ -1061,6 +1096,22 @@ export class Sync {
     const closing = readClosing(snap, doc)
     const opening = readOpening(snap, doc)
     const ops = diff(snap, doc)
+    const refusedURLs = await this.#readRefusedURLs(ops)
+    if (refusedURLs.length) {
+      await this.#dropFileAsk()
+      await this.#writeStamp(current.stamp)
+      await this.#store.setLocal('paused', true)
+      return await this.#report(
+        'NotSynced',
+        refusedURLs.map(url => ({
+          type: 'FileURL',
+          msg:
+            `Can't open ${url} until "Allow access to file URLs" is on. Turn ` +
+            'it on with Open Extension Details, or remove the line.'
+        }))
+      )
+    }
+    await this.#store.setLocal('paused', undefined)
     // a newly loaded file's first change came from Open File…, a button.
     const origin: ChangeOrigin =
       by !== 'Auto' ? by.origin : firstApply ? 'FirstApply' : 'Edit'
@@ -1168,6 +1219,15 @@ export class Sync {
         msg: describeFailure(failure)
       }))
     )
+  }
+
+  /**
+   * the `file:` URLs that ops would open and Chromium would refuse. asked first,
+   * since by the time it refuses, the rest has applied.
+   */
+  async #readRefusedURLs(ops: readonly Op[]): Promise<string[]> {
+    const urls = readFileURLs(ops)
+    return urls.length && !(await this.#strip.opensFileURLs()) ? urls : []
   }
 
   /**
@@ -1309,7 +1369,7 @@ export class Sync {
 
   /**
    * whether a browser start never got to the file, eg its worker was stopped.
-   * a file's question or a parse error means it did. manual sync keeps no base, so
+   * a file's question or a pause means it did. manual sync keeps no base, so
    * there it's whether the file's comments were matched.
    */
   async #awaitsStart(): Promise<boolean> {
@@ -1319,7 +1379,7 @@ export class Sync {
     return (
       (await this.#store.getLocal('rawBase')) == null &&
       fileAskHash(await this.#store.getSession('pendingConfirm')) == null &&
-      !(await this.#store.getSession('paused'))
+      !(await this.#store.getLocal('paused'))
     )
   }
 
@@ -1342,11 +1402,13 @@ export class Sync {
   }
 
   /**
-   * forgets the last session's browser: its text, so the file wins, and an
-   * answer left unused, whose tab IDs mean nothing now.
+   * forgets the last session's browser: its text, so the file wins, a pause,
+   * so it's read again, and an answer left unused, whose tab IDs mean nothing
+   * now.
    */
   async #forgetBrowser(): Promise<void> {
     await this.#store.setLocal('rawBase', undefined)
+    await this.#store.setLocal('paused', undefined)
     await this.#store.setLocal('approval', undefined)
   }
 
@@ -1414,18 +1476,22 @@ function toChange(
 
 function describeFailure(failure: Readonly<OpFailure>): string {
   const op = failure.op
-  const url =
-    op.type === 'CreateTab'
-      ? op.url
-      : op.type === 'CreateWin' && op.seed.type === 'Open'
-        ? op.seed.url
-        : undefined
-  if (url?.startsWith('file:'))
-    return (
-      `couldn't open ${url}: open chrome://extensions, click Details under ` +
-      `Linear Tabs, and turn on "Allow access to file URLs" (${failure.msg})`
-    )
+  const url = readOpenedURL(op)
   return `${op.type}${url ? ` ${url}` : ''}: ${failure.msg}`
+}
+
+/** the `file:` URLs that ops would open. */
+function readFileURLs(ops: readonly Op[]): string[] {
+  return ops
+    .map(readOpenedURL)
+    .filter(url => url != null)
+    .filter(url => url.startsWith('file:'))
+}
+
+function readOpenedURL(op: Readonly<Op>): string | undefined {
+  if (op.type === 'CreateTab') return op.url
+  if (op.type === 'CreateWin' && op.seed.type === 'Open') return op.seed.url
+  return undefined
 }
 
 /**

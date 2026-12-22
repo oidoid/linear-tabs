@@ -583,7 +583,12 @@ export class Chromium {
   async click(session: string, selector: string): Promise<void> {
     const {x, y} = (await this.evalIn(
       session,
-      `(rect => ({x: rect.x + rect.width / 2, y: rect.y + rect.height / 2}))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`
+      `(el => {
+        // a click lands only on what the window shows.
+        el.scrollIntoView({block: 'nearest', behavior: 'instant'})
+        const rect = el.getBoundingClientRect()
+        return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2}
+      })(document.querySelector(${JSON.stringify(selector)}))`
     )) as {x: number; y: number}
     for (const type of ['mousePressed', 'mouseReleased'])
       await this.#send(

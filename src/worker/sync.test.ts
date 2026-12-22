@@ -4304,7 +4304,7 @@ test(
       https://a/ A
       work
       `)
-    expect(env.session.get('paused')).toBeUndefined()
+    expect(env.local.get('paused')).toBeUndefined()
   }
 )
 
@@ -4653,29 +4653,257 @@ test(
   }
 )
 
-for (const [name, line] of [
-  ['a tab', 'file:///x\n'],
-  ['a window', '\nfile:///x\n']
+/** an env whose file: tabs can't open, synced with the file's https://a/. */
+async function refuseFileURLs(): Promise<Env> {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  env.browser.allowsFileURLs = false
+  await env.sync.readFromFile('Force')
+  return env
+}
+
+/** a browser change, and the write it leads to unless syncing is paused. */
+async function openTab(env: Readonly<Env>, url: string): Promise<void> {
+  await env.browser.createTab(env.browser.wins[0]!.id, url)
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+}
+
+const refusedMsg: string =
+  'Can\'t open file:///x until "Allow access to file URLs" is on. Turn it on ' +
+  'with Open Extension Details, or remove the line.'
+
+for (const [name, text] of [
+  [
+    'a tab',
+    tabs`
+      https://b/
+      file:///x
+      `
+  ],
+  [
+    'a window',
+    tabs`
+      https://b/
+
+      file:///x
+      `
+  ]
 ] as const)
-  test(`sync: ${name} refused for a file: URL says where the setting is`, async () => {
-    const env = new Env('https://a/ A\n', 'https://a/ A\n')
-    await env.sync.readFromFile('Force')
-    const refuse = (): never => {
-      throw Error('refused')
-    }
-    env.browser.createTab = refuse
-    env.browser.createWin = refuse
-    env.file.edit(`https://a/ A\n${line}`, Date.now() + 1_000)
+  test(`sync: ${name} for a file: URL that can't open pauses, changing neither side`, async () => {
+    const env = await refuseFileURLs()
+    // the https: tab beside it waits too, so nothing half applies.
+    env.file.edit(text, Date.now() + 1_000)
     await env.sync.readFromFile('IfChanged')
     expect(env.status()?.problems).toStrictEqual([
-      {
-        type: 'Failure',
-        msg:
-          "couldn't open file:///x: open chrome://extensions, click Details " +
-          'under Linear Tabs, and turn on "Allow access to file URLs" (refused)'
-      }
+      {type: 'FileURL', msg: refusedMsg}
     ])
+    expect(env.urls()).toStrictEqual(['https://a/'])
+    await openTab(env, 'https://c/')
+    expect(env.file.text).toBe(text)
+    expect(env.status()?.problems).toHaveLength(1)
   })
+
+test('sync: a file: tab already open syncs with the setting off', async () => {
+  const env = await refuseFileURLs()
+  await openTab(env, 'file:///x')
+  expect(env.file.text).toBe(tabs`
+    https://a/ A
+    file:///x
+    `)
+  env.file.edit(
+    tabs`
+      file:///x
+      https://a/ A
+      `,
+    Date.now() + 1_000
+  )
+  await env.sync.readFromFile('IfChanged')
+  expect(env.status()?.problems).toStrictEqual([])
+  expect(env.urls()).toStrictEqual(['file:///x', 'https://a/'])
+})
+
+test("sync: removing a file: line that can't open resumes, merging both sides", async () => {
+  const env = await refuseFileURLs()
+  env.file.edit(
+    tabs`
+      https://a/ A
+      file:///x
+      `,
+    Date.now() + 1_000
+  )
+  await env.sync.readFromFile('IfChanged')
+  await openTab(env, 'https://c/')
+  env.file.edit(
+    tabs`
+      https://b/
+      https://a/ A
+      `,
+    Date.now() + 2_000
+  )
+  await env.sync.readFromFile('IfChanged')
+  expect(env.status()?.problems).toStrictEqual([])
+  expect(env.urls()).toStrictEqual(['https://b/', 'https://a/', 'https://c/'])
+  expect(env.file.text).toBe(tabs`
+    https://b/
+    https://a/ A
+    https://c/
+    `)
+})
+
+for (const session of ['kept', 'cleared'] as const)
+  test(
+    'sync: turning on the setting for file: tabs reloads with no start, then ' +
+      `opens them and merges, session ${session}`,
+    async () => {
+      const env = await refuseFileURLs()
+      env.file.edit(
+        tabs`
+          https://a/ A
+          file:///x
+          `,
+        Date.now() + 1_000
+      )
+      await env.sync.readFromFile('IfChanged')
+      if (session === 'cleared') env.session.clear()
+      env.browser.allowsFileURLs = true
+      const worker = env.restartWorker()
+      // a browser change before resume() mustn't overwrite the file.
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+      await worker.onBrowserEvent()
+      await worker.flush()
+      expect(env.file.text).toBe(tabs`
+        https://a/ A
+        file:///x
+        `)
+      await worker.resume()
+      expect(env.status()?.problems).toStrictEqual([])
+      expect(env.urls().toSorted()).toStrictEqual([
+        'file:///x',
+        'https://a/',
+        'https://c/'
+      ])
+      expect(env.file.text).toContain('file:///x\n')
+      expect(env.file.text).toContain('https://c/\n')
+    }
+  )
+
+test('sync: a worker restart with the setting still off stays paused on a file: line', async () => {
+  const env = await refuseFileURLs()
+  env.file.edit(
+    tabs`
+      https://a/ A
+      file:///x
+      `,
+    Date.now() + 1_000
+  )
+  await env.sync.readFromFile('IfChanged')
+  await env.restartWorker().resume()
+  await openTab(env, 'https://c/')
+  expect(env.file.text).toBe(tabs`
+    https://a/ A
+    file:///x
+    `)
+  expect(env.status()?.problems).toStrictEqual([
+    {type: 'FileURL', msg: refusedMsg}
+  ])
+})
+
+test(
+  "sync: turning on the setting for file: tabs, which can drop the file's " +
+    'access too, opens them once Open File… regains it',
+  async () => {
+    const env = await refuseFileURLs()
+    const text = tabs`
+      https://a/ A
+      file:///x
+      `
+    env.file.edit(text, Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    env.session.clear()
+    env.browser.allowsFileURLs = true
+    env.file.access = false
+    const worker = env.restartWorker()
+    await worker.resume()
+    env.file.access = true
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+    await worker.onBrowserEvent()
+    await worker.flush()
+    expect(env.file.text).toBe(text)
+    await worker.regranted()
+    expect(env.urls()).toContain('file:///x')
+    expect(env.urls()).toContain('https://c/')
+    expect(env.status()?.problems).toStrictEqual([])
+  }
+)
+
+test("sync: a browser start pauses on a file: line that can't open, and the setting resumes it", async () => {
+  const env = await refuseFileURLs()
+  await openTab(env, 'file:///x')
+  const text = env.file.text
+  env.browser.wins = []
+  env.browser.add('chrome://newtab/\n', false)
+  await env.startBrowser()
+  expect(env.urls()).toStrictEqual(['chrome://newtab/'])
+  expect(env.file.text).toBe(text)
+  expect(env.status()?.problems).toStrictEqual([
+    {type: 'FileURL', msg: refusedMsg}
+  ])
+  env.browser.allowsFileURLs = true
+  await env.restartWorker().resume()
+  expect(env.urls()).toStrictEqual(['https://a/', 'file:///x'])
+  expect(env.status()?.problems).toStrictEqual([])
+})
+
+test("sync: Restore… of a backup with a file: line that can't open asks and changes nothing", async () => {
+  const env = await refuseFileURLs()
+  env.backups.push('file:///x\n')
+  await env.sync.restore(0)
+  expect(env.asked).toStrictEqual([])
+  expect(env.file.text).toBe('https://a/ A\n')
+  expect(env.urls()).toStrictEqual(['https://a/'])
+  expect(env.backups).toStrictEqual(['file:///x\n'])
+  expect(env.status()?.problems).toStrictEqual([
+    {
+      type: 'Failure',
+      msg:
+        "Can't restore the backup, since file:///x can't open until \"Allow " +
+        'access to file URLs" is on. Turn it on with Open Extension Details, ' +
+        'then restore again.'
+    }
+  ])
+  // nothing paused, so syncing goes on.
+  await openTab(env, 'https://c/')
+  expect(env.file.text).toBe(tabs`
+    https://a/ A
+    https://c/
+    `)
+})
+
+test("sync: Read File… with a file: line that can't open asks and changes nothing, until the setting is on", async () => {
+  const env = await refuseFileURLs()
+  env.local.set('manualSyncOnly', true)
+  env.file.edit(
+    tabs`
+      https://b/
+      file:///x
+      `,
+    Date.now() + 1_000
+  )
+  await env.sync.read()
+  expect(env.asked).toStrictEqual([])
+  expect(env.urls()).toStrictEqual(['https://a/'])
+  expect(env.status()?.problems).toStrictEqual([
+    {type: 'FileURL', msg: refusedMsg}
+  ])
+  env.browser.allowsFileURLs = true
+  const worker = env.restartWorker()
+  await worker.resume()
+  // manual sync still waits for the button.
+  expect(env.urls()).toStrictEqual(['https://a/'])
+  expect(env.status()?.problems).toStrictEqual([])
+  await worker.read()
+  expect(env.asked).toHaveLength(1)
+})
 
 /** every tab's ID, in order. */
 function tabIDs(env: Readonly<Env>): number[] {
