@@ -1076,6 +1076,57 @@ test(
 )
 
 test(
+  'sync: Restore… asks again on Apply about a tab opened since, not one ' +
+    'only retitled',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://b.test/'))
+    await chromium.waitForQuiet()
+    await waitFor(async () => (await backupRows()) > 0 || undefined, 'a backup')
+    // the newest backup from before b.test was written.
+    const backupID = (await backups()).findLast(
+      backup => !backup.text.includes('https://b.test/')
+    )?.id
+    await chromium.evalPage(
+      `document.querySelector('#backups [aria-controls="backup-detail-${backupID}"]').closest('tr').querySelectorAll('button')[2].click()`
+    )
+    const confirm = await attachPrompt()
+    expect((await confirmText(confirm)).label).toBe('Changes · Closes 1 tab')
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://new.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://new.test/'))
+    await chromium.waitForQuiet()
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitFor(
+      async () =>
+        (await confirmText(confirm)).label === 'Changes · Closes 2 tabs' ||
+        undefined,
+      'the question to list the new tab'
+    )
+    expect((await chromium.tabs()).flat()).toContain('https://new.test/')
+    const tab = await chromium.attach('https://b.test/')
+    await chromium.evalIn(
+      tab,
+      `setInterval(() => (document.title = String(performance.now())), 20) && true`
+    )
+    // its buttons are on again for the new question.
+    await attachPrompt()
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    await waitForTabs([['https://a.test/']])
+    await waitFor(
+      async () => !(await chromium.hasPage('prompt.html')) || undefined,
+      'the prompt window to close'
+    )
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: a tab opened just before a reload survives it and reaches the file',
   async () => {
     await pick('https://a.test/ A\n')

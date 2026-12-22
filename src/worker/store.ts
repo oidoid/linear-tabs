@@ -174,7 +174,10 @@ export type Confirmation = {
   /** when the file was just loaded, which lists every change. */
   firstApply: FirstApply | undefined
   origin: ConfirmOrigin
-  /** the browser tabs listed as closing, which an approval may close. */
+  /**
+   * the browser tabs listed as closing, which an approval may close, with any
+   * listed by the Restore… question this one replaced on Apply.
+   */
   closingTabIDs: number[]
 }
 
