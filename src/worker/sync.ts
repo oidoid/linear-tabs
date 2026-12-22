@@ -670,7 +670,7 @@ export class Sync {
       await cleared
       // before the wait, so whatever syncs first takes the file whole, eg Open
       // File… regaining access, or the next worker if this one is stopped.
-      if (kind === 'Startup') await this.#store.setLocal('rawBase', undefined)
+      if (kind === 'Startup') await this.#forgetBrowser()
       manualSync = await this.#manualSync()
       if (kind !== 'Install' || manualSync) await this.#settle()
     } finally {
@@ -979,11 +979,16 @@ export class Sync {
     // so a later read, eg the answer to this one's question, takes the file
     // whole too, until a sync sets a new base.
     if (sides === 'FileWins') await this.#store.setLocal('rawBase', undefined)
+    // in manual sync, an answer counts only for the read it answered.
+    const approval =
+      by === 'Auto' ? await this.#store.getLocal('approval') : by.approved
     let result = parse(current.text)
     // a parse error, or a read that would close tabs, counts only once the
     // file holds still: an editor that truncates, then writes, may be caught
-    // between, and an empty or half-written file often parses.
+    // between, and an empty or half-written file often parses. text already
+    // answered for is whole, which leaves a tab less time to open after Apply.
     for (let i = 0; i < maxParseRechecks; i++) {
+      if (approval?.hash === current.stamp.hash) break
       if (!needsRecheck(result, await this.#strip.querySnap())) break
       await new Promise(resolve =>
         setTimeout(resolve, this.#parseRecheckMillis)
@@ -1021,22 +1026,23 @@ export class Sync {
     // a newly loaded file's first change came from Open File…, a button.
     const origin: ChangeOrigin =
       by !== 'Auto' ? by.origin : firstApply ? 'FirstApply' : 'Edit'
-    // in manual sync, an answer counts only for the read it answered.
-    const approval =
-      by === 'Auto' ? await this.#store.getLocal('approval') : by.approved
     // an answer covers only the tabs it listed closing, not one opened since.
     const approved = isApproved(approval, current.stamp.hash, closing)
+    const answeredTabIDs =
+      approval?.hash === current.stamp.hash ? approval.closingTabIDs : undefined
     if (
-      asksFirst(
-        origin,
-        {
-          closing: countChange(closing),
-          opening: countChange(opening),
-          ops: ops.length
-        },
-        await this.#askSettings()
-      ) &&
-      !approved
+      !approved &&
+      // an answer that missed a tab asks again, however little is left to do.
+      (answeredTabIDs ||
+        asksFirst(
+          origin,
+          {
+            closing: countChange(closing),
+            opening: countChange(opening),
+            ops: ops.length
+          },
+          await this.#askSettings()
+        ))
     ) {
       // the stamp isn't saved, so nothing else reads the file as done.
       const confirmation: Confirmation = {
@@ -1050,7 +1056,10 @@ export class Sync {
             ? undefined
             : {filename: file.name, ...readOtherChanges(snap, doc, ops)},
         origin: {type: origin, filename: file.name},
-        closingTabIDs: readTabIDs(closing)
+        // with those answered for, as in #askRestore().
+        closingTabIDs: [
+          ...new Set([...(answeredTabIDs ?? []), ...readTabIDs(closing)])
+        ]
       }
       this.#askedStamp = current.stamp
       return await this.#ask(confirmation, reask)
@@ -1246,7 +1255,16 @@ export class Sync {
     const snap = await this.#strip.querySnap()
     if (!isNewBrowser({urlsByTabID, gapsByWinID}, snap)) return
     for (const key of sessionKeys) await this.#store.setSession(key, undefined)
+    await this.#forgetBrowser()
+  }
+
+  /**
+   * forgets the last session's browser: its text, so the file wins, and an
+   * answer left unused, whose tab IDs mean nothing now.
+   */
+  async #forgetBrowser(): Promise<void> {
     await this.#store.setLocal('rawBase', undefined)
+    await this.#store.setLocal('approval', undefined)
   }
 
   /** forgets the file and its state; the options page shows no file. */
