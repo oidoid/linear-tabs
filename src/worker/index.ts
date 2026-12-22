@@ -39,6 +39,7 @@ const focusPoll: FocusPoll = new FocusPoll({
   autoSyncFile: async () => await sync.autoSyncFile(),
   onFocusChanged: async winID => await sync.onFocusChanged(winID),
   checkFile: async file => await sync.checkFile(file),
+  checkQuestion: async () => await sync.checkQuestion(),
   sleep: async millis =>
     await new Promise(resolve => setTimeout(resolve, millis)),
   reportError

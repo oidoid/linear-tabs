@@ -9,12 +9,17 @@ export type FocusPollDeps = {
   focusedWinID: () => Promise<number>
   /**
    * the file sync runs on by itself: linked and allowed, outside manual sync.
-   * polling stops once there's none.
+   * once there's none, polling goes on only while `checkQuestion()` says so.
    */
   autoSyncFile: () => Promise<SyncFile | undefined>
   onFocusChanged: (winID: number) => Promise<void>
   /** reads the file if a save landed since the last sync. */
   checkFile: (file: Readonly<SyncFile>) => Promise<void>
+  /**
+   * in manual sync, updates Read File…'s waiting question if a save landed
+   * since. false when none waits.
+   */
+  checkQuestion: () => Promise<boolean>
   sleep: (millis: number) => Promise<void>
   /** an error polling survives, eg a failed stat. */
   reportError: (err: unknown) => void
@@ -60,6 +65,9 @@ export async function readFocusedWinID(
  * so a save landing just after the return, eg an editor saving as it loses
  * focus, applies too. the event stays as the fast path where it fires.
  *
+ * in manual sync, it polls only while Read File…'s question waits, for a save
+ * its list should show, whichever app has focus.
+ *
  * TODO: delete the poll once Chromium's fix ships, in 162 at the earliest
  * (https://chromium-review.googlesource.com/c/chromium/src/+/9005018).
  */
@@ -87,11 +95,11 @@ export class FocusPoll {
   }
 
   /**
-   * polls until sync stops running on its own, eg on Unlink File. a call
-   * while polling makes the poll check once more before it stops, so sync
-   * turned back on just as it stopped still polls. the next poll finds the
-   * file again, since a call follows each message, which may change it. never
-   * rejects.
+   * polls until sync stops running on its own, eg on Unlink File, and no Read
+   * File… question waits. a call while polling makes the poll check once more
+   * before it stops, so sync turned back on just as it stopped still polls. the
+   * next poll finds the file again, since a call follows each message, which
+   * may change it. never rejects.
    */
   async run(): Promise<void> {
     this.#runs++
@@ -107,8 +115,9 @@ export class FocusPoll {
         while (await this.tick()) await this.#deps.sleep(focusPollMillis)
       }
     } catch (err) {
-      // from autoSyncFile(): whether to poll is unknown, so polling stops
-      // until the next run(), at the latest when the worker starts again.
+      // from autoSyncFile() or checkQuestion(): whether to poll is unknown, so
+      // polling stops until the next run(), at the latest when the worker
+      // starts again.
       this.#deps.reportError(err)
     } finally {
       this.#running = false
@@ -118,12 +127,12 @@ export class FocusPoll {
   /**
    * one poll, while sync runs on its own: a focus change works as the event
    * does; otherwise, with Chromium focused, the file is checked. returns
-   * whether sync runs on its own, so polling goes on. a failed focus query or
-   * check is reported, and polling goes on.
+   * whether sync runs on its own or a question waits, so polling goes on. a
+   * failed focus query or check is reported, and polling goes on.
    */
   async tick(): Promise<boolean> {
     const file = await this.#findFile()
-    if (!file) return false
+    if (!file) return await this.#pollQuestion()
     await this.#lock.run(async () => {
       try {
         const winID = await this.#deps.focusedWinID()
@@ -151,6 +160,15 @@ export class FocusPoll {
       this.#last = now
       await this.#deps.onFocusChanged(now)
     })
+  }
+
+  /** one poll in manual sync. returns whether a question waits. */
+  async #pollQuestion(): Promise<boolean> {
+    if (!(await this.#deps.checkQuestion())) return false
+    // only so the worker stays up: Chromium stops one that calls no extension
+    // API for 30 s, and the store and file aren't one.
+    await this.#deps.focusedWinID()
+    return true
   }
 
   /**

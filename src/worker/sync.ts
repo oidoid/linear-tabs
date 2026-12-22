@@ -70,9 +70,10 @@ export type SyncUI = {
 
 /**
  * whether a read of a file version already asked about focuses its confirm
- * window again, or leaves focus where it is.
+ * window again, or leaves focus where it is. an Update leaves it for a newer
+ * version too, and never closes the question.
  */
-export type Reask = 'Focus' | 'Check'
+export type Reask = 'Focus' | 'Check' | 'Update'
 
 /**
  * what started a read: sync on its own, or manually, by Read File… or turning the
@@ -523,7 +524,8 @@ export class Sync {
       const same =
         pending?.origin.type === confirmation.origin.type &&
         pending.hash === confirmation.hash
-      if (await this.#ui.showPrompt(winID, same ? reask : 'Focus')) return
+      const show = same || reask === 'Update' ? reask : 'Focus'
+      if (await this.#ui.showPrompt(winID, show)) return
       // forgotten before opening another, so if that fails, the gone
       // window's close event cancels nothing.
       await this.#store.setSession('promptWinID', undefined)
@@ -673,6 +675,32 @@ export class Sync {
     if (await this.#manualSync()) return
     // 'Check', since a pending question already shows: polls don't focus it.
     await this.readFromFile('IfChanged', 'Check')
+  }
+
+  /**
+   * in manual sync, has Read File…'s waiting question list a save made since
+   * it was asked, as `FocusPoll` asks each second. returns whether the
+   * question waits, so polling goes on.
+   */
+  async checkQuestion(): Promise<boolean> {
+    if (!(await this.#manualSync())) return false
+    const pending = await this.#readQuestion()
+    const file = pending && (await this.#openFile())
+    if (!file || !(await file.hasAccess())) return false
+    const asked =
+      this.#askedStamp?.hash === pending.hash ? this.#askedStamp : undefined
+    if (!(await readChangedQuietly(file, asked))) return true
+    await this.#locked(async () => {
+      // answered while this waited on the lock.
+      if (!(await this.#readQuestion())) return
+      await this.#readFile(
+        'Force',
+        'Update',
+        {origin: 'Read', approved: undefined},
+        'Merge'
+      )
+    })
+    return true
   }
 
   /**
@@ -849,6 +877,14 @@ export class Sync {
   /** whether a file-side question about this file version waits. */
   async #holds(hash: string): Promise<boolean> {
     return fileAskHash(await this.#store.getSession('pendingConfirm')) === hash
+  }
+
+  /** Read File…'s question, while a window shows it. */
+  async #readQuestion(): Promise<Confirmation | undefined> {
+    const pending = await this.#store.getSession('pendingConfirm')
+    if (pending?.origin.type !== 'Read') return
+    const winID = await this.#store.getSession('promptWinID')
+    return winID == null ? undefined : pending
   }
 
   /** runs work one at a time, recording it so a restarted worker can finish. */
@@ -1036,6 +1072,9 @@ export class Sync {
       result = parse(current.text)
     }
     if (result.type === 'Failed') {
+      // eg saved mid-edit: the question keeps its list until a save parses,
+      // and Apply before then reports the error.
+      if (reask === 'Update') return
       await this.#dropFileAsk()
       await this.#writeStamp(current.stamp)
       await this.#store.setSession('paused', true)

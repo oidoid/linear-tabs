@@ -310,6 +310,7 @@ export class Env {
       autoSyncFile: async () => await this.sync.autoSyncFile(),
       onFocusChanged: async winID => await this.sync.onFocusChanged(winID),
       checkFile: async file => await this.sync.checkFile(file),
+      checkQuestion: async () => await this.sync.checkQuestion(),
       sleep: async () => await Promise.resolve(),
       reportError: err => {
         throw err
