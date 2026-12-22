@@ -112,7 +112,10 @@ export type TabSnap = {
   id: number
   /** normalized. */
   url: string
-  /** written to the file; never used to match. */
+  /**
+   * written to the file; never used to match. empty until the page has one,
+   * so the file keeps the title its line has.
+   */
   title: string
   pinned: boolean
   /** -1 when ungrouped, as Chromium reports it. */
