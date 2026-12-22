@@ -1,4 +1,6 @@
+import {expect, test} from 'bun:test'
 import {example, roundTrip, tabs} from '../test/examples.ts'
+import {parse} from './parse.ts'
 
 example(
   'lines: mixed endings, tab indents, and no final newline',
@@ -159,6 +161,19 @@ https://a.example/ A
 error 1 E1 "group \"Work: Q3\" has no indented tab after it"
 `
 )
+
+for (const row of [
+  {in: 'data:\n', want: {line: 1, code: 'E1'}},
+  {in: 'data:\n  hello\n', want: {line: 2, code: 'E2'}},
+  {in: 'data:\n  \\\n', want: {line: 2, code: 'E2'}},
+  {in: 'data:\n  \n', want: {line: 1, code: 'E1'}},
+  {in: 'data:\n  hello:\n', want: {line: 2, code: 'E2'}}
+] as const)
+  test(`lines-at-indent-0: ${JSON.stringify(row.in)} is ${row.want.code}, not a tab`, () => {
+    const result = parse(row.in)
+    const errs = result.type === 'Failed' ? result.errors : []
+    expect(errs.map(({line, code}) => ({line, code}))).toStrictEqual([row.want])
+  })
 
 example(
   'groups: tabs at indent level 1 and comments deeper',

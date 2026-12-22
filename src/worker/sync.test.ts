@@ -65,6 +65,24 @@ test(
   }
 )
 
+for (const row of [
+  {name: 'a note above its tabs', in: 'Work: Q3\n  note\n  https://a/ A\n'},
+  {name: 'a host with no scheme', in: 'Work: Q3\n  b.test\n  https://a/ A\n'},
+  {name: 'its tab not indented', in: 'Work: Q3\nhttps://a/ A\n'},
+  {name: 'its tab deleted', in: 'Work: Q3\n'}
+] as const)
+  test(`sync: Work: Q3 with ${row.name} pauses, and closes and opens nothing`, async () => {
+    const env = new Env('https://a/ A\n', 'Work: Q3\n  https://a/ A\n')
+    await env.sync.readFromFile('Force')
+    const tabs = env.tabs()
+    expect(tabs).toStrictEqual(['[Work: Q3] https://a/'])
+    env.file.edit(row.in, Date.now() + 1_000)
+    await env.sync.readFromFile('Force')
+    expect(env.tabs()).toStrictEqual(tabs)
+    expect(env.problems()).toHaveLength(1)
+    expect(env.file.text).toBe(row.in)
+  })
+
 test("sync: a newer browser change never overwrites a save that doesn't parse", async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')
