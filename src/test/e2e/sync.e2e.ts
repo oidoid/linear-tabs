@@ -16,14 +16,19 @@ const testTimeoutMillis: number = 60_000
 
 /** a local web server whose paths redirect to `/to`, for the redirect tests. */
 class RedirectServer {
-  readonly #held: PromiseWithResolvers<void> = Promise.withResolvers()
+  #held: PromiseWithResolvers<void> = Promise.withResolvers()
   readonly #server: Bun.Server<undefined> = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch: async req => await this.#answer(new URL(req.url).pathname)
   })
 
-  /** lets the held redirects go. */
+  /** holds `/hold` and the held redirects again, after `release()`. */
+  hold(): void {
+    this.#held = Promise.withResolvers()
+  }
+
+  /** lets the held requests go. */
   release(): void {
     this.#held.resolve()
   }
@@ -60,7 +65,8 @@ class RedirectServer {
           ? `<script>fetch('/hold').then(() => location.replace('/to'))</script>`
           : ''
     return new Response(`<!doctype html><title>T</title>${script}`, {
-      headers: {'Content-Type': 'text/html'}
+      // `no-store`, or a restored tab loads from the cache, not from here.
+      headers: {'Content-Type': 'text/html', 'Cache-Control': 'no-store'}
     })
   }
 }
@@ -107,18 +113,10 @@ test(
         ['https://d.test/']
       ])
     ).toBeTruthy()
-    // titles become the browser's; the rest stays as written.
-    expect(await waitForFile(text => !text.includes(' P\n'))).toEqual([
-      'pin',
-      '  https://p.test/',
-      'https://a.test/',
-      '  a',
-      'work',
-      '  https://b.test/',
-      '  https://c.test/',
-      'https://d.test/'
-    ])
-    expect(await chromium.readFile()).toInclude('\n\n\nhttps://d.test/')
+    // pages that fail to load have no titles, so the file stays as written.
+    await waitForTitles()
+    await settle()
+    expect(await chromium.readFile()).toBe(text)
   },
   testTimeoutMillis
 )
@@ -345,8 +343,7 @@ test(
     await pick('https://a.test/ A\nchrome://newtab/\nchrome://newtab/\n')
     await waitForTabs([['https://a.test/', 'newtab', 'newtab']])
     expect(await tabIDs()).toContain(blankID)
-    // titles arrive after the first write.
-    await waitForFile(text => text.includes(' a.test\n'))
+    await waitForTitles()
     await settle()
     const ids = await tabIDs()
     const text = await chromium.readFile()
@@ -560,6 +557,38 @@ for (const [session, restoreSession] of [
       testTimeoutMillis
     )
 
+test(
+  "restart: a restored tab keeps its file's title until its page has one",
+  async () => {
+    await chromium[Symbol.asyncDispose]()
+    chromium = await Chromium.launch({restoreSession: true})
+    using server = new RedirectServer()
+    server.release()
+    await pick(server.toURLs('/hold\n'))
+    const text = server.toURLs('/hold T\n')
+    await waitForFile(now => now === text)
+    await chromium.waitForQuiet()
+    await chromium.quit()
+    const edited = server.toURLs('/hold My Notes\n')
+    await chromium.editClosed(text, edited)
+    server.hold()
+    await chromium.restart()
+    // past the wait for session restore, and the write after it.
+    await Bun.sleep(settleMillis)
+    await settle()
+    await chromium.waitForQuiet()
+    expect(
+      await chromium.evalWorker(
+        `chrome.tabs.query({url: 'http://127.0.0.1/*'}).then(tabs => tabs.map(tab => tab.title))`
+      )
+    ).toEqual([server.toURLs('/hold').replace('http://', '')])
+    expect(await chromium.readFile()).toBe(edited)
+    server.release()
+    await waitForFile(now => now === text)
+  },
+  testTimeoutMillis
+)
+
 /** the prompt window, once its buttons work. */
 async function attachPrompt(): Promise<string> {
   const confirm = await chromium.attach('prompt.html')
@@ -645,7 +674,7 @@ async function waitForTitles(): Promise<void> {
   )
 }
 
-/** each file line's indent and first word, since headless titles vary. */
+/** each file line's indent and first word. */
 async function waitForFile(done: (text: string) => boolean): Promise<string[]> {
   let text: string
   try {
@@ -705,10 +734,10 @@ test(
       question: 'Open 11 tabs?',
       yes: 'Apply',
       label: 'Changes · Opens 11 tabs',
-      // a reused window's heading is the browser's, whose titles headless sets
-      // to the host.
+      // a reused window's heading is the browser's, whose titles headless leaves
+      // out.
       lines: [
-        '  Window - t0.test',
+        '  Window - https://t0.test/',
         '    https://t0.test/ T',
         ...urls.slice(1).map(url => `+   ${url} T`)
       ]
@@ -743,15 +772,15 @@ test(
     expect(await confirmText(confirm)).toEqual({
       question: 'Close 11 tabs and open 1 window and 1 tab?',
       yes: 'Apply',
-      // closing tabs carry the browser's titles, which headless sets to the
-      // host. a window's heading is named for its active tab, the last one
+      // closing tabs carry the browser's titles, which headless leaves out. a
+      // window's heading is named for its active tab, the last one
       // opened.
       label: 'Changes · Closes 11 tabs · Opens 1 window, 1 tab',
       // context lines are the file's; closing ones, the browser's.
       lines: [
-        '  Window - t11.test',
+        '  Window - https://t11.test/',
         '    https://t0.test/ T',
-        ...urls.slice(1).map(url => `-   ${url} ${new URL(url).host}`),
+        ...urls.slice(1).map(url => `-   ${url}`),
         '+ Window - W',
         '+   https://w.test/ W'
       ]
@@ -774,7 +803,7 @@ test(
       label: 'Changes · Closes 1 tab · Opens 1 tab',
       lines: [
         '  Window - about:blank',
-        '-   about:blank about:blank',
+        '-   about:blank',
         '+   https://a.test/ A'
       ]
     })
@@ -945,7 +974,7 @@ test(
       question: 'Close 1 window and 1 tab?',
       yes: 'Apply',
       label: 'Changes · Closes 1 window, 1 tab',
-      lines: ['- Window - b.test', '-   https://b.test/ b.test']
+      lines: ['- Window - https://b.test/', '-   https://b.test/']
     })
     // the closing window's heading renders as a closing line, tinted and
     // clickable.
@@ -964,7 +993,6 @@ test(
   async () => {
     await pick('https://a.test/ A\n')
     await waitForTabs([['https://a.test/']])
-    // picking rewrote it with the browser's title, which headless leaves out.
     expect(await toggleView()).toInclude('https://a.test/')
     await chromium.evalWorker(
       `chrome.tabs.create({url: 'https://b.test/', active: false})`
@@ -998,15 +1026,12 @@ test(
     await chromium.evalWorker(
       `chrome.tabs.create({url: 'https://b.test/', active: false})`
     )
-    // the confirm lists b.test by the title it loads with, which is written
-    // too.
     await waitForTitles()
-    await waitForFile(text => text.includes('https://b.test/ b.test'))
+    await waitForFile(text => text.includes('https://b.test/'))
     await chromium.waitForQuiet()
     const written = await chromium.readFile()
     await waitFor(async () => (await backupRows()) > 0 || undefined, 'a backup')
-    // the newest backup from before b.test was written. it's not always the
-    // newest: a title loading after the tab's write takes a write of its own.
+    // the newest backup from before b.test was written.
     const backupID = (await backups()).findLast(
       backup => !backup.text.includes('https://b.test/')
     )?.id
@@ -1020,7 +1045,7 @@ test(
     expect(asked.question).toStartWith('Restore the backup from ')
     expect(asked.yes).toBe('Apply')
     expect(asked.label).toBe('Changes · Closes 1 tab')
-    expect(asked.lines.at(-1)).toBe('-   https://b.test/ b.test')
+    expect(asked.lines.at(-1)).toBe('-   https://b.test/')
     await chromium.evalIn(confirm, `document.getElementById('cancel').click()`)
     await waitFor(
       async () => !(await chromium.hasPage('prompt.html')) || undefined,
@@ -1100,8 +1125,10 @@ test(
       pageScrolls: false,
       boxes: [{scrolls: true, wraps: false, textCursor: true, selects: true}]
     })
-    // the newest backup is the file before the browser rewrote it, with the
-    // URL.
+    // the newest backup is the file before this write, with the URL.
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
     await waitFor(async () => (await backupRows()) > 0 || undefined, 'a backup')
     for (const button of [0, 1]) {
       await chromium.evalPage(

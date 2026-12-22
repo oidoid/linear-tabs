@@ -268,10 +268,12 @@ function writeTab(
   prev: {tab: Tab; indentLvl: number} | undefined,
   comments: readonly Comment[] | undefined
 ): Tab {
-  const title = fileTitle(tabSnap.url, tabSnap.title)
+  const same = prev && sameTabURL(prev.tab.url, tabSnap.url)
+  const newTitle = fileTitle(tabSnap.url, tabSnap.title)
+  // a tab with no title yet, eg one still loading, keeps its line's.
+  const title = newTitle || (same ? prev.tab.title : '')
   const indent = unit.repeat(indentLvl)
-  const kept =
-    prev && sameTabURL(prev.tab.url, tabSnap.url) && prev.tab.title === title
+  const kept = same && prev.tab.title === title
   const line: Line = kept
     ? {
         indent: prev.indentLvl === indentLvl ? prev.tab.line.indent : indent,
