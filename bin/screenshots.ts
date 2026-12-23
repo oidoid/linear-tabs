@@ -47,9 +47,7 @@ const pageTitles: {readonly [url: string]: string} = Object.fromEntries(
 await Bun.$`./bin/build.ts`
 await mkdir(outDir, {recursive: true})
 await mkdir(storeDir, {recursive: true})
-// packed, as the store installs it: Chromium turns "Allow access to file URLs"
-// on for an unpacked one, and the options page would show ✓, not ✗.
-await using chromium = await Chromium.launch({packed: true})
+await using chromium = await Chromium.launch()
 chromium.filename = 'weekend.tabs'
 await chromium.servePages(url => pageTitles[url])
 
