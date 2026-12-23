@@ -11,12 +11,14 @@ import {
 import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
+import {withURLs} from '../core/match.ts'
 import {forgetStaleTabs, merge, readSession} from '../core/merge.ts'
 import type {Doc, ParseResult, Snap, Tab, TabStrip} from '../core/model.ts'
 import {isBlank, parse} from '../core/parse.ts'
 import {serialize} from '../core/serialize.ts'
 import {mergeThreeWay} from '../core/three-way.ts'
 import {isNewTab, parseURL} from '../core/url.ts'
+import {ClosedComments} from './closed-comments.ts'
 import {confirmScope} from './confirm-scope.ts'
 import type {FileText} from './file.ts'
 import {hash as hashText} from './file.ts'
@@ -180,6 +182,8 @@ export class Sync {
   readonly #lock: Lock = new Lock()
   /** when browser changes are written. */
   readonly #throttle: Throttle
+  /** in memory only, never stored. */
+  readonly #closedComments: ClosedComments = new ClosedComments()
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
   /**
@@ -304,6 +308,7 @@ export class Sync {
    */
   async switchFile(): Promise<void> {
     await this.#locked(async () => {
+      this.#closedComments.clear()
       // the last file's pause and question don't carry over: a pause would
       // keep browser changes from ever reaching the new file, and Cancel on
       // the old question would unlink the new one.
@@ -435,6 +440,12 @@ export class Sync {
     await this.#locked(async () => await this.#askClear(undefined))
   }
 
+  /** deletes every backup, and forgets closed tabs' comments with them. */
+  async #clearBackups(): Promise<void> {
+    this.#closedComments.clear()
+    await this.#store.clearBackups()
+  }
+
   /**
    * asks to delete every backup, or deletes them when the answer to that
    * same list is in: a backup saved since the question was never listed, so
@@ -451,12 +462,12 @@ export class Sync {
         await this.#askSettings()
       )
     )
-      return await this.#store.clearBackups()
+      return await this.#clearBackups()
     // by the backups' IDs, so an answer to an older list is ignored.
     const hash = await hashText(
       `ClearBackups ${backups.map(backup => backup.id).join(' ')}`
     )
-    if (hash === answeredHash) return await this.#store.clearBackups()
+    if (hash === answeredHash) return await this.#clearBackups()
     const confirmation: Confirmation = {
       hash,
       closing: undefined,
@@ -662,10 +673,9 @@ export class Sync {
     if (winID === noWinID) return await this.#throttle.onFocusLost()
     // a pending confirm is brought back on returning from another app, but
     // not on moving between Chromium windows, as showing a closing line does.
-    await this.readFromFile(
-      'IfChanged',
-      prev == null || prev === noWinID ? 'Focus' : 'Check'
-    )
+    const returned = prev == null || prev === noWinID
+    await this.readFromFile('IfChanged', returned ? 'Focus' : 'Check')
+    if (returned) await this.#finishPaused()
   }
 
   /**
@@ -1029,12 +1039,17 @@ export class Sync {
     if (!file) return
     const current = await file.readText()
     const parsed = parse(current.text)
+    const prev = parsed.type === 'Doc' ? parsed : undefined
     const {changes} = this.#throttle
     const snap = await this.#strip.querySnap()
     const doc = merge(
-      parsed.type === 'Doc' ? parsed : undefined,
+      prev,
       snap,
-      (await this.#store.getSession('commentsByTabID')) ?? new Map(),
+      this.#closedComments.putBack(
+        prev,
+        snap,
+        (await this.#store.getSession('commentsByTabID')) ?? new Map()
+      ),
       (await this.#store.getSession('gapsByWinID')) ?? new Map()
     )
     const text = serialize(doc)
@@ -1069,6 +1084,7 @@ export class Sync {
     else {
       await this.#backup(file.name, current.text)
       await this.#synced(await file.writeText(text), text)
+      if (prev) this.#closedComments.onWrite(prev, doc)
       await this.#throttle.onWrite()
     }
     await this.#store.setLocal('paused', undefined)
@@ -1143,6 +1159,7 @@ export class Sync {
         }))
       )
     }
+    this.#closedComments.onRead(await this.#readBase(), result)
     const snap = await this.#strip.querySnap()
     const firstApply =
       (await this.#store.getLocal('firstApplyPending')) === true
@@ -1267,25 +1284,32 @@ export class Sync {
     if (!applied)
       return await this.#fromFile(file, current, reask, by, sides, restarts + 1)
     const {failures, urlsByTabID} = applied
+    const applySnap = await this.#strip.querySnap()
     if (failures.length) {
       // the browser doesn't match the file, so writing the browser would
-      // undo the edit: the file stays as written, and read, but not synced, so
-      // the next browser start tries it again.
+      // undo the edit: the file stays as written, and read, until the error's
+      // resolved, but not synced, so the next browser start tries it again. the
+      // base is what did apply, so what's left still counts as the file's
+      // change, and a tab opened meanwhile as the browser's.
       await this.#writeStamp(current.stamp)
-      await this.#store.setLocal('rawBase', current.text)
+      await this.#store.setLocal(
+        'rawBase',
+        serialize(readAppliedDoc(doc, applySnap, urlsByTabID))
+      )
       const {changes} = this.#throttle
-      await this.#wrote(
-        doc,
-        await this.#strip.querySnap(),
-        changes,
-        urlsByTabID
+      await this.#wrote(doc, applySnap, changes, urlsByTabID)
+      // in manual sync, there's nothing to pause.
+      const pauses = !(await this.#manualSync())
+      if (pauses) await this.#store.setLocal('paused', true)
+      await this.#report(
+        pauses ? 'NotSynced' : 'Synced',
+        failures.map(failure => ({
+          type: 'Failure',
+          msg: describeFailure(failure)
+        }))
       )
     } else {
-      const session = readSession(
-        doc,
-        await this.#strip.querySnap(),
-        urlsByTabID
-      )
+      const session = readSession(doc, applySnap, urlsByTabID)
       // the browser holds this text now, so a save landing before the write
       // merges against it, and a redirected tab isn't opened again.
       await this.#store.setLocal('rawBase', current.text)
@@ -1299,14 +1323,33 @@ export class Sync {
         session.gapsByWinID,
         by
       )
+      await this.#report('Synced', [])
     }
-    await this.#report(
-      'Synced',
-      failures.map(failure => ({
-        type: 'Failure',
-        msg: describeFailure(failure)
-      }))
-    )
+  }
+
+  /**
+   * a pause no edit would fix, eg by a move refused while you dragged a tab:
+   * finishes the edit, unless that opens a tab. a line that can't open waits
+   * for a save instead, since trying it on each return could open it, eg in
+   * another app, over and over.
+   */
+  async #finishPaused(): Promise<void> {
+    if (!(await this.#store.getLocal('paused'))) return
+    await this.#locked(async () => {
+      // a browser start may have begun meanwhile. it forgets the base, and reads
+      // the file itself once Chromium's restore settles.
+      if (this.#settling > 0) return
+      if ((await this.#store.getLocal('rawBase')) == null) return
+      const file = await this.#accessFile()
+      if (!file) return
+      const current = await file.readText()
+      const result = parse(current.text)
+      if (result.type === 'Failed') return
+      const snap = await this.#strip.querySnap()
+      const {doc} = await this.#mergeBrowser(result, snap)
+      if (diff(snap, doc).some(op => readOpenedURL(op) != null)) return
+      await this.#fromFile(file, current)
+    })
   }
 
   /**
@@ -1338,7 +1381,12 @@ export class Sync {
     const snap = await this.#strip.querySnap()
     // closed since the caller checked.
     if (!snap.wins.length) return await this.#forgetWins(changes)
-    const doc = merge(prev, snap, commentsByTabID, gapsByWinID)
+    const doc = merge(
+      prev,
+      snap,
+      this.#closedComments.putBack(prev, snap, commentsByTabID),
+      gapsByWinID
+    )
     const text = serialize(doc)
     // a save since the read is seen by the next check, never marked read here.
     if (text === read.text) await this.#synced(read.stamp, text)
@@ -1349,6 +1397,8 @@ export class Sync {
       if (await file.readChanged(read.stamp))
         return await this.#fromFile(file, await file.readText(), 'Focus', by)
       await this.#synced(await file.writeText(text), text)
+      const replaced = parse(read.text)
+      if (replaced.type === 'Doc') this.#closedComments.onWrite(replaced, doc)
       await this.#throttle.onWrite()
     }
     await this.#wrote(doc, snap, changes, new Map())
@@ -1383,6 +1433,13 @@ export class Sync {
     await this.#store.setLocal('rawBase', rawText)
   }
 
+  /** the text the file and browser last agreed on. */
+  async #readBase(): Promise<Doc | undefined> {
+    const rawBase = await this.#store.getLocal('rawBase')
+    const base = rawBase == null ? undefined : parse(rawBase)
+    return base?.type === 'Doc' ? base : undefined
+  }
+
   /**
    * the file's doc with the browser's changes since the last sync merged in,
    * and the browser's text to back up when a conflict dropped one of them.
@@ -1394,11 +1451,8 @@ export class Sync {
     snap: Readonly<Snap>
   ): Promise<{doc: Doc; lost: string | undefined}> {
     // no window left isn't every tab closed (see `#keepsFile()`).
-    const rawBase = snap.wins.length
-      ? await this.#store.getLocal('rawBase')
-      : undefined
-    const baseDoc = rawBase == null ? undefined : parse(rawBase)
-    if (baseDoc?.type !== 'Doc') {
+    const baseDoc = snap.wins.length ? await this.#readBase() : undefined
+    if (!baseDoc) {
       const closing = readClosing(snap, fileDoc)
       return {
         doc: fileDoc,
@@ -1410,7 +1464,11 @@ export class Sync {
     const browserDoc = merge(
       baseDoc,
       snap,
-      (await this.#store.getSession('commentsByTabID')) ?? new Map(),
+      this.#closedComments.putBack(
+        baseDoc,
+        snap,
+        (await this.#store.getSession('commentsByTabID')) ?? new Map()
+      ),
       (await this.#store.getSession('gapsByWinID')) ?? new Map()
     )
     const merged = mergeThreeWay(
@@ -1467,6 +1525,8 @@ export class Sync {
     ] as const)
       await this.#store.setSession(key, undefined)
     await this.#store.setLocal('rawBase', undefined)
+    // or the next window's start would wait for the file to be saved.
+    await this.#store.setLocal('paused', undefined)
     await this.#throttle.onSynced(changes)
   }
 
@@ -1511,6 +1571,7 @@ export class Sync {
    * mean nothing now.
    */
   async #forgetBrowser(): Promise<void> {
+    this.#closedComments.clear()
     await this.#store.setLocal('rawBase', undefined)
     await this.#store.setLocal('paused', undefined)
     await this.#store.setLocal('approval', undefined)
@@ -1518,6 +1579,7 @@ export class Sync {
 
   /** forgets the file and its state; the options page shows no file. */
   async #unlink(): Promise<void> {
+    this.#closedComments.clear()
     for (const key of linkLocalKeys) await this.#store.setLocal(key, undefined)
     for (const key of sessionKeys) await this.#store.setSession(key, undefined)
     // clears the badge; the status isn't stored, as at
@@ -1582,6 +1644,29 @@ function describeFailure(failure: Readonly<OpFailure>): string {
   const op = failure.op
   const url = readOpenedURL(op)
   return `${op.type}${url ? ` ${url}` : ''}: ${failure.msg}`
+}
+
+/**
+ * the doc as the browser holds it once an edit partly applied: without the tabs
+ * that didn't open, or any opened by hand meanwhile. urlsByTabID is `apply()`'s.
+ */
+function readAppliedDoc(
+  doc: Readonly<Doc>,
+  snap: Readonly<Snap>,
+  urlsByTabID: ReadonlyMap<number, string>
+): Doc {
+  const applied = withURLs(
+    {
+      ...snap,
+      wins: snap.wins.map(win => ({
+        ...win,
+        tabs: win.tabs.filter(tab => urlsByTabID.has(tab.id))
+      }))
+    },
+    urlsByTabID
+  )
+  const session = readSession(doc, applied, new Map())
+  return merge(doc, applied, session.commentsByTabID, session.gapsByWinID)
 }
 
 /** the `file:` URLs that ops would open. */

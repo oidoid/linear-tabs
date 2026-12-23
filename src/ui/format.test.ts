@@ -34,6 +34,7 @@ for (const [label, state, want] of [
     {
       filename: undefined,
       problems: [],
+      paused: false,
       confirming: false,
       lostAccess: false,
       manualSync: false,
@@ -46,6 +47,7 @@ for (const [label, state, want] of [
     {
       filename: 'linear.tabs',
       problems: [],
+      paused: false,
       confirming: false,
       lostAccess: false,
       manualSync: false,
@@ -66,6 +68,7 @@ for (const [label, state, want] of [
           text: '   x'
         }
       ],
+      paused: true,
       confirming: false,
       lostAccess: false,
       manualSync: false,
@@ -78,6 +81,20 @@ for (const [label, state, want] of [
     {
       filename: 'linear.tabs',
       problems: [{type: 'FileURL', msg: 'No file:///x.'}],
+      paused: true,
+      confirming: false,
+      lostAccess: false,
+      manualSync: false,
+      lastSyncAt: undefined
+    },
+    'linear.tabs paused: fix the errors below.'
+  ],
+  [
+    "paused by a tab that can't open",
+    {
+      filename: 'linear.tabs',
+      problems: [{type: 'Failure', msg: 'CreateTab x: refused'}],
+      paused: true,
       confirming: false,
       lostAccess: false,
       manualSync: false,
@@ -90,6 +107,7 @@ for (const [label, state, want] of [
     {
       filename: 'linear.tabs',
       problems: [],
+      paused: false,
       confirming: true,
       lostAccess: false,
       manualSync: false,
@@ -102,6 +120,7 @@ for (const [label, state, want] of [
     {
       filename: 'linear.tabs',
       problems: [],
+      paused: false,
       confirming: false,
       lostAccess: false,
       manualSync: false,
@@ -122,6 +141,7 @@ for (const [label, state, want] of [
           text: '   x'
         }
       ],
+      paused: true,
       confirming: false,
       lostAccess: false,
       manualSync: false,
@@ -135,6 +155,7 @@ for (const [label, state, want] of [
     {
       filename: 'linear.tabs',
       problems: [{type: 'Failure', msg: "couldn't open"}],
+      paused: false,
       confirming: false,
       lostAccess: false,
       manualSync: false,
@@ -147,6 +168,7 @@ for (const [label, state, want] of [
     {
       filename: 'linear.tabs',
       problems: [{type: 'Failure', msg: "couldn't open"}],
+      paused: false,
       confirming: false,
       lostAccess: false,
       manualSync: false,
@@ -159,6 +181,7 @@ for (const [label, state, want] of [
     {
       filename: 'linear.tabs',
       problems: [],
+      paused: false,
       confirming: false,
       lostAccess: true,
       manualSync: false,
@@ -180,6 +203,7 @@ for (const [label, state, want] of [
           text: '   x'
         }
       ],
+      paused: false,
       confirming: true,
       lostAccess: true,
       manualSync: true,
@@ -240,6 +264,7 @@ test('format: no file picked shows .tabs as plain <code>, not bold', () => {
   const stat = formatFileStatus({
     filename: undefined,
     problems: [],
+    paused: false,
     confirming: false,
     lostAccess: false,
     manualSync: false,
@@ -269,6 +294,7 @@ test('format: lost access names the file in bold, not "No file picked"', () => {
   const stat = formatFileStatus({
     filename: 'linear.tabs',
     problems: [],
+    paused: false,
     confirming: false,
     lostAccess: true,
     manualSync: false,
@@ -682,6 +708,7 @@ test(
     const state = {
       filename: 'linear.tabs',
       problems: [],
+      paused: false,
       confirming: false,
       lostAccess: false,
       manualSync: true
