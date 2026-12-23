@@ -22,7 +22,7 @@ import {
 import {backupDiffLines} from './backup-diff.ts'
 import {unlessCancelled} from './cancel.ts'
 import {HeldHandle} from './held-handle.ts'
-import {linkPicked, openFile, pickerOpts} from './picker.ts'
+import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
 
 const store: Store = Store.open()
 // the page reads the handle only through this, on load and in every render,
@@ -38,10 +38,10 @@ byID('open').addEventListener(
   fire(async () => {
     await unlessCancelled(async () => {
       await openFile(
-        async () => {
-          const [handle] = await globalThis.showOpenFilePicker(pickerOpts)
-          return handle
-        },
+        async () =>
+          await showPicker(
+            async win => (await win.showOpenFilePicker(pickerOpts))[0]
+          ),
         async () => await held.read(),
         async picked => await store.setLocal('handle', picked),
         async msg => {
@@ -60,10 +60,13 @@ byID('create').addEventListener(
   fire(async () => {
     await unlessCancelled(async () => {
       await pick(
-        await globalThis.showSaveFilePicker({
-          ...pickerOpts,
-          suggestedName: 'linear.tabs'
-        })
+        await showPicker(
+          async win =>
+            await win.showSaveFilePicker({
+              ...pickerOpts,
+              suggestedName: 'linear.tabs'
+            })
+        )
       )
     })
   })
@@ -203,6 +206,18 @@ async function readFileText(): Promise<void> {
   pre.scrollTop = scrollTop
   pre.scrollLeft = scrollLeft
   window.scrollTo({top: pageScroll})
+}
+
+/** shows a picker so that Chromium can offer Allow on every visit. */
+async function showPicker(
+  show: (win: Window) => Promise<FileSystemFileHandle>
+): Promise<FileSystemFileHandle> {
+  return await pickStored(
+    byID<HTMLIFrameElement>('picker'),
+    show,
+    async picked => await store.setSession('picked', picked),
+    async () => await store.getSession('picked')
+  )
 }
 
 async function pick(handle: FileSystemFileHandle): Promise<void> {

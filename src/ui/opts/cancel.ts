@@ -13,7 +13,15 @@ export async function unlessCancelled(
   }
 }
 
-/** a DOMException from closing a file picker. */
+/**
+ * a DOMException from closing a file picker. told by name, since the picker's
+ * frame throws its own window's DOMException, which isn't this window's.
+ */
 export function isCancel(err: unknown): boolean {
-  return err instanceof DOMException && err.name === 'AbortError'
+  return (
+    typeof err === 'object' &&
+    err != null &&
+    'name' in err &&
+    err.name === 'AbortError'
+  )
 }

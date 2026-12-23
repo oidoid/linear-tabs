@@ -27,6 +27,16 @@ test('cancel: closing a file picker reports nothing', async () => {
   ).toStrictEqual([])
 })
 
+test("cancel: closing a picker shown by another frame, whose DOMException isn't this window's, reports nothing", async () => {
+  const err = {name: 'AbortError', message: 'The user aborted a request.'}
+  expect(err).not.toBeInstanceOf(DOMException)
+  expect(
+    // a frame's error is no Error of this window's either.
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+    await click(async () => await Promise.reject(err))
+  ).toStrictEqual([])
+})
+
 test('cancel: other errors are still reported', async () => {
   const err = new DOMException('denied', 'NotAllowedError')
   expect(await click(async () => await Promise.reject(err))).toStrictEqual([

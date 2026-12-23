@@ -155,6 +155,7 @@ const storedKinds: {
   lastEventAt: 'Session',
   lastWriteAt: 'Session',
   pendingConfirm: 'Session',
+  picked: 'Session',
   promptWinID: 'Session',
   commentsByTabID: 'Session',
   gapsByWinID: 'Session',

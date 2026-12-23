@@ -24,9 +24,11 @@ interface FileSystemHandle {
   }): Promise<PermissionState>
 }
 
-declare function showOpenFilePicker(
-  options?: FilePickerOptions & {multiple?: false}
-): Promise<[FileSystemFileHandle]>
-declare function showSaveFilePicker(
-  options?: FilePickerOptions & {suggestedName?: string}
-): Promise<FileSystemFileHandle>
+interface Window {
+  showOpenFilePicker(
+    options?: FilePickerOptions & {multiple?: false}
+  ): Promise<[FileSystemFileHandle]>
+  showSaveFilePicker(
+    options?: FilePickerOptions & {suggestedName?: string}
+  ): Promise<FileSystemFileHandle>
+}

@@ -748,14 +748,15 @@ test(
           `${id}${button.disabled ? ' (disabled)' : ''}: ${button.tip}`
       )
     const allow =
-      'Enable "Allow on every visit" if prompted, or syncing stops when this page closes.'
+      'Choose "Allow on every visit" when asked, or syncing stops when this page closes.'
     const open =
       `open: Pick a .tabs file to sync; the browser updates if you confirm. ` +
       `${allow}`
     const openManualSync =
       `open: Pick a .tabs file to link; nothing syncs until Read File… or ` +
       `Write File…. ${allow}`
-    const create = 'create: Make a new .tabs file from your current tabs.'
+    const create =
+      'create: Make a new .tabs file from your current tabs. Choose "Allow on every visit" for it too.'
     // manual sync off: Read File… and Write File… say so, file or not.
     expect(rows(undefined, false)).toStrictEqual([
       open,

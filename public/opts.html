@@ -16,13 +16,14 @@
       <div class="file-buttons">
         <button id="open" aria-describedby="open-tip">Open File…</button>
         <span id="open-tip" class="tip"
-          >Pick a .tabs file to sync; the browser updates if you confirm. Enable
-          "Allow on every visit" if prompted, or syncing stops when this page
+          >Pick a .tabs file to sync; the browser updates if you confirm. Choose
+          "Allow on every visit" when asked, or syncing stops when this page
           closes.</span
         >
         <button id="create" aria-describedby="create-tip">Create File…</button>
         <span id="create-tip" class="tip"
-          >Make a new .tabs file from your current tabs.</span
+          >Make a new .tabs file from your current tabs. Choose "Allow on every
+          visit" for it too.</span
         >
         <button
           id="view"
@@ -159,6 +160,9 @@
         <tbody id="backups"></tbody>
       </table>
     </section>
+
+    <!-- shows the file pickers (src/ui/opts/picker.ts). -->
+    <iframe id="picker" hidden></iframe>
 
     <!-- closedby: Escape can't dismiss it while the question waits. -->
     <dialog

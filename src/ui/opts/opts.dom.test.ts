@@ -503,6 +503,28 @@ test(
   }
 )
 
+test(
+  'options: a pick replaces the frame that showed it and leaves no copy of ' +
+    'the handle, linked or refused',
+  async () => {
+    const page = await open()
+    for (const permission of ['granted', 'denied'] as const)
+      for (const button of ['open', 'create']) {
+        const handle = linked()
+        handle.permission = permission
+        page.pickers({
+          open: async () => await Promise.resolve([handle.api]),
+          save: async () => await Promise.resolve(handle.api)
+        })
+        const frame = page.byID('picker')
+        await page.click(button)
+        expect(frame.isConnected).toBe(false)
+        expect(page.byID('picker').hidden).toBe(true)
+        expect(page.store.session.has('picked')).toBe(false)
+      }
+  }
+)
+
 test('options: Open File… links nothing when write access is denied', async () => {
   const handle = linked()
   handle.permission = 'denied'
