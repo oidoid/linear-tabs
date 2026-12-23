@@ -47,6 +47,15 @@ export class FakeSyncStore implements SyncStore {
     else this.local.set(key, val)
   }
 
+  /** as `Store.linkFile()`; a test may stand in a string for the handle. */
+  // fakes an async API.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async linkFile(handle: unknown): Promise<void> {
+    this.local.set('handle', handle)
+    this.local.set('firstApplyPending', true)
+    this.local.delete('paused')
+  }
+
   // fakes an async API.
   // eslint-disable-next-line @typescript-eslint/require-await
   async getSession<K extends keyof SessionValues>(

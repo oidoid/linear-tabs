@@ -43,6 +43,7 @@ byID('open').addEventListener(
             async win => (await win.showOpenFilePicker(pickerOpts))[0]
           ),
         async () => await held.read(),
+        async picked => await store.linkFile(picked),
         async picked => await store.setLocal('handle', picked),
         async msg => {
           // show the file now; the sync can take a while, eg waiting on a
@@ -224,7 +225,7 @@ async function pick(handle: FileSystemFileHandle): Promise<void> {
   const msg: Msg = {type: 'Picked'}
   await linkPicked(
     handle,
-    async picked => await store.setLocal('handle', picked),
+    async picked => await store.linkFile(picked),
     async () => await sendMsg(msg)
   )
   await render()
