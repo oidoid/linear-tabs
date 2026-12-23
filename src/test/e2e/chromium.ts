@@ -314,6 +314,32 @@ export class Chromium {
     await this.#openOptions()
   }
 
+  /**
+   * reopens the last closed window, eg the last session's, as Ctrl+Shift+T
+   * does, which headless Chromium doesn't handle. through a second extension,
+   * since Linear Tabs doesn't have the permission.
+   */
+  async reopenWin(): Promise<void> {
+    const dir = join(this.#profile, 'restorer')
+    await Bun.write(
+      join(dir, 'manifest.json'),
+      JSON.stringify({
+        manifest_version: 3,
+        name: 'restorer',
+        version: '1',
+        permissions: ['sessions'],
+        background: {service_worker: 'worker.js'}
+      })
+    )
+    await Bun.write(
+      join(dir, 'worker.js'),
+      `chrome.sessions.getRecentlyClosed().then(closed =>
+        chrome.sessions.restore(closed.find(({window}) => window).window.sessionId))`
+    )
+    const rsp = await this.#send('Extensions.loadUnpacked', {path: dir})
+    if (rsp.error) throw Error(rsp.error.message)
+  }
+
   /** opens a page in a new tab and attaches to it. */
   async openPage(url: string): Promise<string> {
     await this.#send('Target.createTarget', {url})

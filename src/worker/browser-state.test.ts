@@ -92,7 +92,9 @@ test(
       Work
         https://c/ C
       `)
-    expect((await apply(doc, new ChromeStrip())).failures).toStrictEqual([])
+    const strip = new ChromeStrip()
+    const start = await strip.querySnap()
+    expect((await apply(doc, strip, start)).failures).toStrictEqual([])
     expect(incognito()).toBe(before)
     expect(chrome.touched).toStrictEqual([])
     const normal = browser.wins.filter(win => !win.incognito)

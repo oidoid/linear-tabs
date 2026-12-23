@@ -19,6 +19,8 @@ import {Chromium, waitFor} from './chromium.ts'
 // chromium.focusUnreported() only what the worker polls.
 const writeTimeoutMillis: number = 15_000
 const testTimeoutMillis: number = 60_000
+/** what `chrome://newtab/` loads in the harness's Chromium. */
+const newTabPage: string = 'chrome://new-tab-page-third-party/'
 
 /** a local web server whose paths redirect to `/to`, for the redirect tests. */
 class RedirectServer {
@@ -705,7 +707,9 @@ for (const [session, restoreSession] of [
   for (const edited of [false, true])
     test(
       `restart: Chromium opening ${session}` +
-        `${edited ? ', the file edited while closed' : ''}, matches the file`,
+        (edited
+          ? ', the file edited while closed, matches the file'
+          : ', the file unchanged, writes the browser'),
       async () => {
         await chromium[Symbol.asyncDispose]()
         chromium = await Chromium.launch({restoreSession})
@@ -783,13 +787,19 @@ for (const [session, restoreSession] of [
                   `
               )
             ]
-          : [
+          : restoreSession
+            ? [
+                [
+                  ['pin /to', '/a', '[work] /to', '[work] /b'],
+                  ['chrome://version/', '/to']
+                ],
+                text
+              ]
+            : // Chromium always brings pinned tabs back.
               [
-                ['pin /to', '/a', '[work] /to', '[work] /b'],
-                ['chrome://version/', '/to']
-              ],
-              text
-            ]
+                [['pin /to', newTabPage]],
+                server.toURLs(`pin\n  /to T\n    one\n${newTabPage} New Tab\n`)
+              ]
         await waitFor(
           async () =>
             Bun.deepEquals(server.toPaths(await chromium.tabs()), wantTabs) ||
@@ -809,36 +819,140 @@ for (const [session, restoreSession] of [
       testTimeoutMillis
     )
 
+for (const edited of [false, true])
+  test(
+    `restart: Open File… allowing the ${edited ? 'edited' : 'unchanged'} ` +
+      `file again ${edited ? 'opens its tabs' : 'writes the browser'}`,
+    async () => {
+      using server = new RedirectServer()
+      const text = server.toURLs(tabs`
+        /a T
+        /b T
+        /to T
+        `)
+      await pickAndQuit(edited ? server.toURLs('/a T\n') : text)
+      if (edited) await chromium.editClosed(server.toURLs('/a T\n'), text)
+      await chromium.restart()
+      // Chromium never drops access to the harness's file, so this fakes it,
+      // before the startup read, which waits for session restore.
+      await chromium.evalWorker(
+        `globalThis.query = FileSystemHandle.prototype.queryPermission; FileSystemHandle.prototype.queryPermission = async () => 'prompt'; 0`
+      )
+      await Bun.sleep(settleMillis * 2)
+      await chromium.evalWorker(
+        `FileSystemHandle.prototype.queryPermission = globalThis.query; 0`
+      )
+      expect(await chromium.readFile()).toBe(text)
+      await chromium.sendMsg({type: 'Regranted'})
+      if (edited) return await expectFileWon(server, text)
+      await waitForFile(now => now === '')
+      expect(await chromium.tabs()).toEqual([[newTabPage]])
+      expect(await backupTexts()).toContain(text)
+    },
+    testTimeoutMillis
+  )
+
 test(
-  'restart: Open File… allowing the file again opens its tabs, rather than ' +
-    'emptying it',
+  'restart: Ctrl+Shift+T after Chromium opens only a new tab page writes the ' +
+    'last tabs again',
   async () => {
     using server = new RedirectServer()
     const text = server.toURLs(tabs`
       /a T
       /b T
-      /to T
+        note
+      work
+        /to T
       `)
     await pickAndQuit(text)
     await chromium.restart()
-    // Chromium never drops access to the harness's file, so this fakes it,
-    // before the startup read, which waits for session restore.
-    await chromium.evalWorker(
-      `globalThis.query = FileSystemHandle.prototype.queryPermission; FileSystemHandle.prototype.queryPermission = async () => 'prompt'; 0`
+    await waitForFile(now => now === '')
+    expect(await backupTexts()).toContain(text)
+    await chromium.reopenWin()
+    // each tab reopens with its comments.
+    await waitForFile(now => now.endsWith(text))
+    await settle()
+    await chromium.waitForQuiet()
+    expect((await chromium.readFile()).endsWith(text)).toBe(true)
+    expect(server.toPaths(await chromium.tabs())).toContainEqual([
+      '/a',
+      '/b',
+      '[work] /to'
+    ])
+  },
+  testTimeoutMillis
+)
+
+test(
+  "restart: Ctrl+Shift+T after an edited file's tabs opened writes them twice, " +
+    'since Chromium opened both',
+  async () => {
+    using server = new RedirectServer()
+    const text = server.toURLs(tabs`
+      /a T
+      /b T
+      `)
+    await pickAndQuit(text)
+    const edited = server.toURLs(tabs`
+      /a T
+      /b T
+      /c T
+      `)
+    await chromium.editClosed(text, edited)
+    await chromium.restart()
+    await waitForFile(now => now === edited)
+    await waitFor(
+      async () => (await chromium.tabs()).flat().length === 3 || undefined,
+      "the file's tabs",
+      writeTimeoutMillis
     )
-    await Bun.sleep(settleMillis * 2)
-    await chromium.evalWorker(
-      `FileSystemHandle.prototype.queryPermission = globalThis.query; 0`
+    await Bun.sleep(settleMillis)
+    await chromium.waitForQuiet()
+    await chromium.reopenWin()
+    const want = `${edited}\n${text}`
+    await waitForFile(now => now === want)
+    await settle()
+    await chromium.waitForQuiet()
+    expect(await chromium.readFile()).toBe(want)
+    expect(server.toPaths(await chromium.tabs()).toSorted()).toEqual([
+      ['/a', '/b'],
+      ['/a', '/b', '/c']
+    ])
+  },
+  testTimeoutMillis
+)
+
+test(
+  'restart: a slow session restore is waited out before the file is written',
+  async () => {
+    using server = new RedirectServer()
+    const paths = ['/0', '/1', '/2', '/3', '/4']
+    const text = server.toURLs(
+      paths.map(path => `${path} T\n  note\n`).join('')
     )
-    await chromium.sendMsg({type: 'Regranted'})
-    await expectFileWon(server, text)
+    await pickAndQuit(text)
+    await chromium.restart()
+    // Chromium's own restore can't be slowed, so these tabs stand in for it:
+    // over twice the settle in all, but never that long apart.
+    for (const path of paths) {
+      await chromium.evalWorker(
+        `chrome.tabs.create({url: ${JSON.stringify(server.toURLs(path))}, active: false}).then(() => 0)`
+      )
+      await Bun.sleep(settleMillis / 2)
+      expect(await chromium.readFile()).toBe(text)
+    }
+    await waitForFile(now => now !== text)
+    await settle()
+    await chromium.waitForQuiet()
+    // the checks above catch an early write; this one, a lost tab or comment.
+    expect((await chromium.readFile()).endsWith(text)).toBe(true)
   },
   testTimeoutMillis
 )
 
 test(
   'restart: a worker stopped while session restore settles leaves the next ' +
-    'one to open the tabs',
+    "one to open an edited file's tabs",
   async () => {
     using server = new RedirectServer()
     const text = server.toURLs(tabs`
@@ -846,7 +960,8 @@ test(
       /b T
       /to T
       `)
-    await pickAndQuit(text)
+    await pickAndQuit(server.toURLs('/a T\n'))
+    await chromium.editClosed(server.toURLs('/a T\n'), text)
     await chromium.restart()
     await chromium.stopWorker()
     // any tab event starts the next one.
@@ -981,48 +1096,51 @@ for (const [other, incognito] of [
   ['a popup', false],
   ['an incognito window', true]
 ] as const)
-  test(
-    `last window: closing it with ${other} open keeps the file, and the next ` +
-      'window opens its tabs again',
-    async () => {
-      using server = new RedirectServer()
-      await allowBigOpens()
-      const text = server.toURLs(tabs`
-        /a T
-          note
-        work
-          /b T
-        `)
-      await pick(text)
-      await waitForFile(now => now === text)
-      await chromium.waitForQuiet()
-      if (incognito) {
+  for (const path of [undefined, '/link'])
+    test(
+      `last window: closing it with ${other} open keeps the file, and the next ` +
+        `window's ${path ? 'link' : 'new tab page'} is written`,
+      async () => {
+        using server = new RedirectServer()
+        await allowBigOpens()
+        const text = server.toURLs(tabs`
+          /a T
+            note
+          work
+            /b T
+          `)
+        await pick(text)
+        await waitForFile(now => now === text)
+        await chromium.waitForQuiet()
+        if (incognito) {
+          await chromium.evalWorker(
+            `chrome.windows.create({incognito: true}).then(() => 0)`
+          )
+          // the harness's own popup.
+          await chromium.closePage('opts.html')
+        }
         await chromium.evalWorker(
-          `chrome.windows.create({incognito: true}).then(() => 0)`
+          `chrome.windows.remove(${await chromium.normalWinID()})`
         )
-        // the harness's own popup.
-        await chromium.closePage('opts.html')
-      }
-      await chromium.evalWorker(
-        `chrome.windows.remove(${await chromium.normalWinID()})`
-      )
-      await settle()
-      expect(await chromium.tabs()).toEqual([])
-      expect(await chromium.readFile()).toBe(text)
-      await chromium.evalWorker(`chrome.windows.create({}).then(() => 0)`)
-      await waitFor(
-        async () =>
-          Bun.deepEquals(server.toPaths(await chromium.tabs()), [
-            ['/a', '[work] /b']
-          ]) || undefined,
-        'the tabs',
-        writeTimeoutMillis
-      )
-      await settle()
-      await waitForFile(now => now === text)
-    },
-    testTimeoutMillis
-  )
+        await settle()
+        expect(await chromium.tabs()).toEqual([])
+        expect(await chromium.readFile()).toBe(text)
+        const url = path && server.toURLs(path)
+        await chromium.evalWorker(
+          `chrome.windows.create(${JSON.stringify({url})}).then(() => 0)`
+        )
+        const want = url ? `${url} T\n` : ''
+        await waitForFile(now => now === want)
+        await settle()
+        expect(await chromium.readFile()).toBe(want)
+        expect(server.toPaths(await chromium.tabs())).toEqual([
+          [path ?? newTabPage]
+        ])
+        // the page it reads them from is closed for incognito.
+        if (!incognito) expect(await backupTexts()).toContain(text)
+      },
+      testTimeoutMillis
+    )
 
 /** the browser and file hold text's tabs, past any late change. */
 async function expectFileWon(
@@ -2245,6 +2363,10 @@ async function backupRows(): Promise<number> {
 }
 
 /** the saved backups, oldest first, as the store keeps them. */
+async function backupTexts(): Promise<string[]> {
+  return (await backups()).map(backup => backup.text)
+}
+
 async function backups(): Promise<{id: number; text: string}[]> {
   return (await chromium.evalPage(`new Promise(resolve => {
     const req = indexedDB.open('linear-tabs')

@@ -24,7 +24,8 @@ test(
             https://b/
             https://a/
             `),
-          browser
+          browser,
+          await browser.querySnap()
         )
       ).failures
     ).toStrictEqual([])
@@ -46,7 +47,8 @@ test(
         https://b/
         https://a/
         `),
-      browser
+      browser,
+      await browser.querySnap()
     )
     expect(failures.length).toBeGreaterThan(0)
     for (const failure of failures) expect(failure.msg).toBe(dragging)
@@ -74,9 +76,10 @@ test(
       }
       return tabID
     }
-    expect((await apply(read('https://c/\n'), browser)).failures).toStrictEqual(
-      []
-    )
+    expect(
+      (await apply(read('https://c/\n'), browser, await browser.querySnap()))
+        .failures
+    ).toStrictEqual([])
     expect(await urls(browser)).toStrictEqual(['https://c/', 'https://user/'])
   }
 )
@@ -144,7 +147,11 @@ for (const [label, file, want] of [
     const browser = FakeBrowser.of('https://a/\n')
     browser.redirects.set('https://r/', 'https://to/')
     browser.redirects.set('https://r2/', 'https://to/')
-    const {failures} = await apply(read(file), browser)
+    const {failures} = await apply(
+      read(file),
+      browser,
+      await browser.querySnap()
+    )
     expect(failures).toStrictEqual([])
     expect(
       browser.wins.map(win =>
@@ -172,7 +179,8 @@ test(
         https://r/
         https://b/
         `),
-      browser
+      browser,
+      await browser.querySnap()
     )
     expect(applied.failures).toStrictEqual([])
     expect(await urls(browser)).toStrictEqual(['https://to/', 'https://b/'])
@@ -203,3 +211,14 @@ async function urls(browser: FakeBrowser): Promise<string[]> {
     win.tabs.map(tab => tab.url)
   )
 }
+
+test("execute: a tab opened since the doc was made isn't closed", async () => {
+  const browser = FakeBrowser.of(tabs`
+    https://a/
+    https://b/
+    `)
+  const start = await browser.querySnap()
+  await browser.createTab(browser.wins[0]!.id, 'https://user/')
+  await apply(read('https://a/\n'), browser, start)
+  expect(await urls(browser)).toStrictEqual(['https://a/', 'https://user/'])
+})

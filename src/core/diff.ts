@@ -383,6 +383,14 @@ export function readOpening(snap: Readonly<Snap>, doc: Readonly<Doc>): Opening {
 }
 
 /**
+ * whether nothing that syncs differs but titles, which a page can change faster
+ * than they can be read.
+ */
+export function isSameTabs(l: Readonly<Snap>, r: Readonly<Snap>): boolean {
+  return tabsKey(l) === tabsKey(r)
+}
+
+/**
  * existing tabs that change place: each that changes window, plus the fewest
  * within a window that must move for the rest to keep their order. opens,
  * closes, and one tab moving past others don't count the others. a confirm
@@ -451,4 +459,14 @@ function indexOf(
     if (i !== -1) return i
   }
   return -1
+}
+
+function tabsKey(snap: Readonly<Snap>): string {
+  return JSON.stringify([
+    snap.wins.map(win => [
+      win.id,
+      win.tabs.map(tab => [tab.id, tab.url, tab.pinned, tab.groupID])
+    ]),
+    snap.groups.map(group => [group.id, group.winID, group.title])
+  ])
 }
