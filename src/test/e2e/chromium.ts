@@ -161,9 +161,19 @@ export class Chromium {
     return this.#profile
   }
 
-  /** quits as the menu's Exit does, so Chromium saves its session. */
+  /**
+   * quits at once, skipping pages' unload handlers, and saves the session as the
+   * menu's Exit does.
+   */
   async quit(): Promise<void> {
-    await this.#send('Browser.close', {})
+    await this.quitBy(async () => {
+      await this.#send('Browser.close', {})
+    })
+  }
+
+  /** quits another way, eg by the menu's Exit, which pages can slow. */
+  async quitBy(quit: () => Promise<void>): Promise<void> {
+    await quit()
     await this.#proc?.exited
     this.#ws?.close()
     await waitForExit(this.#profile)
@@ -179,14 +189,14 @@ export class Chromium {
    * one in the profile holding the text from.
    */
   async editClosed(from: string, to: string): Promise<void> {
-    const dir = join(this.#profile, 'Default', 'File System')
-    for await (const path of new Bun.Glob('**/*').scan({cwd: dir})) {
-      const file = Bun.file(join(dir, path))
-      if ((await file.text()) !== from) continue
-      await file.write(to)
-      return
-    }
+    for (const {file, text} of await this.#closedFiles())
+      if (text === from) return void (await file.write(to))
     throw Error(`no closed file holds ${JSON.stringify(from)}`)
+  }
+
+  /** whether the synced file holds the text while Chromium is closed. */
+  async holdsClosed(want: string): Promise<boolean> {
+    return (await this.#closedFiles()).some(({text}) => text === want)
   }
 
   /** attaches to the first page whose URL ends with the path. */
@@ -823,6 +833,17 @@ export class Chromium {
       responseHeaders: [{name: 'Content-Type', value: 'text/html'}],
       body: new TextEncoder().encode(html).toBase64()
     })
+  }
+
+  /** the profile's stored files, the synced one among them. */
+  async #closedFiles(): Promise<{file: Bun.BunFile; text: string}[]> {
+    const dir = join(this.#profile, 'Default', 'File System')
+    const files = []
+    for await (const path of new Bun.Glob('**/*').scan({cwd: dir})) {
+      const file = Bun.file(join(dir, path))
+      files.push({file, text: await file.text()})
+    }
+    return files
   }
 
   async #start(how: 'Install' | 'Restart'): Promise<void> {

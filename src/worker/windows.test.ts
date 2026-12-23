@@ -18,6 +18,7 @@ function newWatch(opts: {open: WinInfo[]; promptWinID: number | undefined}): {
       await Promise.resolve()
     },
     onTabCreated: () => calls.push('TabCreated'),
+    onWinClosing: () => calls.push('WinClosing'),
     onWinRemoved: async winID => {
       await Promise.resolve()
       if (winID !== opts.promptWinID) return false
@@ -141,6 +142,21 @@ test(
     expect(calls).toStrictEqual([])
     await watch.onWinEvent(normal.id, 'TabCreated')
     expect(calls).toStrictEqual(['TabCreated', 'Change'])
+  }
+)
+
+test(
+  "windows: a window closing is marked, then counts as a change, unless it's " +
+    'ignored',
+  async () => {
+    const {watch, calls} = newWatch({
+      open: [normal, popup],
+      promptWinID: undefined
+    })
+    await watch.onWinEvent(popup.id, 'WinClosing')
+    expect(calls).toStrictEqual([])
+    await watch.onWinEvent(normal.id, 'WinClosing')
+    expect(calls).toStrictEqual(['WinClosing', 'Change'])
   }
 )
 
