@@ -28,7 +28,7 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 >
 > 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device. Linear Tabs reads only the one file you open or create, and ignores incognito windows.
 >
-> Linear Tabs is free and open source. If it helps you, consider sponsoring oidoid: https://github.com/sponsors/oidoid.
+> Linear Tabs is free and open source. If it helps you, consider sponsoring oidoid: https://github.com/sponsors/oidoid. Are you living linear?
 
 **Official URL:** oidoid.com, picked from the list once it's verified in Search Console under the publishing account.
 
@@ -48,8 +48,13 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 
 **Promo video:** the store only takes a YouTube URL. Upload [`docs/linear-tabs-demo.mp4`](../docs/linear-tabs-demo.mp4) to YouTube under the publishing account, with:
 
-- **Title:** Linear Tabs: your tabs, as one plaintext file
-- **Description:** A Chromium extension that mirrors every window, tab, and tab group to a .tabs file, both ways. Install: https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm Source: https://github.com/oidoid/linear-tabs
+- **Title:** `Linear Tabs v<version> Demo`, eg `Linear Tabs v0.1.4 Demo`.
+- **Description:**
+
+  > Linear Tabs is a Chromium extension that mirrors every window, tab, and tab group to a .tabs file, both ways. Are you living linear?
+  >
+  > Install the extension from the Chrome Web Store at https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm or get the source code at https://github.com/oidoid/linear-tabs.
+
 - **Audience:** not made for kids.
 - **License:** Standard YouTube License.
 - **Visibility:** Public.
