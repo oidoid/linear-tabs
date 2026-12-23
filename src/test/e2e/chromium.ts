@@ -848,8 +848,9 @@ export class Chromium {
 
   async #start(how: 'Install' | 'Restart'): Promise<void> {
     const profile = this.#profile
-    // left by the last run, naming its port.
-    await rm(join(profile, 'DevToolsActivePort'), {force: true})
+    // left by the last run, naming its ports.
+    for (const name of ['DevToolsActivePort', 'UIDevToolsActivePort'])
+      await rm(join(profile, name), {force: true})
     this.#proc = Bun.spawn(
       [
         ...newEnvCmd(profile, this.#opts.display),

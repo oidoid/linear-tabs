@@ -715,15 +715,23 @@ test(
     await chromium.waitForQuiet()
     const paths = Array.from({length: 50}, (_, i) => `/${i}`)
     const text = server.toURLs(paths.map(path => `${path} T\n`).join(''))
+    // this worker never hears back from its 20th open, so it stops there and
+    // the reload always cuts it short. the next worker has the real one.
+    await chromium.evalWorker(`{
+      const create = chrome.tabs.create
+      let opens = 0
+      chrome.tabs.create = async opts => {
+        const tab = await create(opts)
+        return ++opens < 20 ? tab : await new Promise(() => {})
+      }
+    }`)
     await chromium.writeFile(text)
     await chromium.resume()
     await waitFor(
-      async () => (await chromium.tabs()).flat().length > 5 || undefined,
+      async () => (await chromium.tabs()).flat().length === 21 || undefined,
       'the first tabs'
     )
     await chromium.reloadExtension()
-    // or the reload came too late to cut it short.
-    expect((await chromium.tabs()).flat().length).toBeLessThan(50)
     await waitFor(
       async () => (await chromium.tabs()).flat().length >= 50 || undefined,
       'the rest',
