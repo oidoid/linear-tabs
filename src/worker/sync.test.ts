@@ -45,6 +45,10 @@ const privateText: string = tabs`
     https://hidden.test/ Hidden
   `
 
+/** as `Env.problems()` shows it. */
+const lostAccess: string =
+  'Failure Chromium dropped access to linear.tabs. Open File… to allow it again.'
+
 test(
   'sync: reading the file opens ' + 'its tabs, then writes back titles',
   async () => {
@@ -2438,6 +2442,90 @@ test(
 )
 
 test(
+  'manual sync: Open File… allowing access again after a restart clears the ' +
+    'lost access error and syncs nothing',
+  async () => {
+    const env = await newManualSyncEnv('https://a/ A\n')
+    const lastSyncAt = env.status()?.lastSyncAt
+    env.file.edit('https://b/ B\n', Date.now() + 1_000)
+    const {writes} = env.file
+    env.file.access = false
+    await env.startBrowser()
+    expect(badgeText(env.status()!)).toBe('1')
+    // refused again: the error still applies.
+    await env.sync.regranted()
+    expect(env.problems()).toStrictEqual([lostAccess])
+    env.file.access = true
+    await env.sync.regranted()
+    expect(env.status()).toStrictEqual({
+      filename: 'linear.tabs',
+      lastSyncAt,
+      problems: []
+    })
+    expect(env.urls()).toStrictEqual(['https://a/'])
+    expect(env.file.text).toBe('https://b/ B\n')
+    expect(env.file.writes).toBe(writes)
+    expect(env.asked).toStrictEqual([])
+  }
+)
+
+test(
+  "manual sync: Open File… allowing access again keeps a pause's errors, and " +
+    'clears only the lost access error',
+  async () => {
+    const env = await newManualSyncEnv('https://a/ A\n')
+    env.file.edit('work\n', Date.now() + 1_000)
+    await env.sync.read()
+    env.file.access = false
+    // twice, which lists the error once.
+    await env.sync.read()
+    await env.sync.read()
+    expect(env.problems()).toStrictEqual([lostAccess, 'Parse 1 E1 work'])
+    env.file.access = true
+    await env.sync.regranted()
+    expect(env.problems()).toStrictEqual(['Parse 1 E1 work'])
+    expect(env.local.get('paused')).toBe(true)
+  }
+)
+
+test(
+  'manual sync: Open File… allowing access again to a file since moved reports ' +
+    'that instead',
+  async () => {
+    const env = await newManualSyncEnv('https://a/ A\n')
+    env.file.access = false
+    await env.startBrowser()
+    env.file.access = true
+    env.file.gone = true
+    await env.sync.regranted()
+    expect(env.problems()).toStrictEqual([
+      'Failure A requested file could not be found.'
+    ])
+  }
+)
+
+test(
+  'manual sync: turning on the setting for file: tabs, which can drop the ' +
+    "file's access too, ends the pause but keeps the lost access error",
+  async () => {
+    const env = await refuseFileURLs()
+    env.local.set('manualSyncOnly', true)
+    env.file.edit('file:///x\n', Date.now() + 1_000)
+    await env.sync.read()
+    env.file.access = false
+    await env.sync.read()
+    env.browser.allowsFileURLs = true
+    await env.restartWorker().resume()
+    expect(env.problems()).toStrictEqual([lostAccess])
+    expect(env.local.get('paused')).toBeUndefined()
+    env.file.access = true
+    await env.sync.regranted()
+    expect(env.problems()).toStrictEqual([])
+    expect(env.urls()).toStrictEqual(['https://a/'])
+  }
+)
+
+test(
   'manual sync: Read always asks, even with no changes; Cancel changes ' +
     'nothing; Apply makes the browser match',
   async () => {
@@ -3337,10 +3425,7 @@ test(
     await env.sync.readFromFile('Force')
     env.file.access = false
     await env.poll.run()
-    expect(env.problems()).toStrictEqual([
-      'Failure Chromium dropped access to linear.tabs. Open File… to allow it ' +
-        'again.'
-    ])
+    expect(env.problems()).toStrictEqual([lostAccess])
   }
 )
 
@@ -4921,11 +5006,15 @@ test(
   'lostAccessStatus(): lost file access is a problem, so the badge shows ' +
     'syncing stopped',
   () => {
-    const stat = lostAccessStatus('linear.tabs', {
-      filename: 'linear.tabs',
-      lastSyncAt: 5,
-      problems: []
-    })
+    const stat = lostAccessStatus(
+      'linear.tabs',
+      {
+        filename: 'linear.tabs',
+        lastSyncAt: 5,
+        problems: [{type: 'Failure', msg: 'old'}]
+      },
+      false
+    )
     expect(stat.filename).toBeUndefined()
     expect(stat.lastSyncAt).toBe(5)
     expect(badgeText(stat)).toBe('1')
