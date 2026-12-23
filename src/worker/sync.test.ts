@@ -4007,6 +4007,24 @@ test('sync: a file cut short while opening closes a tab opened by hand since, wi
   expect(env.backups.at(-1)).toContain('https://new/')
 })
 
+test('sync: a tab redirected before its file was cut short opens again, once', async () => {
+  const env = new Env(toText(1), toText(1))
+  await env.sync.readFromFile('Force')
+  env.browser.redirects.set('https://t1/', 'https://to/')
+  env.file.edit(toText(6), Date.now() + 1_000)
+  await dieAfterOpeningTwo(
+    env,
+    async () => await env.sync.readFromFile('IfChanged')
+  )
+  const redirected = env.browser.wins[0]!.tabs[1]!
+  expect(redirected.url).toBe('https://to/')
+  await restartWorkerWith(env, 'a reload')
+  const want = toURLs(6).with(1, 'https://to/')
+  expect(env.urls()).toStrictEqual(want)
+  expect(readURLs(env.file.text)).toStrictEqual(want)
+  expect(tabIDs(env)).not.toContain(redirected.id)
+})
+
 test("sync: a reload finishes restoring the file's own text, rather than writing what opened", async () => {
   const text = toText(6)
   const env = new Env(text, text)
