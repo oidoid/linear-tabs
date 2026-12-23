@@ -1440,9 +1440,9 @@ export class Sync {
 
   /**
    * whether a browser start never got to the file, eg its worker was stopped,
-   * or a file was only half applied.
-   * a file's question or a pause means it did. manual sync keeps no base, so
-   * there it's whether the file's comments were matched.
+   * or a file was only half applied. a file's question or a pause means it did.
+   * manual sync keeps no base, so there it's whether the file's comments were
+   * matched.
    */
   async #awaitsStart(): Promise<boolean> {
     if (!(await this.#openFile())) return false

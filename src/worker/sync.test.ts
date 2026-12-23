@@ -4007,6 +4007,20 @@ test('sync: a file cut short while opening closes a tab opened by hand since, wi
   expect(env.backups.at(-1)).toContain('https://new/')
 })
 
+test("sync: a reload finishes restoring the file's own text, rather than writing what opened", async () => {
+  const text = toText(6)
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  // closed, and not written yet.
+  const [, ...rest] = env.browser.wins[0]!.tabs
+  await env.browser.closeTabs(rest.map(tab => tab.id))
+  env.backups.push(text)
+  await dieAfterOpeningTwo(env, async () => await restoreApproved(env, 0))
+  await restartWorkerWith(env, 'a reload')
+  expect(env.urls()).toStrictEqual(toURLs(6))
+  expect(env.file.text).toBe(text)
+})
+
 test('sync: a big file cut short while opening asks again only over a tab opened by hand since', async () => {
   for (const byHand of [false, true]) {
     const {env} = await cutOpeningShort(30)
@@ -5592,6 +5606,19 @@ async function cutOpeningShort(
   await env.sync.readFromFile('Force')
   const text = toText(count)
   env.file.edit(text, Date.now() + 1_000)
+  await dieAfterOpeningTwo(env, async () => {
+    await env.sync.readFromFile('IfChanged')
+    if (env.asked.length) await env.answer(-1, true)
+  })
+  expect(env.urls()).toStrictEqual(toURLs(3))
+  return {env, text}
+}
+
+/** runs work until its worker dies, two tabs opened and a third under way. */
+async function dieAfterOpeningTwo(
+  env: Readonly<Env>,
+  work: () => Promise<void>
+): Promise<void> {
   const createTab = env.browser.createTab.bind(env.browser)
   const died = Promise.withResolvers<void>()
   let opened = 0
@@ -5600,14 +5627,9 @@ async function cutOpeningShort(
     died.resolve()
     return await new Promise<never>(() => {})
   }
-  void (async () => {
-    await env.sync.readFromFile('IfChanged')
-    if (env.asked.length) await env.answer(-1, true)
-  })()
+  void work()
   await died.promise
   env.browser.createTab = createTab
-  expect(env.urls()).toStrictEqual(toURLs(3))
-  return {env, text}
 }
 
 /** a new worker, its session cleared, as Chromium reports each. */
