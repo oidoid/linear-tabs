@@ -944,7 +944,7 @@ test(
     await waitForFile(now => now !== text)
     await settle()
     await chromium.waitForQuiet()
-    // the first write had every tab, or a later one would've lost its comment.
+    // the checks above catch an early write; this one, a lost tab or comment.
     expect((await chromium.readFile()).endsWith(text)).toBe(true)
   },
   testTimeoutMillis
