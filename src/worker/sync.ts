@@ -1367,15 +1367,9 @@ export class Sync {
       // file's change, and what the file lacks, eg a tab opened since the last
       // write, as the browser's. doc has both, so each side undoes one.
       await this.#writeStamp(current.stamp)
-      const base = mergeThreeWay(
-        readLines(doc, result),
-        readLines(result, result),
-        readLines(readAppliedDoc(doc, applySnap, urlsByTabID), result)
-      )
-      await this.#store.setLocal(
-        'rawBase',
-        base.lines.map(ln => `${ln}\n`).join('')
-      )
+      const appliedDoc = readAppliedDoc(doc, applySnap, urlsByTabID)
+      const base = mergeDocs(doc, result, appliedDoc)
+      await this.#store.setLocal('rawBase', serialize(base.doc ?? appliedDoc))
       const {changes} = this.#throttle
       await this.#wrote(doc, applySnap, changes, urlsByTabID)
       // in manual sync, there's nothing to pause.
@@ -1553,19 +1547,11 @@ export class Sync {
       ),
       (await this.#store.getSession('gapsByWinID')) ?? new Map()
     )
-    const merged = mergeThreeWay(
-      readLines(baseDoc, fileDoc),
-      readLines(fileDoc, fileDoc),
-      readLines(browserDoc, fileDoc)
-    )
-    const result = parse(merged.lines.map(ln => `${ln}\n`).join(''))
-    // the merge keeps to what parses, but if it ever doesn't, the file wins
-    // whole.
-    if (result.type === 'Failed')
-      return {doc: fileDoc, lost: serialize(browserDoc)}
+    const {doc, lost} = mergeDocs(baseDoc, fileDoc, browserDoc)
+    // if the merge ever doesn't parse, the file wins whole.
     return {
-      doc: {...result, eol: fileDoc.eol, eof: fileDoc.eof},
-      lost: merged.lost.length ? serialize(browserDoc) : undefined
+      doc: doc ?? fileDoc,
+      lost: !doc || lost ? serialize(browserDoc) : undefined
     }
   }
 
@@ -1959,6 +1945,31 @@ function writeScope(doc: Readonly<Doc>): string {
       )
     }))
   })
+}
+
+/**
+ * merges each side's changes since base, in the file's line endings and
+ * final newline. lost is whether a conflict dropped a browser change. the merge
+ * keeps to what parses, so doc is undefined only if it ever doesn't.
+ */
+function mergeDocs(
+  base: Readonly<Doc>,
+  file: Readonly<Doc>,
+  browser: Readonly<Doc>
+): {doc: Doc | undefined; lost: boolean} {
+  const {lines, lost} = mergeThreeWay(
+    readLines(base, file),
+    readLines(file, file),
+    readLines(browser, file)
+  )
+  const result = parse(lines.map(ln => `${ln}\n`).join(''))
+  return {
+    doc:
+      result.type === 'Doc'
+        ? {...result, eol: file.eol, eof: file.eof}
+        : undefined,
+    lost: lost.length > 0
+  }
 }
 
 /** a doc's lines in another's indent, so both sides' lines compare. */

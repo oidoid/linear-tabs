@@ -5989,6 +5989,27 @@ for (const {name, change, want} of [
       expect(env.file.text).toBe(`${want}https://to/\n  new note\n`)
     })
 
+test("sync: a conflict after an edit fails backs up the browser in the file's line endings, indent, and final newline", async () => {
+  const text = ['https://a/ A', 'G', '\thttps://b/ B'].join('\r\n')
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  // eslint-disable-next-line @typescript-eslint/require-await -- fakes an async API.
+  env.browser.createTab = async () => {
+    throw Error('refused')
+  }
+  env.file.edit(`https://bad/\r\n${text}`, Date.now() + 1_000)
+  await env.sync.readFromFile('IfChanged')
+  expect(env.problems()).toHaveLength(1)
+  // both sides send the same tab elsewhere.
+  Object.assign(findTab(env, 'https://b/'), {url: 'https://mine/', title: 'M'})
+  env.file.edit(
+    text.replace('https://b/ B', 'https://a/ A'),
+    Date.now() + 2_000
+  )
+  await env.sync.readFromFile('IfChanged')
+  expect(env.backups).toContain(text.replace('https://b/ B', 'https://mine/ M'))
+})
+
 test('sync: a tab opened just before a refused move stays open as the move finishes', async () => {
   const text = tabs`
     https://a/ A
