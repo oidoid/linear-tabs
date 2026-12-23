@@ -410,7 +410,9 @@ async function waitForOtherWins(want: readonly string[]): Promise<void> {
       'the windows'
     )
   } catch {
-    // shows which is missing.
+    // shows which is missing, or what an extra one is.
+    const wins = `chrome.windows.getAll({populate: true}).then(wins => wins.map(win => [win.type, ...win.tabs.map(tab => tab.url)].join(' ')))`
+    console.error(await chromium.evalPage(wins))
     expect(await otherWins()).toEqual([...want])
   }
 }
