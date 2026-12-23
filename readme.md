@@ -163,7 +163,7 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 
 Releases go to the Chrome Web Store by hand, from the zip `bun run release` makes; nothing uploads to the store automatically.
 
-1. `bun run release <version>`, with a version newer than the highest `v<version>` git tag, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test` and `bun run test:e2e`, writes the version to `package.json` and commits it only once they pass, then builds and zips `public/`, following its links into the build, and the license into `dist/zips/`. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
+1. `bun run release <version>`, with a version newer than the highest `v<version>` git tag, since the store rejects a repeated or older one; without one, it uses `package.json`'s. It checks the version first, runs `bun run test` and `bun run test:e2e` (`--tested=<commit>` skips the latter if it passed on that commit and only docs or release scripts changed since), writes the version to `package.json` and commits it only once they pass, then builds and zips `public/`, following its links into the build, and the license into `dist/zips/`. Then it tags the commit `v<version>`, pushes the commit and tag together, makes a draft GitHub release with the zip, and prints the steps left.
 2. Upload the zip in the [developer dashboard](https://chrome.google.com/webstore/devconsole), under Package, and update the listing and screenshots if they changed.
 3. Submit for review.
 4. Publish the draft GitHub release once the store accepts it.
