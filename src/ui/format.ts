@@ -70,9 +70,9 @@ export const noFileTip: string = 'Open or create a file first.'
 /** the tip of Read File… and Write File… while manual sync is off. */
 export const manualSyncOffTip: string = 'Turn on manual sync to use.'
 
-/** the regrant advice. */
-const regrantTip: string =
-  'Enable "Allow on every visit" if prompted, or syncing stops when this page closes.'
+/** without it, access is only for this visit. */
+const everyVisitTip: string =
+  'Choose "Allow on every visit" when asked, or syncing stops when this page closes.'
 
 /**
  * hover text for each button whose effect isn't obvious, by element ID, or
@@ -170,13 +170,15 @@ export function formatFileButtons(
       disabled: false,
       tip: manualSync
         ? `Pick a .tabs file to link; nothing syncs until Read File… or ` +
-          `Write File…. ${regrantTip}`
+          `Write File…. ${everyVisitTip}`
         : `Pick a .tabs file to sync; the browser updates if you confirm. ` +
-          `${regrantTip}`
+          `${everyVisitTip}`
     },
     create: {
       disabled: false,
-      tip: 'Make a new .tabs file from your current tabs.'
+      tip:
+        'Make a new .tabs file from your current tabs. Choose "Allow on ' +
+        'every visit" for it too.'
     },
     view: needsFile("Show or hide the file's current text."),
     read: manualSyncButton(

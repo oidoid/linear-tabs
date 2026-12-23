@@ -114,8 +114,6 @@ export class DOMPage implements Disposable {
     mock.restore()
     globalThis.reportError = this.#reportError
     delete (globalThis as {browser?: typeof globalThis.browser}).browser
-    delete (globalThis as {showOpenFilePicker?: unknown}).showOpenFilePicker
-    delete (globalThis as {showSaveFilePicker?: unknown}).showSaveFilePicker
   }
 
   byID<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -124,12 +122,12 @@ export class DOMPage implements Disposable {
     return el as T
   }
 
-  /** stands in for the file pickers, which the test types don't declare. */
+  /** stands in for the file pickers, in whichever frame is there to show one. */
   pickers(pickers: Readonly<Pickers>): void {
-    Object.assign(globalThis, {
+    spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue({
       showOpenFilePicker: pickers.open,
       showSaveFilePicker: pickers.save
-    })
+    } as unknown as Window)
   }
 
   /** clicks an element, or the one with this ID, and lets the page settle. */

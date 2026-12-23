@@ -106,6 +106,11 @@ export type SessionValues = {
   /** the big edit waiting on the prompt page. */
   pendingConfirm: Confirmation
   /**
+   * a handle a picker just returned, only until the page loads it back, before
+   * the file is linked (ui/opts/picker.ts pickStored()).
+   */
+  picked: FileSystemFileHandle
+  /**
    * the prompt window the worker opened, so its X cancels even for a worker
    * that never saw it open.
    */

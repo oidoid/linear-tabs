@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {linkPicked, openFile, pickerOpts} from './picker.ts'
+import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
 
 test(
   'picker: .tabs files are named Linear ' + 'Tabs, and All Files stays offered',
@@ -8,6 +8,61 @@ test(
       {description: 'Linear Tabs', accept: {'application/x-tabs': ['.tabs']}}
     ])
     expect(pickerOpts.excludeAcceptAllOption).toBe(false)
+  }
+)
+
+test(
+  'picker: a picked handle is dropped with its frame before its stored copy ' +
+    'loads, so Chromium can offer Allow on every visit',
+  async () => {
+    const steps: string[] = []
+    const picked = {name: 'picked'} as FileSystemFileHandle
+    const loaded = {name: 'loaded'} as FileSystemFileHandle
+    const win = {} as Window
+    const frame = {
+      contentWindow: win,
+      cloneNode: () => 'new frame',
+      replaceWith: (next: string) => void steps.push(`drop for ${next}`)
+    } as unknown as HTMLIFrameElement
+    const pick = async (
+      show: (win: Window) => Promise<FileSystemFileHandle>
+    ): Promise<FileSystemFileHandle> =>
+      await pickStored(
+        frame,
+        show,
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async handle => void steps.push(`store ${handle?.name}`),
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async () => (steps.push('load'), loaded)
+      )
+
+    expect(
+      await pick(async shownIn => {
+        steps.push(shownIn === win ? 'pick in frame' : 'pick elsewhere')
+        return await Promise.resolve(picked)
+      })
+    ).toBe(loaded)
+    expect(steps).toStrictEqual([
+      'pick in frame',
+      'store picked',
+      'drop for new frame',
+      'load',
+      'store undefined'
+    ])
+
+    // closed: the frame stays for the next click.
+    steps.length = 0
+    const closed = new DOMException('The user aborted a request.', 'AbortError')
+    let err: unknown
+    try {
+      await pick(async () => await Promise.reject(closed))
+    } catch (caught) {
+      err = caught
+    }
+    expect(err).toBe(closed)
+    expect(steps).toStrictEqual([])
   }
 )
 

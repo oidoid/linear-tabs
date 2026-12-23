@@ -21,6 +21,33 @@ export const pickerOpts: {
 }
 
 /**
+ * shows a picker in a hidden frame and returns the picked handle as loaded back
+ * from storage, since Chromium offers "Allow on every visit" only for a stored
+ * handle, and only once nothing holds the picked one: the access picking gave
+ * lasts as long as that does, and so does its record of coming from a picker.
+ * replacing the frame drops it at once, where a handle of the page's own would
+ * wait for garbage collection (chrome/browser/file_system_access/
+ * chrome_file_system_access_permission_context.cc,
+ * IsEligibleToUpgradePermissionRequestToRestorePrompt()). the next pick needs
+ * the new frame in place before its click, since only frames there for a click
+ * may show a picker.
+ */
+export async function pickStored(
+  frame: HTMLIFrameElement,
+  showPicker: (win: Window) => Promise<FileSystemFileHandle>,
+  setPicked: (handle: FileSystemFileHandle | undefined) => Promise<void>,
+  readPicked: () => Promise<FileSystemFileHandle | undefined>
+): Promise<FileSystemFileHandle> {
+  // a closed picker throws here and leaves the frame, which holds nothing.
+  await setPicked(await showPicker(frame.contentWindow!))
+  frame.replaceWith(frame.cloneNode())
+  const handle = await readPicked()
+  await setPicked(undefined)
+  if (!handle) throw Error('the picked file was not stored')
+  return handle
+}
+
+/**
  * links a picked file, asking for write access first and storing the handle
  * only once granted. stored earlier, a sync the picker's own focus change
  * starts would find a handle without write access and unlink it before the
@@ -41,13 +68,11 @@ export async function linkPicked(
 /**
  * Open File…: picks a file and links it, announcing the linked file picked
  * again as `Regranted`, so its sync picks up where it stopped, and any other
- * as `Picked`. it never asks for the stored handle without a picker. after the
- * open picker and the write prompt, Chromium remembers only write, so on a
- * later visit asking the stored handle for read and write shows a plain read
- * prompt, whose answer wipes what Chromium remembered and voids the "Allow on
- * every visit" prompt queued behind it. picking the file again remembers read
- * too, so Chromium asks with "Allow on every visit" instead
- * (chrome/browser/file_system_access/
+ * as `Picked`. it never asks for the linked handle without a picker, since
+ * Chromium may remember only write, or nothing, for it. asking for read and
+ * write then shows a plain read prompt, whose answer wipes what Chromium
+ * remembered. picking the file again remembers read too, so Chromium asks with
+ * "Allow on every visit" instead (chrome/browser/file_system_access/
  * chrome_file_system_access_permission_context.cc,
  * UpdateGrantsOnPermissionRequestResult()). returns whether it linked.
  */
