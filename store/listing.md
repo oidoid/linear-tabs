@@ -28,7 +28,7 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 >
 > 100% offline. No accounts, no tracking, no network requests of any kind. All data stays on device. Linear Tabs reads only the one file you open or create, and ignores incognito windows.
 >
-> Linear Tabs is free and open source. If it helps you, consider sponsoring oidoid: https://github.com/sponsors/oidoid.
+> Linear Tabs is free and open source. If it helps you, consider sponsoring oidoid: https://github.com/sponsors/oidoid. Are you living linear?
 
 **Official URL:** oidoid.com, picked from the list once it's verified in Search Console under the publishing account.
 
