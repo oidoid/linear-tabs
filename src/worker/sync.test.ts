@@ -4007,6 +4007,30 @@ test('sync: a file cut short while opening closes a tab opened by hand since, wi
   expect(env.backups.at(-1)).toContain('https://new/')
 })
 
+test('sync: ending manual sync, cut short at a close, opens no tab twice and asks once', async () => {
+  const env = await newManualSyncEnv(toText(3))
+  env.local.set('dontAskBigApplies', false)
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://manual/')
+  const text = 'https://t0/ T\nhttps://new/ N\n'
+  env.file.edit(text, Date.now() + 1_000)
+  await env.sync.endManualSync()
+  expect(env.asked.length).toBe(1)
+  const closeTabs = env.browser.closeTabs.bind(env.browser)
+  const died = Promise.withResolvers<void>()
+  env.browser.closeTabs = async () => {
+    died.resolve()
+    return await new Promise<never>(() => {})
+  }
+  void env.answer(-1, true)
+  await died.promise
+  env.browser.closeTabs = closeTabs
+  expect(env.urls()).toContain('https://new/')
+  await env.restartWorker().resume()
+  expect(env.urls()).toStrictEqual(['https://t0/', 'https://new/'])
+  expect(readURLs(env.file.text)).toStrictEqual(['https://t0/', 'https://new/'])
+  expect(env.asked.length).toBe(1)
+})
+
 test('sync: a tab redirected before its file was cut short opens again, once', async () => {
   const env = new Env(toText(1), toText(1))
   await env.sync.readFromFile('Force')
