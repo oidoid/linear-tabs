@@ -16,6 +16,7 @@ import {mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Chromium, waitFor} from '../src/test/e2e/chromium.ts'
+import {freeDisplay} from '../src/test/e2e/hidden-display.ts'
 
 const screenW: number = 1920
 const screenH: number = 1080
@@ -633,16 +634,6 @@ async function hasWin(name: string): Promise<boolean> {
   return await xOut(['xdotool', 'search', '--onlyvisible', '--name', name])
     .then(found => found !== '')
     .catch(() => false) // xdotool exits 1 when none match.
-}
-
-/** the lowest display number with no X server. */
-function freeDisplay(): string {
-  for (let num = 99; ; num++)
-    if (
-      !existsSync(`/tmp/.X11-unix/X${num}`) &&
-      !existsSync(`/tmp/.X${num}-lock`)
-    )
-      return `:${num}`
 }
 
 /** starts an X program on the hidden screen, with an empty environment. */

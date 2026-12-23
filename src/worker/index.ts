@@ -48,6 +48,7 @@ const winWatch: WinWatch = new WinWatch({
   getAll: async () => await browser.windows.getAll({windowTypes: winTypes}),
   onBrowserEvent: async () => await sync.onBrowserEvent(),
   onTabCreated: () => sync.onTabCreated(),
+  onWinClosing: () => sync.onWinClosing(),
   onWinRemoved: async winID => await sync.onWinRemoved(winID)
 })
 
@@ -110,7 +111,13 @@ browser.tabs.onUpdated.addListener((tabID, change) =>
   })()
 )
 browser.tabs.onRemoved.addListener((_tabID, info) =>
-  fire(async () => await winWatch.onWinEvent(info.windowId, 'Change'))()
+  fire(
+    async () =>
+      await winWatch.onWinEvent(
+        info.windowId,
+        info.isWindowClosing ? 'WinClosing' : 'Change'
+      )
+  )()
 )
 browser.tabs.onMoved.addListener((_tabID, info) =>
   fire(async () => await winWatch.onWinEvent(info.windowId, 'Change'))()

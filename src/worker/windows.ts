@@ -35,6 +35,8 @@ export type WinWatchDeps = {
   onBrowserEvent(): Promise<void>
   /** a tab opened, before its browser change, so a later sync can tell. */
   onTabCreated(): void
+  /** a window is closing, before its browser change, so its write waits. */
+  onWinClosing(): void
   /**
    * a window closed: cancels the question if it was the prompt window, and
    * returns whether it was.
@@ -68,10 +70,11 @@ export class WinWatch {
    */
   async onWinEvent(
     winID: number,
-    kind: 'Change' | 'TabCreated'
+    kind: 'Change' | 'TabCreated' | 'WinClosing'
   ): Promise<void> {
     if (await this.#isIgnored(winID)) return
     if (kind === 'TabCreated') this.#deps.onTabCreated()
+    if (kind === 'WinClosing') this.#deps.onWinClosing()
     await this.#deps.onBrowserEvent()
   }
 

@@ -35,7 +35,7 @@ import {
   replaces
 } from './sync.ts'
 import type {Sync} from './sync.ts'
-import {maxWaitMillis} from './throttle.ts'
+import {maxWaitMillis, winCloseHoldMillis} from './throttle.ts'
 
 // readme: Use. Chromium reports private windows to an extension allowed in
 // incognito; Linear Tabs leaves them out of everything.
@@ -4303,6 +4303,107 @@ test('last window: closing several leaves the last one in the file', async () =>
   expect(env.file.text).toBe('https://b/ B\n')
 })
 
+for (const row of [
+  {
+    name: 'a write coming due',
+    sync: async (env: Env) => await env.sync.flush()
+  },
+  {
+    name: 'losing focus',
+    sync: async (env: Env) => await env.sync.onFocusChanged(noWinID)
+  },
+  {
+    name: 'a save read on focus',
+    sync: async (env: Env) => {
+      env.file.edit(`${env.file.text}  note\n`, Date.now() + 1_000)
+      await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+    }
+  },
+  {
+    name: 'a save read by the poll',
+    sync: async (env: Env) => {
+      env.file.edit(`${env.file.text}  note\n`, Date.now() + 1_000)
+      await env.sync.checkFile(env.file)
+    }
+  }
+])
+  test(`quit: ${row.name} between two windows closing keeps both in the file`, async () => {
+    const text = tabs`
+      https://a/ A
+
+      https://b/ B
+      `
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    await closeWin(env)
+    await row.sync(env)
+    expect(env.file.writes).toBe(0)
+    await closeWin(env)
+    await env.sync.flush()
+    expect(env.file.writes).toBe(0)
+    expect(env.file.text).toStartWith(text)
+  })
+
+test('quit: a window closing just after a write reads the browser stays in the file', async () => {
+  const text = tabs`
+    https://a/ A
+
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  env.browser.wins[0]!.tabs[0]!.title = 'A2'
+  await env.sync.onBrowserEvent()
+  const querySnap = env.browser.querySnap.bind(env.browser)
+  let closed: Promise<void> | undefined
+  env.browser.querySnap = async () => {
+    const snap = await querySnap()
+    closed ??= closeWin(env)
+    return snap
+  }
+  await env.sync.flush()
+  await closed
+  expect(env.browser.wins).toHaveLength(1)
+  expect(readURLs(env.file.text)).toStrictEqual(['https://a/', 'https://b/'])
+  // the close is written later, if Chromium goes on.
+  expect(env.session.get('dirty')).toBe(true)
+})
+
+test('quit: quitting right after a start, before it syncs, keeps every window in the file', async () => {
+  const text = tabs`
+    https://a/ A
+
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  env.session.clear()
+  const worker = env.restartWorker(300)
+  const started = worker.start('Startup', Promise.resolve())
+  await Bun.sleep(100)
+  await closeWin(env, worker)
+  // past the wait for session restore.
+  await Bun.sleep(1_000)
+  await closeWin(env, worker)
+  await started
+  expect(env.file.text).toBe(text)
+})
+
+test('quit: a window closed with others left open leaves the file 2 s later', async () => {
+  const text = tabs`
+    https://a/ A
+
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  await closeWin(env)
+  await Bun.sleep(winCloseHoldMillis - 500)
+  expect(env.file.text).toBe(text)
+  await Bun.sleep(600)
+  expect(env.file.text).toBe('https://b/ B\n')
+})
+
 for (const state of ['Edited', 'Paused', 'NoAccess', 'Late'] as const)
   test(
     `last window: closing it while the file is ${state} keeps the file, and ` +
@@ -6231,6 +6332,16 @@ async function closeWins(env: Readonly<Env>): Promise<void> {
   await env.browser.closeTabs(wins.flatMap(win => win.tabs.map(tab => tab.id)))
   await env.sync.onBrowserEvent()
   await env.sync.flush()
+}
+
+/** closes the first window as its X or a quit does, before any write. */
+async function closeWin(
+  env: Readonly<Env>,
+  worker: Sync = env.sync
+): Promise<void> {
+  worker.onWinClosing()
+  await env.browser.closeTabs(env.browser.wins[0]!.tabs.map(tab => tab.id))
+  await worker.onBrowserEvent()
 }
 
 /** a new window with one tab, as Chromium reports it. */

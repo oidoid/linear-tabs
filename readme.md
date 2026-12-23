@@ -100,7 +100,7 @@ Linear Tabs requires two permissions, plus access to the one file you pick. A th
 
 Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
-- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Only a save during the write itself is lost, since an extension can't lock the file. Write File… and Restore… don't check again, so they replace a save landing as they write. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
+- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. The exception is a closed window, whose lines leave the file two seconds later, even if you switch: quitting closes windows one at a time, and Chromium doesn't say it's quitting, so an earlier write would drop the windows closed first. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Only a save during the write itself is lost, since an extension can't lock the file. Write File… and Restore… don't check again, so they replace a save landing as they write. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: an extension's worker has no file watcher, since Chromium's `FileSystemObserver` runs only in pages. Instead, Linear Tabs checks the file's modified time and size when Chromium gains focus, and every second while it keeps focus, and reads the file only if either changed. It never reads while you're in another app, so an edit your editor saves halfway, eg by autosave, waits until you return. A change from elsewhere, eg a sync tool, applies within a second while you browse.
 - Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it on every visit. A one-time grant lasts only while one of the extension's pages is open, such as the options page: Chromium drops it once the last one closes, and the worker isn't a page, even while it polls focus. Granting it again needs a click, so syncing waits for Open File…. Picking the same file there resumes its sync, and Chromium offers Allow on every visit. Asking for the stored file with no picker would get only a plain prompt: Chromium remembers just the write grant from linking, and that prompt's answer forgets it.
 - Losing the handle: clearing the extension's data deletes the handle with everything else, so syncing stops and the options page shows no file.
@@ -111,6 +111,7 @@ Linear Tabs reads and writes a file through Chromium's [File System Access API](
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | A window, tab, or tab group changes             | Writes the file soon after, at most once a second.                                          |
 | Chromium loses focus                            | Writes a pending change.                                                                    |
+| A window closes                                 | Waits two seconds from the last to close before reading or writing on its own.              |
 | Any Chromium window gains focus                 | Checks the file's modified time and size, and reads and applies it only if either changed.  |
 | Every second while a file syncs, focused or not | Asks Chromium which window has focus, and handles a change of focus as above.               |
 | Then, only if Chromium has focus                | Checks the file the same way, so a save landing just after you return still applies.        |
@@ -132,6 +133,8 @@ Chromium's own setting decides what opens, and Linear Tabs follows it, unless yo
 
 Comments and blank lines stay with each tab Chromium brings back. Nothing syncs until no tab has opened for a second, or for 10 seconds at most, so a restore still going isn't written half done. If one pauses longer than that, its later tabs are added as they open, with their comments too.
 
+Quitting keeps every window in the file, as long as Chromium closes each within two seconds of the last. Pages slow to close can take longer, up to half a second per stuck tab. The windows closed first then leave the file, though a backup keeps their lines, unless backups are off.
+
 Closing the last window while Chromium still runs, eg with an incognito window or a site's popup open, keeps the file as it is. The next window counts as a startup.
 
 If Chromium dropped file access, all this waits for Open File…, and still compares the file with the last sync.
@@ -140,7 +143,7 @@ If Chromium dropped file access, all this waits for Open File…, and still comp
 
 ### Install
 
-Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
+Building needs [Bun](https://bun.sh); running needs Chromium 156 or later. The end-to-end tests also need Xvfb, a hidden screen, and xdotool, which types on it.
 
 1. Build it: `bun install`, then `bun run build`.
 2. Open `chrome://extensions`, turn on Developer mode, click Load unpacked, and pick [`public/`](public/).
@@ -151,7 +154,7 @@ Building needs [Bun](https://bun.sh); running needs Chromium 156 or later.
 | --------------------- | ------------------------------------------------- |
 | `bun run test`        | Check everything before a PR.                     |
 | `bun test`            | Run the unit tests and the pages' jsdom tests.    |
-| `bun run test:e2e`    | Run the end-to-end tests in a headless Chromium.  |
+| `bun run test:e2e`    | Run the end-to-end tests in a hidden Chromium.    |
 | `bun lint`            | Lint.                                             |
 | `bun run build`       | Build the extension into `public/`.               |
 | `bun run screenshots` | Capture the readme and store screenshots.         |

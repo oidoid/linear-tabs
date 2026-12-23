@@ -122,6 +122,28 @@ test('throttle: losing focus flushes a pending change at once, even right after 
   expect(world.flushes).toHaveLength(2)
 })
 
+test('throttle: a window closing holds a pending change 2 s, even on losing focus', async () => {
+  using world = new World()
+  await world.throttle.onChange()
+  await world.sleep(100)
+  world.throttle.onWinClosing()
+  await world.throttle.onChange()
+  await world.throttle.onFocusLost()
+  await world.sleep(3_000)
+  expect(world.flushes).toStrictEqual([2_100])
+})
+
+test('throttle: each window closing starts the hold over', async () => {
+  using world = new World()
+  for (let i = 0; i < 3; i++) {
+    world.throttle.onWinClosing()
+    await world.throttle.onChange()
+    await world.sleep(1_500)
+  }
+  await world.sleep(3_000)
+  expect(world.flushes).toStrictEqual([5_000])
+})
+
 test('throttle: with nothing pending, losing focus and scheduling flush nothing', async () => {
   using world = new World()
   await world.throttle.onFocusLost()

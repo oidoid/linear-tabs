@@ -4,14 +4,15 @@ import {isNewTab} from '../../core/url.ts'
 import {focusPollMillis} from '../../worker/focus-poll.ts'
 import {settleMillis} from '../../worker/sync.ts'
 import {
-  debounceMillis,
   maxWaitMillis,
-  minWriteGapMillis
+  minWriteGapMillis,
+  winCloseHoldMillis
 } from '../../worker/throttle.ts'
 import {tabs} from '../examples.ts'
 import type {FocusReport} from '../focus-report.ts'
 import {focusReports} from '../focus-report.ts'
 import {Chromium, killRunning, waitFor} from './chromium.ts'
+import {HiddenDisplay} from './hidden-display.ts'
 
 // a write waits up to 1 s after the last one (readme: File Access).
 // headless Chromium reports focus only as a window opens, and always calls a
@@ -71,7 +72,10 @@ class RedirectServer {
         ? `<script>location.replace('/to')</script>`
         : path === '/script-held'
           ? `<script>fetch('/hold').then(() => location.replace('/to'))</script>`
-          : ''
+          : path.startsWith('/slow')
+            ? // busy, since Chromium waits only for a handler still running.
+              `<script>addEventListener('pagehide', () => { const until = Date.now() + 400; while (Date.now() < until); })</script>`
+            : ''
     return new Response(`<!doctype html><title>T</title>${script}`, {
       // `no-store`, or a restored tab loads from the cache, not from here.
       headers: {'Content-Type': 'text/html', 'Cache-Control': 'no-store'}
@@ -1121,6 +1125,63 @@ test(
     expect(await chromium.readFile()).toBe(edited)
     server.release()
     await waitForFile(now => now === text)
+  },
+  testTimeoutMillis
+)
+
+test(
+  'restart: quitting by the menu, with a window whose pages are slow to ' +
+    'close, keeps an edit made while Chromium was closed, cycle after cycle',
+  async () => {
+    await chromium[Symbol.asyncDispose]()
+    await using display = await HiddenDisplay.new()
+    chromium = await Chromium.launch({
+      copyInstall: true,
+      restoreSession: true,
+      display: display.name,
+      args: ['--password-store=basic', '--disable-gpu']
+    })
+    using server = new RedirectServer()
+    const exit = async (): Promise<void> =>
+      await chromium.quitBy(async () => await display.pickExit())
+    const first = server.toURLs('/a T\n')
+    await pick(first)
+    await waitForFile(now => now === first)
+    await chromium.waitForQuiet()
+    await exit()
+    const text = server.toURLs(tabs`
+      /a T
+      /b T
+      /c T
+
+      /slow1 T
+        note
+      /slow2 T
+      /slow3 T
+      `)
+    await chromium.editClosed(first, text)
+    await chromium.restart()
+    const confirm = await attachPrompt()
+    await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
+    for (let i = 0; i < 2; i++) {
+      await waitFor(
+        async () =>
+          Bun.deepEquals(server.toPaths(await chromium.tabs()), [
+            ['/a', '/b', '/c'],
+            ['/slow1', '/slow2', '/slow3']
+          ]) || undefined,
+        'both windows',
+        writeTimeoutMillis
+      )
+      // past the wait for session restore, and the write after it.
+      await Bun.sleep(settleMillis)
+      await settle()
+      await waitForFile(now => now === text)
+      await chromium.waitForQuiet()
+      await exit()
+      expect(await chromium.holdsClosed(text)).toBe(true)
+      await chromium.restart()
+    }
   },
   testTimeoutMillis
 )
@@ -2411,8 +2472,8 @@ async function backups(): Promise<{id: number; text: string}[]> {
 }
 
 test(
-  'sync: a closed window reaches the file after the quiet period, or the ' +
-    'write gap',
+  'sync: a closed window leaves the file once Chromium seems not to be ' +
+    'quitting, and a new one reaches it after the write gap',
   async () => {
     await allowBigOpens()
     await pick(tabs`
@@ -2422,9 +2483,9 @@ test(
       https://d.test/ D
       `)
     await waitForTabs([['https://a.test/'], ['https://d.test/']])
-    // past any write the pick caused, so only the quiet period applies.
+    // past any write the pick caused, so only the hold applies.
     await Bun.sleep(minWriteGapMillis + 1_000)
-    const quietMillis = await timeWrite(
+    const holdMillis = await timeWrite(
       `chrome.tabs.query({}).then(tabs => chrome.windows.remove(tabs.find(tab => (tab.pendingUrl ?? tab.url) === 'https://d.test/').windowId))`,
       text => !text.includes('https://d.test/')
     )
@@ -2434,10 +2495,11 @@ test(
       text => text.includes('https://e.test/')
     )
     console.info(
-      `closed window → file: ${quietMillis} ms; new window right after a ` +
+      `closed window → file: ${holdMillis} ms; new window right after a ` +
         `write → file: ${gapMillis} ms`
     )
-    expect(quietMillis).toBeLessThan(debounceMillis + 1_500)
+    expect(holdMillis).toBeGreaterThan(winCloseHoldMillis - 500)
+    expect(holdMillis).toBeLessThan(winCloseHoldMillis + 1_500)
     expect(gapMillis).toBeGreaterThan(minWriteGapMillis - 500)
     expect(gapMillis).toBeLessThan(minWriteGapMillis + 1_500)
   },

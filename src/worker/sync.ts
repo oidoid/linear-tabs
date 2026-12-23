@@ -655,6 +655,15 @@ export class Sync {
   }
 
   /**
+   * a window is closing, maybe since Chromium is quitting: until none has for a
+   * while, nothing syncs on its own, so the file keeps the window's lines if the
+   * rest close too.
+   */
+  onWinClosing(): void {
+    this.#throttle.onWinClosing()
+  }
+
+  /**
    * losing focus writes now; any window gaining it checks the file, even one
    * focused already, as when an event trails the poll that saw the change
    * (see `FocusPoll`), or another Chromium window's. the check is a stat
@@ -671,6 +680,8 @@ export class Sync {
       return
     }
     if (winID === noWinID) return await this.#throttle.onFocusLost()
+    // a read merges and writes the browser too. the poll reads a save later.
+    if (this.#throttle.isHeld()) return
     // a pending confirm is brought back on returning from another app, but
     // not on moving between Chromium windows, as showing a closing line does.
     const returned = prev == null || prev === noWinID
@@ -700,7 +711,7 @@ export class Sync {
    * prompt window is passed over, but a newer save is read.
    */
   async checkFile(file: Readonly<SyncFile>): Promise<void> {
-    if (this.#settling > 0) return
+    if (this.#settling > 0 || this.#throttle.isHeld()) return
     if (!(await readChangedQuietly(file, await this.#readStamp()))) return
     const asked = this.#askedStamp
     if (
@@ -771,7 +782,10 @@ export class Sync {
     return this.#started
   }
 
-  /** waits until session restore stops opening tabs, or the most to wait. */
+  /**
+   * waits until session restore stops opening tabs, and Chromium isn't quitting
+   * again already, or the most to wait.
+   */
   async #settle(): Promise<void> {
     const startedAt = Date.now()
     this.#settling++
@@ -779,7 +793,8 @@ export class Sync {
       for (;;) {
         const now = Date.now()
         if (
-          now - this.#lastCreatedAt >= this.#settleMillis ||
+          (now - this.#lastCreatedAt >= this.#settleMillis &&
+            !this.#throttle.isHeld()) ||
           now - startedAt >= this.#settleMillis * 10
         )
           break
@@ -870,9 +885,14 @@ export class Sync {
       if (this.#settling > 0) return
       if (await this.#manualSync()) return
       if (!(await this.#throttle.isDirty())) return
+      const {changes} = this.#throttle
+      const snap = await this.#strip.querySnap()
       // first, since closing the last window counts even when nothing could be
       // written now, eg while a question waits.
-      if (await this.#keepsFile()) return
+      if (!snap.wins.length) return await this.#forgetWins(changes)
+      // after the snapshot, which is what's written, so no window can close
+      // unseen between them. not awaited, since its flush waits on this lock.
+      if (this.#throttle.isHeld()) return void this.#throttle.schedule()
       const file = await this.#accessFile()
       if (!file) return
       const current = await file.readText()
@@ -897,7 +917,9 @@ export class Sync {
         parsed.type === 'Doc' ? parsed : undefined,
         current,
         (await this.#store.getSession('commentsByTabID')) ?? new Map(),
-        (await this.#store.getSession('gapsByWinID')) ?? new Map()
+        (await this.#store.getSession('gapsByWinID')) ?? new Map(),
+        'Auto',
+        {snap, changes}
       )
       await this.#report('Synced', [])
     })
@@ -1375,10 +1397,12 @@ export class Sync {
     /**
      * a manual read that a newer save interrupts asks again about the save.
      */
-    by: ReadBy = 'Auto'
+    by: ReadBy = 'Auto',
+    /** the browser as the caller saw it, and the count read before. */
+    seen?: {readonly snap: Readonly<Snap>; readonly changes: number}
   ): Promise<void> {
-    const {changes} = this.#throttle
-    const snap = await this.#strip.querySnap()
+    const changes = seen?.changes ?? this.#throttle.changes
+    const snap = seen?.snap ?? (await this.#strip.querySnap())
     // closed since the caller checked.
     if (!snap.wins.length) return await this.#forgetWins(changes)
     const doc = merge(
