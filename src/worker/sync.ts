@@ -308,42 +308,62 @@ export class Sync {
    * syncs until Read File… or Write File… (readme: Manual Sync).
    */
   async switchFile(): Promise<void> {
-    await this.#locked(async () => {
-      this.#closedComments.clear()
-      // the last file's pause and question don't carry over: a pause would
-      // keep browser changes from ever reaching the new file, and Cancel on
-      // the old question would unlink the new one.
-      for (const key of [
-        'commentsByTabID',
-        'gapsByWinID',
-        'urlsByTabID',
-        'pendingConfirm'
-      ] as const)
-        await this.#store.setSession(key, undefined)
-      await this.#store.setLocal('paused', undefined)
-      // the last file's text is no base for this one's.
-      await this.#store.setLocal('rawBase', undefined)
-      await this.#store.setLocal('syncedHash', undefined)
-      const file = await this.#accessFile()
-      if (!file) return
-      const current = await file.readText()
-      // a new file starts its own asks: an old answer can't apply to it.
-      await this.#store.setLocal('approval', undefined)
-      const blank = isBlank(current.text)
-      // a blank file, as Create File… makes, has nothing to lose, so it's
-      // filled even in manual sync.
-      if (!blank && (await this.#manualSync())) {
-        await this.#store.setLocal('firstApplyPending', false)
-        await this.#writeStamp(undefined)
-        await this.#matchFile(current)
-        return await this.#report('Linked', [])
-      }
-      await this.#store.setLocal('firstApplyPending', !blank)
-      if (!blank) return await this.#fromFile(file, current)
-      await this.#toFile(file, undefined, current, new Map(), new Map())
-      // the last file's errors, if any, are gone with it.
-      await this.#report('Synced', [])
-    })
+    await this.#locked(async () => await this.#switchFile())
+  }
+
+  /** `switchFile()`, for a caller holding the lock. */
+  async #switchFile(): Promise<void> {
+    this.#closedComments.clear()
+    // the last file's pause and question don't carry over: a pause would
+    // keep browser changes from ever reaching the new file, and Cancel on
+    // the old question would unlink the new one.
+    for (const key of [
+      'commentsByTabID',
+      'gapsByWinID',
+      'urlsByTabID',
+      'pendingConfirm'
+    ] as const)
+      await this.#store.setSession(key, undefined)
+    await this.#store.setLocal('paused', undefined)
+    // the last file's text is no base for this one's.
+    await this.#store.setLocal('rawBase', undefined)
+    await this.#store.setLocal('syncedHash', undefined)
+    const file = await this.#accessFile()
+    if (!file) return
+    const current = await file.readText()
+    // a new file starts its own asks: an old answer can't apply to it.
+    await this.#store.setLocal('approval', undefined)
+    const blank = isBlank(current.text)
+    // a blank file, as Create File… makes, has nothing to lose, so it's
+    // filled even in manual sync.
+    if (!blank && (await this.#manualSync())) {
+      await this.#store.setLocal('firstApplyPending', false)
+      await this.#writeStamp(undefined)
+      await this.#matchFile(current)
+      return await this.#report('Linked', [])
+    }
+    await this.#store.setLocal('firstApplyPending', !blank)
+    if (!blank) return await this.#fromFile(file, current)
+    await this.#toFile(file, undefined, current, new Map(), new Map())
+    // the last file's errors, if any, are gone with it.
+    await this.#report('Synced', [])
+  }
+
+  /**
+   * whether the page stored a newly picked file that `#switchFile()` hasn't
+   * seen: its message comes a moment later, or never, if the page closed first.
+   * until then, the stored state is the last file's, so reading the new one as
+   * an edit to it would close tabs without asking. once seen, the file is asked
+   * about, paused, or applied.
+   */
+  async #awaitsSwitch(): Promise<boolean> {
+    return (
+      (await this.#store.getLocal('firstApplyPending')) === true &&
+      (await this.#store.getSession('pendingConfirm'))?.origin.type !==
+        'FirstApply' &&
+      !(await this.#store.getLocal('approval')) &&
+      !(await this.#store.getLocal('paused'))
+    )
   }
 
   /**
@@ -894,6 +914,7 @@ export class Sync {
       // after the snapshot, which is what's written, so no window can close
       // unseen between them. not awaited, since its flush waits on this lock.
       if (this.#throttle.isHeld()) return void this.#throttle.schedule()
+      if (await this.#awaitsSwitch()) return await this.#switchFile()
       const file = await this.#accessFile()
       if (!file) return
       const current = await file.readText()
@@ -987,6 +1008,8 @@ export class Sync {
     reask: Reask,
     by: Readonly<ReadBy>
   ): Promise<void> {
+    if (by === 'Auto' && (await this.#awaitsSwitch()))
+      return await this.#switchFile()
     const file = await this.#accessFile()
     if (!file) return
     if (
@@ -1293,7 +1316,8 @@ export class Sync {
         // eg an edit whose question waits shrinking under the limit, or Apply
         // landing while a refocus read asked again.
         await this.#dropFileAsk()
-        await this.#store.setLocal('firstApplyPending', false)
+        // only its own: another file may have been picked meanwhile.
+        if (firstApply) await this.#store.setLocal('firstApplyPending', false)
         // used up: the same text later, eg by undo, is a new edit, so it asks.
         await this.#store.setLocal('approval', undefined)
       } else {

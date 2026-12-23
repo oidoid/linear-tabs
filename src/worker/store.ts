@@ -63,7 +63,8 @@ export type LocalValues = {
    */
   dontAskBigApplies: boolean
   /**
-   * a file was just loaded, so its first change to the browser asks.
+   * a file was just loaded, so its first change to the browser asks. stored
+   * with its handle, by `linkFile()`.
    */
   firstApplyPending: boolean
   /** the options page's Disable backups; off unless true. */
@@ -255,6 +256,19 @@ export class Store {
     const store = await this.#tx('local', 'readwrite')
     if (val === undefined) await done(store.delete(key))
     else await done(store.put(val, key))
+  }
+
+  /**
+   * links a newly picked file, marked as just loaded in the same transaction, so
+   * a sync before the worker hears of it never takes it for an edit to the last
+   * file, whose pause ends too.
+   */
+  async linkFile(handle: FileSystemFileHandle): Promise<void> {
+    const store = await this.#tx('local', 'readwrite')
+    store.put(handle, 'handle')
+    store.put(true, 'firstApplyPending')
+    store.delete('paused')
+    await committed(store.transaction)
   }
 
   async getSession<K extends keyof SessionValues>(

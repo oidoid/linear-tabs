@@ -779,6 +779,120 @@ test(
   }
 )
 
+/** what can reach the worker between a pick and its message. */
+const beforePicked: {
+  readonly name: string
+  readonly run: (env: Env) => Promise<void>
+}[] = [
+  {
+    name: 'a focus change',
+    run: async env => await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+  },
+  {name: 'a poll', run: async env => void (await env.poll.tick())},
+  {
+    name: 'a browser change',
+    run: async env => {
+      await env.sync.onBrowserEvent()
+      await env.sync.flush()
+    }
+  },
+  {
+    name: 'a worker restart',
+    run: async env => {
+      const worker = env.restartWorker()
+      await worker.resume()
+      await worker.onFocusChanged(env.browser.wins[0]!.id)
+    }
+  },
+  {name: 'a browser restart', run: async env => await env.startBrowser()},
+  {name: 'an extension reload', run: async env => await env.reload()}
+]
+
+for (const {name, run} of beforePicked) {
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+      note
+    `
+
+  test(`sync: another file picked asks first, even if ${name} beats its message or the page closed`, async () => {
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    const prev = await env.pick('https://c/ C\n')
+    await run(env)
+    // the page may close here, and never send its message.
+    expect(env.asked.at(-1)?.origin.type).toBe('FirstApply')
+    expect(env.asked.at(-1)?.closing?.tabs).toBe(2)
+    expect(env.browser.closed).toStrictEqual([])
+    await env.sync.switchFile()
+    expect(env.prompts.filter(prompt => prompt === 'Open')).toHaveLength(1)
+    expect(env.browser.closed).toStrictEqual([])
+    expect(env.file.text).toBe('https://c/ C\n')
+    await env.answer(-1, true)
+    expect(env.urls()).toStrictEqual(['https://c/'])
+    expect(env.file.text).toBe('https://c/ C\n')
+    expect(prev.text).toBe(text)
+  })
+
+  test(`sync: a blank file picked is filled without asking, even if ${name} beats its message or the page closed`, async () => {
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    // the last file's error, which the new one doesn't have.
+    env.file.edit('work\n', 1)
+    await env.sync.readFromFile('IfChanged')
+    const prev = await env.pick('')
+    await run(env)
+    const want = tabs`
+      https://a/ A
+      https://b/ B
+      `
+    expect(env.file.text).toBe(want)
+    await env.sync.switchFile()
+    expect(env.asked).toStrictEqual([])
+    expect(env.browser.closed).toStrictEqual([])
+    expect(env.file.text).toBe(want)
+    expect(env.problems()).toStrictEqual([])
+    expect(prev.text).toBe('work\n')
+  })
+}
+
+test('sync: a copy of the last file, picked before a browser change is written, asks rather than taking the change', async () => {
+  const text = 'https://a/ A\n'
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+  await env.sync.onBrowserEvent()
+  await env.pick(text)
+  await env.sync.flush()
+  expect(env.asked.at(-1)?.origin.type).toBe('FirstApply')
+  expect(env.file.text).toBe(text)
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+})
+
+test("sync: another file picked while the last one's edit applies still asks first", async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  env.file.edit(
+    tabs`
+      https://a/ A
+      https://b/ B
+      `,
+    1
+  )
+  const createTab = env.browser.createTab.bind(env.browser)
+  env.browser.createTab = async (winID, url) => {
+    env.browser.createTab = createTab
+    await env.pick('https://c/ C\n')
+    return await createTab(winID, url)
+  }
+  await env.sync.readFromFile('IfChanged')
+  await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+  expect(env.asked.at(-1)?.origin.type).toBe('FirstApply')
+  expect(env.browser.closed).toStrictEqual([])
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  expect(env.file.text).toBe('https://c/ C\n')
+})
+
 test('sync: a browser change newer than the file is written', async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
   await env.sync.readFromFile('Force')

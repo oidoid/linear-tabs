@@ -237,7 +237,8 @@ export class Env {
   /** the stores, eg to make a write fail. */
   readonly store: FakeSyncStore
   readonly browser: FakeBrowser
-  readonly file: FakeFile
+  /** the linked file, which `pick()` replaces. */
+  file: FakeFile
   /** each question the prompt window showed, oldest first. */
   readonly asked: Confirmation[] = []
   /**
@@ -315,6 +316,18 @@ export class Env {
         throw err
       }
     })
+  }
+
+  /**
+   * the options page linking another file, before it tells the worker with
+   * `switchFile()`. returns the last file.
+   */
+  async pick(text: string): Promise<FakeFile> {
+    const prev = this.file
+    this.file = new FakeFile(text)
+    this.file.edit(text, prev.lastModified + 1)
+    await this.store.linkFile('picked')
+    return prev
   }
 
   /**

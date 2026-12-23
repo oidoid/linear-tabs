@@ -121,6 +121,9 @@ test(
         async () => linked,
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
+        async stored => void steps.push(`link ${stored.name}`),
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
         async stored => void steps.push(`store ${stored.name}`),
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
@@ -138,21 +141,11 @@ test(
 
     steps.length = 0
     expect(await open(handle('b.tabs'), handle('a.tabs'))).toBe(true)
-    expect(steps).toStrictEqual([
-      'pick',
-      'ask b.tabs',
-      'store b.tabs',
-      'Picked'
-    ])
+    expect(steps).toStrictEqual(['pick', 'ask b.tabs', 'link b.tabs', 'Picked'])
 
     steps.length = 0
     expect(await open(handle('a.tabs'), undefined)).toBe(true)
-    expect(steps).toStrictEqual([
-      'pick',
-      'ask a.tabs',
-      'store a.tabs',
-      'Picked'
-    ])
+    expect(steps).toStrictEqual(['pick', 'ask a.tabs', 'link a.tabs', 'Picked'])
 
     // refused: nothing stored or sent.
     steps.length = 0
