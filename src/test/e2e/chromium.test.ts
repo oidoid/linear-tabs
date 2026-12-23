@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {newEnvCmd} from './chromium.ts'
+import {fakeFocusExpr, newEnvCmd} from './chromium.ts'
 
 test("e2e: the throwaway profile goes under the OS's temp folder, never a fixed path", async () => {
   const harness = await Bun.file(new URL('chromium.ts', import.meta.url)).text()
@@ -33,3 +33,9 @@ for (const row of [
       `PATH=/profile/stubs:${process.env['PATH']}`
     ])
   })
+
+test("e2e: focus is faked headless, but stays Chromium's own on a display", () => {
+  expect(fakeFocusExpr(1, undefined)).toInclude('{id: 1, focused: true}')
+  expect(fakeFocusExpr(-1, undefined)).toInclude('{focused: false}')
+  expect(fakeFocusExpr(1, ':99')).toBeUndefined()
+})

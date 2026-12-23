@@ -35,7 +35,7 @@ If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 
 The options page and the prompt window asking before a newly opened file changes the browser, each in light and dark.
 
-<img src="docs/opts-backups.webp" width="760" alt="The options page syncing weekend.tabs: the file buttons, each with a short tip; the settings checkboxes; no errors; and three backups, the newest with its Diff open, Shop marked - and Maps marked +.">
+<img src="docs/opts-backups.webp" width="760" alt="The options page syncing weekend.tabs: the file buttons, each with a short tip; a line about sponsoring; the settings checkboxes; no errors, with an Open Extension Details button marked ✗, for off; and three backups, the newest with its Diff open, Shop marked - and Maps marked +.">
 
 <img src="docs/opts-backups-dark.webp" width="760" alt="The same options page in dark mode.">
 

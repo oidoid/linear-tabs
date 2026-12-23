@@ -35,6 +35,35 @@ function parseURL(text) {
     url.pathname = "/";
   return url.href;
 }
+function readTitle(url, title) {
+  return isAddress(url, title) ? "" : title;
+}
+function isScheme(text) {
+  return /^[^:]+:$/.test(text) && isURL(text);
+}
+function isAddress(url, title) {
+  const { hostname, pathname, protocol } = new URL(url);
+  if (protocol === "file:")
+    return title === decodeEscapes(pathname.split("/").at(-1));
+  if (!/^https?:$/.test(protocol))
+    return spellURL(title) === spellURL(url);
+  if (/^[^/?#]*\p{Lu}/u.test(title))
+    return false;
+  const spelled = spellURL(/^https?:/.test(title) ? title : `${protocol}//${title}`);
+  return spelled === spellURL(url) || spelled === spellURL(`${protocol}//${hostname}`);
+}
+function spellURL(text) {
+  return decodeEscapes(parseURL(text) ?? text).replace(/^https?:\/\/(?:[^/?#]*@)?(?:www\.)?/, "").replace(/\/$/, "");
+}
+function decodeEscapes(text) {
+  return text.replace(/(?:%[\dA-F]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return escapes;
+    }
+  });
+}
 function isLikeHost(word) {
   return /[^.\s]\.[^.\s]/.test(word);
 }
@@ -47,14 +76,23 @@ function match(doc, snap) {
     tabs = matchTabs(doc, snap, wins);
   return { wins, tabs, groups: matchGroups(doc, snap, wins, tabs) };
 }
+function withURLs(snap, urlsByTabID) {
+  return {
+    ...snap,
+    wins: snap.wins.map((win) => ({
+      ...win,
+      tabs: win.tabs.map((tab) => ({
+        ...tab,
+        url: urlsByTabID.get(tab.id) ?? tab.url
+      }))
+    }))
+  };
+}
 function tabsOf(win) {
   return win.nodes.flatMap((node) => node.type === "Tab" ? [node] : node.tabs);
 }
 function groupsOf(doc) {
   return doc.wins.flatMap((win) => win.nodes.filter((node) => node.type === "Group" && !node.pinned));
-}
-function cleanName(text) {
-  return text.replace(/[\r\n\t]/g, " ").trim();
 }
 function keyOf(url) {
   return isNewTab(url) ? newTabURL : url;
@@ -150,7 +188,7 @@ function matchGroups(doc, snap, wins, tabs) {
       const shared = group.tabs.filter((tab) => tabs.get(tab)?.groupID === groupSnap.id).length;
       if (!shared)
         continue;
-      const sameName = cleanName(group.name) === cleanName(groupSnap.title);
+      const sameName = group.name === groupSnap.title;
       pairs.push({ group, groupSnap, fileIndex, snapIndex, shared, sameName });
     }
   }
@@ -179,7 +217,7 @@ function pairLeftoverGroups(doc, snap, wins, tabs, matched, used) {
       for (const group of groups) {
         if (matched.has(group))
           continue;
-        const index = leftovers.findIndex((groupSnap) => !sameName || cleanName(groupSnap.title) === cleanName(group.name));
+        const index = leftovers.findIndex((groupSnap) => !sameName || groupSnap.title === group.name);
         if (index === -1)
           continue;
         const groupSnap = leftovers.splice(index, 1)[0];
@@ -368,13 +406,12 @@ function diff(snap, doc) {
   ops.push(...joins, ...reorders);
   for (const group of groupsOf(doc)) {
     const groupSnap = matching.groups.get(group);
-    const name = cleanName(group.name);
-    if (groupSnap ? cleanName(groupSnap.title) === name : name === "")
+    if ((groupSnap?.title ?? "") === group.name)
       continue;
     ops.push({
       type: "SetGroupTitle",
       group: groupRefs.get(group),
-      title: name
+      title: group.name
     });
   }
   const matched = new Set(matching.tabs.values());
@@ -412,20 +449,8 @@ function readOpening(snap, doc) {
   ] : []);
   return { tabs, wins };
 }
-function readOtherChanges(snap, doc, ops) {
-  let pins = 0;
-  let groups = 0;
-  for (const op of ops) {
-    if (op.type === "SetPinned" && typeof op.tab === "number")
-      pins++;
-    else if (op.type === "Group")
-      groups += op.tabs.length;
-    else if (op.type === "Ungroup")
-      groups += op.tabIDs.length;
-    else if (op.type === "SetGroupTitle")
-      groups++;
-  }
-  return { moves: countMoves(snap, doc), pins, groups };
+function isSameTabs(l, r) {
+  return tabsKey(l) === tabsKey(r);
 }
 function countMoves(snap, doc) {
   const matching = match(doc, snap);
@@ -479,6 +504,15 @@ function indexOf(snap, tab, tabs) {
   }
   return -1;
 }
+function tabsKey(snap) {
+  return JSON.stringify([
+    snap.wins.map((win) => [
+      win.id,
+      win.tabs.map((tab) => [tab.id, tab.url, tab.pinned, tab.groupID])
+    ]),
+    snap.groups.map((group) => [group.id, group.winID, group.title])
+  ]);
+}
 
 // src/core/parse.ts
 var hostHint = "; URLs need a scheme, eg https://example.com";
@@ -488,6 +522,7 @@ function parse(text) {
 
 class Parser {
   #lines;
+  #rawTexts;
   #errors = [];
   #wins = [];
   #gap = [];
@@ -495,6 +530,7 @@ class Parser {
   #ctx = { type: "Top" };
   constructor(lines) {
     this.#lines = lines;
+    this.#rawTexts = lines.map((ln) => ln.rawText);
   }
   parse() {
     const lines = this.#lines;
@@ -563,7 +599,7 @@ class Parser {
     ctx.comments = [];
     if (!Number.isInteger(ln.indentLvl))
       return this.#report(ln, "E3", "uneven indent: a level is two spaces or one tab");
-    const tabLine = readTabLine(ln.line.text);
+    const tabLine = readTabLine(this.#rawTexts, ln);
     if (!tabLine) {
       const hint = isLikeHost(firstWord(ln.line.text)) ? hostHint : "";
       return this.#report(ln, "E2", `expected a tab in a group: a URL, then an optional title${hint}`);
@@ -592,7 +628,7 @@ class Parser {
   }
   #readTopLine(ln) {
     this.#close();
-    const tabLine = readTabLine(ln.rawText);
+    const tabLine = readTabLine(this.#rawTexts, ln);
     if (tabLine) {
       const comments = [];
       this.#nodes.push({ type: "Tab", line: ln.line, ...tabLine, comments });
@@ -615,7 +651,7 @@ class Parser {
       return;
     if (!ctx.hasLines && ctx.heading) {
       const hint = isLikeHost(firstWord(ctx.heading.rawText)) ? hostHint : "";
-      this.#report(ctx.heading, "E1", `group "${ctx.name}" has no indented tab after it${hint}`);
+      this.#report(ctx.heading, "E1", `group "${trimName(ctx.heading.rawText)}" has no indented tab after it${hint}`);
     }
     this.#nodes.push(newGroup(ctx, this.#nodes.length === 0));
   }
@@ -658,8 +694,36 @@ function readIndent(raw, maxLevels) {
   }
   return { indentLvl, indent: raw.slice(0, i) };
 }
+function isTabAt(lines, i) {
+  if (!startsWithURL(lines[i]))
+    return false;
+  if (!isScheme(lines[i].trim()))
+    return true;
+  const lvl = readIndentLvl(lines[i]);
+  for (let j = i + 1;j < lines.length; j++) {
+    if (isBlank(lines[j]) || readIndentLvl(lines[j]) <= lvl)
+      break;
+    if (startsWithURL(lines[j]))
+      return false;
+  }
+  return true;
+}
+function startsWithURL(ln) {
+  const text = trimEnd(ln.replace(/^[ \t]+/, ""));
+  const word = firstWord(text);
+  return isURL(word) && (!isScheme(word) || word === text);
+}
+function isBlank(text) {
+  return !text.trim();
+}
 function readGroupName(raw) {
-  return trimEnd(raw).replace(/\\(.)/gs, "$1");
+  return trimName(raw).replace(/\\(.)/gs, (_, char) => char === "n" ? `
+` : char === "r" ? "\r" : char);
+}
+function trimName(raw) {
+  const text = trimEnd(raw);
+  const slashes = /\\*$/.exec(text)[0].length;
+  return slashes % 2 ? raw.slice(0, text.length + 1) : text;
 }
 function trimEnd(text) {
   return text.replace(/[ \t]+$/, "");
@@ -674,7 +738,7 @@ function readLines(text) {
 `);
     const crlf = lf && piece.endsWith("\r");
     const rawText = crlf ? piece.slice(0, -1) : piece;
-    const blank = /^[ \t]*$/.test(rawText);
+    const blank = isBlank(rawText);
     const { indent } = readIndent(rawText, Infinity);
     const rest = rawText.slice(indent.length);
     return {
@@ -729,10 +793,11 @@ function newEmptyDoc(eol) {
     eof: true
   };
 }
-function readTabLine(text) {
-  const word = firstWord(text);
-  if (!isURL(word))
+function readTabLine(rawTexts, ln) {
+  if (!isTabAt(rawTexts, ln.num - 1))
     return;
+  const { text } = ln.line;
+  const word = firstWord(text);
   const url = parseURL(word);
   if (url == null)
     return;
@@ -1061,7 +1126,7 @@ function formatFileStatus(state) {
   const last = when ? ` Last synced ${when}.` : "";
   if (state.lostAccess)
     return [file, ` lost access: Open File… to pick it again.${last}`];
-  if (state.problems.some((problem) => problem.type === "Parse"))
+  if (state.paused)
     return [file, ` paused: fix the errors below.${last}`];
   if (state.confirming)
     return [file, ` waiting: answer the question in the prompt window.${last}`];
@@ -1164,9 +1229,23 @@ function formatNoChanges(origin, firstApply) {
     return "The backup has parse errors, so the browser stays as it is.";
   if (origin.type === "Write")
     return "No changes: the file wouldn't change.";
-  if (firstApply && firstApply.moves + firstApply.pins + firstApply.groups)
+  if (firstApply?.moves)
     return "Nothing opens or closes.";
   return "No changes: the browser wouldn't change.";
+}
+function formatMark(line) {
+  if (line.mark === " ")
+    return;
+  if (line.mark === "→")
+    return "moves here";
+  if (line.mark === "↔")
+    return "comes from another group";
+  if (line.mark === "←")
+    return "leaves its group";
+  const shows = line.kind === "Tab" || line.kind === "Window";
+  if (line.mark === "-")
+    return shows ? "closes" : "removed";
+  return shows ? "opens" : "added";
 }
 function formatConfirmButtonClass(confirmation) {
   return confirmation.origin.type === "ClearBackups" ? "primary destructive" : "primary";
@@ -1234,15 +1313,8 @@ function formatClearBackupsButton(count) {
   return count ? { disabled: false, title: "Delete every saved backup." } : { disabled: true, title: "No backups to clear." };
 }
 function formatOtherItems(firstApply) {
-  const items = [];
-  const tabs = (count) => `${count} ${count === 1 ? "tab" : "tabs"}`;
-  if (firstApply.moves)
-    items.push(`Moves ${firstApply.moves} ` + `${firstApply.moves === 1 ? "tab or group" : "tabs or groups"}.`);
-  if (firstApply.pins)
-    items.push(`Pins or unpins ${tabs(firstApply.pins)}.`);
-  if (firstApply.groups)
-    items.push(`Groups, ungroups, or renames the groups of ${tabs(firstApply.groups)}.`);
-  return items;
+  const { moves } = firstApply;
+  return moves ? [`Moves ${moves} ${moves === 1 ? "tab or group" : "tabs or groups"}.`] : [];
 }
 function formatRestoreButton(filename, backupsDisabled) {
   if (filename == null)
@@ -1308,7 +1380,7 @@ function merge(prev, snap, commentsByTabID, gapsByWinID) {
       prevGroups.set(groupSnap.id, group);
   }
   const unit = prev?.indent ?? "  ";
-  const titles = new Map(snap.groups.map((group) => [group.id, cleanName(group.title)]));
+  const titles = new Map(snap.groups.map((group) => [group.id, group.title]));
   const ordered = [
     ...(prev?.wins ?? []).flatMap((win) => {
       const winSnap = matching?.wins.get(win);
@@ -1365,14 +1437,16 @@ function merge(prev, snap, commentsByTabID, gapsByWinID) {
     eof: prev?.eof ?? true
   };
 }
-function readSession(doc, snap) {
-  const matching = match(doc, snap);
+function readSession(doc, snap, appliedURLsByTabID) {
+  const matching = match(doc, withURLs(snap, appliedURLsByTabID));
   const commentsByTabID = new Map;
   for (const [tab, tabSnap] of matching.tabs)
     commentsByTabID.set(tabSnap.id, tab.comments);
   const urlsByTabID = new Map;
-  for (const tabSnap of matching.tabs.values())
-    urlsByTabID.set(tabSnap.id, tabSnap.url);
+  const matchedIDs = new Set([...matching.tabs.values()].map((tab) => tab.id));
+  for (const tab of snap.wins.flatMap((win) => win.tabs))
+    if (matchedIDs.has(tab.id))
+      urlsByTabID.set(tab.id, tab.url);
   const gapsByWinID = new Map;
   for (const [win, winSnap] of matching.wins)
     gapsByWinID.set(winSnap.id, win.gap);
@@ -1394,9 +1468,9 @@ function sameTabURL(l, r) {
   return l === r || isNewTab(l) && isNewTab(r);
 }
 function escapeGroupName(name) {
-  let text = name.replaceAll("\\", "\\\\");
+  let text = escapeEOLs(name.replaceAll("\\", "\\\\")).replace(/^\s|\s$/g, "\\$&");
   const word = /^[^ \t]*/.exec(text)[0];
-  if (isURL(word))
+  if (isURL(word) && !isScheme(word))
     text = word.replaceAll(":", "\\:") + text.slice(word.length);
   return text.toLowerCase() === "pin" ? `\\${text}` : text;
 }
@@ -1414,13 +1488,25 @@ function markLoneNewTab(wins, unit) {
   return [{ ...win, nodes: [{ ...node, tabs: [marked] }] }];
 }
 function tabLineText(url, title) {
-  const name = cleanName(title);
-  return name ? `${url} ${name}` : url;
+  const text = fileTitle(url, title);
+  return text ? `${url} ${text}` : url;
+}
+function fileTitle(url, title) {
+  return isScheme(url) ? "" : escapeTitle(title);
+}
+function escapeTitle(title) {
+  return escapeEOLs(title.trim());
+}
+function escapeEOLs(text) {
+  return text.replaceAll(`
+`, "\\n").replaceAll("\r", "\\r");
 }
 function writeTab(tabSnap, indentLvl, unit, prev, comments) {
-  const title = cleanName(tabSnap.title);
+  const same = prev && sameTabURL(prev.tab.url, tabSnap.url);
+  const newTitle = fileTitle(tabSnap.url, tabSnap.title);
+  const title = newTitle || (same ? prev.tab.title : "");
   const indent = unit.repeat(indentLvl);
-  const kept = prev && sameTabURL(prev.tab.url, tabSnap.url) && prev.tab.title === title;
+  const kept = same && prev.tab.title === title;
   const line = kept ? {
     indent: prev.indentLvl === indentLvl ? prev.tab.line.indent : indent,
     text: prev.tab.line.text
@@ -1430,7 +1516,16 @@ function writeTab(tabSnap, indentLvl, unit, prev, comments) {
     line,
     url: tabSnap.url,
     title,
-    comments: (comments ?? prev?.tab.comments ?? []).map((comment) => writeComment(comment, indentLvl + 1, unit))
+    comments: (comments ?? prev?.tab.comments ?? []).map((comment) => writeComment(isScheme(tabSnap.url) ? escapeComment(comment) : comment, indentLvl + 1, unit))
+  };
+}
+function escapeComment(comment) {
+  if (!startsWithURL(comment.text))
+    return comment;
+  const escape = (text) => text.replace(/^[ \t]*/, "$&\\");
+  return {
+    line: { ...comment.line, text: escape(comment.line.text) },
+    text: escape(comment.text)
   };
 }
 function writeComment(comment, indentLvl, unit) {
@@ -1577,14 +1672,9 @@ var ctxLines = 1;
 var unit = "  ";
 function listChanges(snap, doc) {
   const matching = match(doc, snap);
-  const matchedTabs = new Set(matching.tabs.values());
+  const pairs = pair(snap, doc, matching);
   const docWinBySnap = new Map([...matching.wins].map(([win, snapWin]) => [snapWin, win]));
-  const blocks = [];
-  for (const win of doc.wins) {
-    const snapWin = matching.wins.get(win);
-    const lines = snapWin ? reusedWin(snap, win, snapWin, matching.tabs, matchedTabs) : newWin(win);
-    blocks.push(lines);
-  }
+  const blocks = doc.wins.map((win) => listWin(pairs, win, matching.wins.get(win)));
   let at = 0;
   const placed = [];
   for (const snapWin of snap.wins) {
@@ -1592,7 +1682,10 @@ function listChanges(snap, doc) {
     if (win)
       at = doc.wins.indexOf(win) + 1;
     else
-      placed.push({ after: at, lines: closingWin(snap, snapWin) });
+      placed.push({
+        after: at,
+        lines: closingWin(pairs, snapWin)
+      });
   }
   const lines = [];
   for (let i = 0;i <= blocks.length; i++) {
@@ -1605,148 +1698,231 @@ function listChanges(snap, doc) {
   }
   return lines;
 }
-function reusedWin(snap, win, snapWin, tabMatches, matchedTabs) {
-  const active = snapWin.tabs.find((tab) => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0];
-  const after = new Map;
-  const before = new Map;
-  const add = (map, key, lines) => void map.set(key, [...map.get(key) ?? [], ...lines]);
-  const blockedInFile = new Set;
-  for (const node of win.nodes)
-    if (node.type === "Group")
-      for (const tab of node.tabs) {
-        const snapTab = tabMatches.get(tab);
+function pair(snap, doc, matching) {
+  const groups = new Map([...matching.groups].filter(([group, groupSnap]) => group.tabs.some((tab) => matching.tabs.get(tab)?.groupID === groupSnap.id)));
+  const spots = new Map;
+  for (const win of doc.wins)
+    for (const node of win.nodes) {
+      const block = node.type === "Tab" ? undefined : node.pinned ? "Pin" : groups.get(node)?.id ?? "New";
+      for (const tab of node.type === "Tab" ? [node] : node.tabs) {
+        const snapTab = matching.tabs.get(tab);
         if (snapTab)
-          blockedInFile.add(snapTab);
+          spots.set(snapTab, { win, block });
       }
-  const tabs = snapWin.tabs;
-  for (let at = 0;at < tabs.length; ) {
-    const tab = tabs[at];
-    if (matchedTabs.has(tab)) {
-      at++;
-      continue;
     }
-    const key = blockKey(tab);
-    let end = at + 1;
-    while (end < tabs.length && !matchedTabs.has(tabs[end]) && blockKey(tabs[end]) === key)
-      end++;
-    const run = tabs.slice(at, end);
-    const mates = key == null ? [] : tabs.filter((other) => blockKey(other) === key && matchedTabs.has(other) && blockedInFile.has(other));
-    const prevMate = mates.findLast((mate) => tabs.indexOf(mate) < at);
-    const nextMate = mates.find((mate) => tabs.indexOf(mate) >= end);
-    const indentLvl = key == null ? 1 : 2;
-    const lines = run.map((closing) => closingTab(snapWin, closing, indentLvl));
-    if (prevMate)
-      add(after, prevMate, lines);
-    else if (nextMate)
-      add(before, nextMate, lines);
-    else {
-      const prev = tabs.slice(0, at).findLast((other) => matchedTabs.has(other));
-      add(after, prev, key == null ? lines : [closingGroup(snap, tab), ...lines]);
-    }
-    at = end;
-  }
-  const lines = [
-    {
-      mark: " ",
-      indent: "",
-      kind: "Window",
-      text: `Window - ${active ? cleanName(active.title) || active.url : ""}`
-    },
-    ...after.get(undefined) ?? []
-  ];
-  const pushTab = (text, snapTab, indentLvl) => {
-    if (snapTab)
-      lines.push(...before.get(snapTab) ?? []);
-    lines.push(fileTab(text, snapTab ? " " : "+", indentLvl));
-    if (snapTab)
-      lines.push(...after.get(snapTab) ?? []);
-  };
-  for (const node of win.nodes) {
-    if (node.type === "Tab") {
-      pushTab(node.line.text, tabMatches.get(node), 1);
-      continue;
-    }
-    const opens = node.tabs.every((tab) => !tabMatches.has(tab));
-    lines.push(fileGroup(node.pinned, node.heading?.text, node.name, opens));
-    for (const tab of node.tabs)
-      pushTab(tab.line.text, tabMatches.get(tab), 2);
-  }
-  return lines;
-}
-function blockKey(tab) {
-  return tab.pinned ? "pin" : tab.groupID !== noGroupID ? `${tab.groupID}` : undefined;
-}
-function closingGroup(snap, tab) {
-  const title = snap.groups.find((group) => group.id === tab.groupID)?.title ?? "";
   return {
-    mark: "-",
-    indent: unit,
-    kind: "Group",
-    text: tab.pinned ? "pin" : escapeGroupName(cleanName(title))
+    tabs: matching.tabs,
+    spots,
+    groups,
+    winIDs: new Map(snap.wins.flatMap((snapWin) => snapWin.tabs.map((tab) => [tab, snapWin.id]))),
+    groupsByID: new Map(snap.groups.map((group) => [group.id, group]))
   };
 }
-function newWin(win) {
+function listWin(pairs, win, snapWin) {
+  const runs = placeRuns(pairs, win, snapWin);
   const first = tabsOf(win)[0];
   const lines = [
-    {
+    snapWin ? { mark: " ", indent: "", kind: "Window", text: winText(snapWin) } : {
       mark: "+",
       indent: "",
       kind: "Window",
       text: `Window - ${first ? first.title || first.url : ""}`
     }
   ];
+  const shown = new Set;
+  let last;
+  const pushed = new Set;
+  const pushRun = (run, placed) => {
+    if (pushed.has(run))
+      return;
+    pushed.add(run);
+    if (run.block != null && placed === "Apart" && run.block !== last)
+      lines.push(blockLine(pairs, run.block, snapWin));
+    for (const tab of run.tabs)
+      lines.push(closingTab(pairs, tab));
+    if (placed === "Beside" || run.block == null)
+      return;
+    shown.add(run.block);
+    last = run.block;
+  };
+  for (const run of runs.first)
+    pushRun(run, "Apart");
   for (const node of win.nodes) {
-    if (node.type === "Tab") {
-      lines.push(fileTab(node.line.text, "+", 1));
-      continue;
+    const tabs = node.type === "Tab" ? [node] : node.tabs;
+    for (const tab of tabs) {
+      const block = goneBlock(pairs, pairs.tabs.get(tab), snapWin);
+      if (block == null || shown.has(block))
+        continue;
+      lines.push(blockLine(pairs, block, snapWin));
+      shown.add(block);
+      if (node.type === "Tab")
+        continue;
+      last = block;
+      for (const run of [...runs.apart.values()].flat())
+        if (run.block === block)
+          pushRun(run, "Apart");
     }
-    lines.push(fileGroup(node.pinned, node.heading?.text, node.name, true));
-    for (const tab of node.tabs)
-      lines.push(fileTab(tab.line.text, "+", 2));
+    if (node.type === "Group")
+      lines.push(...groupLines(pairs, node));
+    for (const tab of tabs) {
+      const snapTab = pairs.tabs.get(tab);
+      for (const run of (snapTab && runs.before.get(snapTab)) ?? [])
+        pushRun(run, "Beside");
+      lines.push(fileTab(pairs, tab, snapWin, node.type === "Tab" ? 1 : 2));
+      last = node.type === "Tab" ? goneBlock(pairs, snapTab, snapWin) : undefined;
+      for (const run of (snapTab && runs.after.get(snapTab)) ?? [])
+        pushRun(run, "Beside");
+    }
+    for (const run of runs.apart.get(node) ?? [])
+      pushRun(run, "Apart");
   }
   return lines;
 }
-function closingWin(snap, snapWin) {
-  const active = snapWin.tabs.find((tab) => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0];
+function placeRuns(pairs, win, snapWin) {
+  const places = {
+    first: [],
+    before: new Map,
+    after: new Map,
+    apart: new Map
+  };
+  if (!snapWin)
+    return places;
+  const here = snapWin.tabs.filter((tab) => pairs.spots.get(tab)?.win === win);
+  const nodes = new Map(win.nodes.flatMap((node) => (node.type === "Tab" ? [node] : node.tabs).map((tab) => [pairs.tabs.get(tab), node])));
+  for (const run of readRuns(pairs, snapWin, here)) {
+    const mates = here.filter((tab) => run.block != null && blockOf(tab) === run.block && pairs.spots.get(tab).block === run.block);
+    const isBefore = (tab) => snapWin.tabs.indexOf(tab) < run.index;
+    const prevMate = mates.findLast(isBefore);
+    const prev = here.findLast(isBefore);
+    if (prevMate)
+      push(places.after, prevMate, run);
+    else if (mates[0])
+      push(places.before, mates[0], run);
+    else if (prev)
+      push(places.apart, nodes.get(prev), run);
+    else
+      places.first.push(run);
+  }
+  return places;
+}
+function readRuns(pairs, snapWin, here) {
+  const runs = [];
+  const listed = new Set([...here, ...snapWin.tabs.filter((tab) => !pairs.spots.has(tab))].map(blockOf));
+  let run;
+  for (const [index, tab] of snapWin.tabs.entries()) {
+    const block = blockOf(tab);
+    if (pairs.spots.has(tab)) {
+      run = undefined;
+      if (listed.has(block) || goneBlock(pairs, tab, snapWin) == null)
+        continue;
+      listed.add(block);
+      runs.push({ index, block, tabs: [] });
+      continue;
+    }
+    if (!run || run.block !== block) {
+      run = { index, block, tabs: [] };
+      runs.push(run);
+    }
+    run.tabs.push(tab);
+  }
+  return runs;
+}
+function blockOf(tab) {
+  if (tab.pinned)
+    return "Pin";
+  return tab.groupID === noGroupID ? undefined : tab.groupID;
+}
+function goneBlock(pairs, tab, snapWin) {
+  if (!tab || !snapWin?.tabs.includes(tab))
+    return;
+  const block = blockOf(tab);
+  return block != null && !isKept(pairs, block, snapWin) ? block : undefined;
+}
+function isKept(pairs, block, snapWin) {
+  return snapWin.tabs.some((tab) => blockOf(tab) === block && pairs.spots.get(tab)?.block === block);
+}
+function blockLine(pairs, block, snapWin) {
+  return {
+    mark: isKept(pairs, block, snapWin) ? " " : "-",
+    indent: unit,
+    kind: "Group",
+    text: typeof block === "number" ? groupText(pairs.groupsByID.get(block)?.title ?? "") : "pin"
+  };
+}
+function groupLines(pairs, group) {
+  const { heading, name, pinned, tabs } = group;
+  const groupSnap = pairs.groups.get(group);
+  const renamed = groupSnap && groupSnap.title !== name;
+  const kept = pinned ? tabs.some((tab) => pairs.tabs.get(tab)?.pinned) : groupSnap && !renamed;
+  const line = { indent: unit, kind: "Group" };
+  return [
+    ...renamed ? [{ ...line, mark: "-", text: groupText(groupSnap.title) }] : [],
+    {
+      ...line,
+      mark: kept ? " " : "+",
+      text: heading && trimName(heading.text) || (pinned ? "pin" : groupText(name))
+    }
+  ];
+}
+function groupText(name) {
+  return name ? escapeGroupName(name) : "(unnamed group)";
+}
+function closingWin(pairs, snapWin) {
   const lines = [
     {
       mark: "-",
       indent: "",
       kind: "Window",
-      text: `Window - ${active ? cleanName(active.title) || active.url : ""}`,
+      text: winText(snapWin),
       winID: snapWin.id
     }
   ];
-  let block;
-  for (const tab of snapWin.tabs) {
-    const key = blockKey(tab);
-    if (key !== block && key != null)
-      lines.push(closingGroup(snap, tab));
-    block = key;
-    lines.push(closingTab(snapWin, tab, key == null ? 1 : 2));
+  let last;
+  for (const run of readRuns(pairs, snapWin, [])) {
+    if (run.block != null && run.block !== last)
+      lines.push(blockLine(pairs, run.block, snapWin));
+    last = run.block;
+    for (const tab of run.tabs)
+      lines.push(closingTab(pairs, tab));
   }
   return lines;
 }
-function closingTab(snapWin, tab, indentLvl) {
+function winText(snapWin) {
+  const active = snapWin.tabs.find((tab) => tab.id === snapWin.activeTabID) ?? snapWin.tabs[0];
+  return `Window - ${active ? escapeTitle(active.title) || active.url : ""}`;
+}
+function closingTab(pairs, tab) {
   return {
     mark: "-",
-    indent: unit.repeat(indentLvl),
+    indent: unit.repeat(blockOf(tab) == null ? 1 : 2),
     kind: "Tab",
     text: tabLineText(tab.url, tab.title),
-    winID: snapWin.id,
+    winID: pairs.winIDs.get(tab),
     tabID: tab.id
   };
 }
-function fileTab(text, mark, indentLvl) {
-  return { mark, indent: unit.repeat(indentLvl), kind: "Tab", text: text.trim() };
-}
-function fileGroup(pinned, heading, name, opens) {
-  return {
-    mark: opens ? "+" : " ",
-    indent: unit,
-    kind: "Group",
-    text: heading?.trim() ?? (pinned ? "pin" : escapeGroupName(name))
+function fileTab(pairs, tab, snapWin, indentLvl) {
+  const line = {
+    indent: unit.repeat(indentLvl),
+    kind: "Tab",
+    text: tab.line.text.trim()
   };
+  const snapTab = pairs.tabs.get(tab);
+  if (!snapTab)
+    return { ...line, mark: "+" };
+  const ids = { winID: pairs.winIDs.get(snapTab), tabID: snapTab.id };
+  const { block } = pairs.spots.get(snapTab);
+  if (ids.winID !== snapWin?.id)
+    return { ...line, ...ids, mark: "→" };
+  const from = blockOf(snapTab);
+  if (block === from)
+    return { ...line, mark: " " };
+  if (block == null)
+    return { ...line, ...ids, mark: "←" };
+  return { ...line, ...ids, mark: from == null ? "→" : "↔" };
+}
+function push(map, key, val) {
+  map.set(key, [...map.get(key) ?? [], val]);
 }
 function collapse(span) {
   const keep = new Set([0]);
@@ -1901,14 +2077,28 @@ byID("manual-sync-only").addEventListener("change", fire(async (ev) => {
   await render();
 }));
 byID("clear-backups").addEventListener("click", fire(async () => await sendMsg({ type: "ClearBackups" })));
+byID("extension-details").addEventListener("click", fire(async () => {
+  await browser.windows.create({
+    url: `chrome://extensions/?id=${browser.runtime.id}`,
+    type: "popup"
+  });
+}));
+byID("show-question").addEventListener("click", fire(async () => {
+  await sendMsg({ type: "ShowQuestion" });
+  await renderWaiting();
+}));
 browser.runtime.onMessage.addListener((msg) => {
-  if (isMsg(msg) && msg.type === "Status")
-    render();
+  if (!isMsg(msg) || msg.type !== "Status")
+    return;
+  renderWaiting();
+  render();
 });
 try {
-  await render();
+  await Promise.all([renderWaiting(), render()]);
 } finally {
   document.body.removeAttribute("data-loading");
+  if (byID("waiting").open)
+    byID("show-question").focus();
 }
 function isViewOpen() {
   return fileView.getAttribute("aria-expanded") === "true";
@@ -1947,6 +2137,16 @@ async function pick(handle) {
   await linkPicked(handle, async (picked) => await store.setLocal("handle", picked), async () => await sendMsg(msg));
   await render();
 }
+async function renderWaiting() {
+  const waiting = await store.getSession("pendingConfirm") != null;
+  const dialog = byID("waiting");
+  if (waiting === dialog.open)
+    return;
+  if (waiting)
+    dialog.showModal();
+  else
+    dialog.close();
+}
 async function render() {
   const [
     handle,
@@ -1955,7 +2155,9 @@ async function render() {
     backups,
     pendingConfirm,
     backupsDisabled,
-    manualSyncSetting
+    manualSyncSetting,
+    opensFileURLs,
+    paused
   ] = await Promise.all([
     held.read(),
     store.getLocal("status"),
@@ -1963,7 +2165,9 @@ async function render() {
     store.queryBackups(),
     store.getSession("pendingConfirm"),
     store.getLocal("disableBackups"),
-    store.getLocal("manualSyncOnly")
+    store.getLocal("manualSyncOnly"),
+    browser.extension.isAllowedFileSchemeAccess(),
+    store.getLocal("paused")
   ]);
   const manualSync = manualSyncSetting === true;
   const filename = await readUsableName(handle);
@@ -1971,6 +2175,7 @@ async function render() {
     filename: handle?.name,
     lostAccess: handle != null && filename == null,
     problems: stat?.problems ?? [],
+    paused: paused === true,
     confirming: pendingConfirm != null,
     manualSync,
     lastSyncAt: stat?.lastSyncAt
@@ -1989,6 +2194,9 @@ async function render() {
   byID("disable-backups").checked = backupsDisabled === true;
   byID("manual-sync-only").checked = manualSync;
   renderErrors(stat);
+  const mark = byID("file-urls");
+  mark.textContent = opensFileURLs ? "✓" : "✗";
+  mark.ariaLabel = opensFileURLs ? "On" : "Off";
   const disabled = backupsDisabled === true;
   byID("backups-about").hidden = disabled;
   byID("backups-disabled").hidden = !disabled;
@@ -2122,6 +2330,7 @@ function formatProblem(problem) {
     case "Parse":
       return `Line ${problem.line} (${problem.code}): ${problem.msg}. The line: ` + `${problem.text}`;
     case "Failure":
+    case "FileURL":
       return problem.msg;
   }
 }
@@ -2132,5 +2341,5 @@ function byID(id) {
   return el;
 }
 
-//# debugId=509207F7825F16BE64756E2164756E21
+//# debugId=596F45171489281E64756E2164756E21
 //# sourceMappingURL=opts.js.map

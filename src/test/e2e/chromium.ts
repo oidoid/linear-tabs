@@ -925,17 +925,11 @@ export class Chromium {
     await this.#fakeFocus()
   }
 
-  /**
-   * replaces the worker's `windows.getLastFocused()` with one reporting the
-   * harness's focus, since headless Chromium reports a window focused always.
-   */
+  /** has the worker see the harness's focus, where it's faked. */
   async #fakeFocus(): Promise<void> {
     const winID = this.#focusedWinID ?? (await this.normalWinID())
-    const win =
-      winID === -1 ? '{focused: false}' : `{id: ${winID}, focused: true}`
-    await this.evalWorker(
-      `chrome.windows.getLastFocused = async () => (${win}), undefined`
-    )
+    const expr = fakeFocusExpr(winID, this.#opts.display)
+    if (expr) await this.evalWorker(expr)
   }
 
   async #setEnabled(enabled: boolean): Promise<void> {
@@ -991,6 +985,22 @@ function killOnSignal(): void {
       killRunning()
       process.exit(code)
     })
+}
+
+/**
+ * replaces the worker's `windows.getLastFocused()` with one reporting the
+ * window, or -1 for another app, since headless Chromium reports a window
+ * focused always. nothing on a display, where focus is real: a fake there had
+ * the demo video's tabs open while the editor still had focus.
+ */
+export function fakeFocusExpr(
+  winID: number,
+  display: string | undefined
+): string | undefined {
+  if (display) return
+  const win =
+    winID === -1 ? '{focused: false}' : `{id: ${winID}, focused: true}`
+  return `chrome.windows.getLastFocused = async () => (${win}), undefined`
 }
 
 /**
