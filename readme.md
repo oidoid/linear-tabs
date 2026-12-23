@@ -4,7 +4,7 @@
 
 https://github.com/user-attachments/assets/0590469e-ae25-4b9a-b6f0-195a58f635a5
 
-Your tabs, as one plaintext file. A Chromium extension to mirror every browser window, tab, and tab group to a `.tabs` file, both ways. Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm).
+Your tabs, as one plaintext file. A Chromium extension to mirror every browser window, tab, and tab group to a `.tabs` file, both ways. **[Install it from the Chrome Web Store.](https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm)**
 
 - Edit the file, and Linear Tabs opens, closes, moves, pins, and groups tabs to match.
 - Change tabs in the browser, and Linear Tabs rewrites the file.
