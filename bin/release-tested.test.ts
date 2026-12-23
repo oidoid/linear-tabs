@@ -64,6 +64,12 @@ test('tested: a dirty tree needs a retest, even for an untracked file', async ()
   )
 })
 
+test('tested: later shell commands stay in the current folder', async () => {
+  await using repo = await TmpRepo.new()
+  await retestReason(repo.tested, repo.dir)
+  expect((await Bun.$`pwd`.text()).trim()).toBe(process.cwd())
+})
+
 /** a scratch Git repo whose first commit is the tested one. */
 class TmpRepo {
   static async new(): Promise<TmpRepo> {

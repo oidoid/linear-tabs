@@ -12,21 +12,26 @@ export async function retestReason(
   tested: string,
   dir: string = './'
 ): Promise<string | undefined> {
-  const git = Bun.$.cwd(dir)
+  // cwd() per command, since `Bun.$.cwd()` moves every later command too.
   const status =
-    await git`git status --porcelain -z --no-renames --untracked-files=all`.text()
+    await Bun.$`git status --porcelain -z --no-renames --untracked-files=all`
+      .cwd(dir)
+      .text()
   const dirty = splitNul(status).map(entry => entry.slice(3)) // drops `XY `.
   if (dirty.length) return `uncommitted changes: ${dirty.join(', ')}`
 
   const commit =
-    await git`git rev-parse --verify --quiet --end-of-options ${`${tested}^{commit}`}`
+    await Bun.$`git rev-parse --verify --quiet --end-of-options ${`${tested}^{commit}`}`
+      .cwd(dir)
       .nothrow()
       .quiet()
   if (commit.exitCode) return `no commit ${JSON.stringify(tested)}`
 
   // without renames, so moving a source file to a .md still lists the source.
   const diff =
-    await git`git diff-tree -r -z --name-only --no-renames ${commit.stdout.toString().trim()} HEAD`.text()
+    await Bun.$`git diff-tree -r -z --name-only --no-renames ${commit.stdout.toString().trim()} HEAD`
+      .cwd(dir)
+      .text()
   const changed = splitNul(diff).filter(path => !untouched.test(path))
   if (changed.length) return `changed since ${tested}: ${changed.join(', ')}`
   return
