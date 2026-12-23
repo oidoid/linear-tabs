@@ -3989,6 +3989,119 @@ test("startup: a file whose tab couldn't open is tried again", async () => {
   expect(env.file.text).toBe(text)
 })
 
+for (const next of ['a reload', 'another worker', 'a browser start'] as const)
+  test(`sync: ${next} finishes a file cut short while opening, with no tab twice`, async () => {
+    const {env, text} = await cutOpeningShort(6)
+    if (next === 'another worker') await env.restartWorker().resume()
+    else await restartWorkerWith(env, next)
+    expect(env.urls()).toStrictEqual(toURLs(6))
+    expect(env.file.text).toBe(text)
+    expect(env.asked).toStrictEqual([])
+  })
+
+test('sync: a file cut short while opening closes a tab opened by hand since, with a backup', async () => {
+  const {env, text} = await cutOpeningShort(6)
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+  await restartWorkerWith(env, 'a reload')
+  expect(env.urls()).toStrictEqual(toURLs(6))
+  expect(env.file.text).toBe(text)
+  expect(env.backups.at(-1)).toContain('https://new/')
+})
+
+test('sync: ending manual sync, cut short at a close, opens no tab twice and asks once', async () => {
+  const env = await newManualSyncEnv(toText(3))
+  env.local.set('dontAskBigApplies', false)
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://manual/')
+  const text = 'https://t0/ T\nhttps://new/ N\n'
+  env.file.edit(text, Date.now() + 1_000)
+  await env.sync.endManualSync()
+  expect(env.asked.length).toBe(1)
+  const closeTabs = env.browser.closeTabs.bind(env.browser)
+  const died = Promise.withResolvers<void>()
+  env.browser.closeTabs = async () => {
+    died.resolve()
+    return await new Promise<never>(() => {})
+  }
+  void env.answer(-1, true)
+  await died.promise
+  env.browser.closeTabs = closeTabs
+  expect(env.urls()).toContain('https://new/')
+  await env.restartWorker().resume()
+  expect(env.urls()).toStrictEqual(['https://t0/', 'https://new/'])
+  expect(readURLs(env.file.text)).toStrictEqual(['https://t0/', 'https://new/'])
+  expect(env.asked.length).toBe(1)
+})
+
+test('sync: another worker finishes a file cut short with a question open and a tab not yet written', async () => {
+  const env = new Env(toText(1), toText(1), 'Confirm')
+  await env.sync.readFromFile('Force')
+  env.file.edit(toText(30), Date.now() + 1_000)
+  await env.sync.readFromFile('IfChanged')
+  expect(env.asked.length).toBe(1)
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+  await env.sync.onBrowserEvent()
+  // few enough tabs to apply without asking.
+  const text = toText(6)
+  env.file.edit(text, Date.now() + 2_000)
+  await dieAfterOpeningTwo(
+    env,
+    async () => await env.sync.readFromFile('IfChanged')
+  )
+  expect(env.session.get('dirty')).toBe(true)
+  expect(env.session.has('pendingConfirm')).toBe(true)
+  await env.restartWorker().resume()
+  expect(env.urls()).toStrictEqual(toURLs(6))
+  expect(env.file.text).toBe(text)
+  expect(env.backups.at(-1)).toContain('https://new/')
+  expect(env.asked.length).toBe(1)
+})
+
+test('sync: a tab redirected before its file was cut short opens again, once', async () => {
+  const env = new Env(toText(1), toText(1))
+  await env.sync.readFromFile('Force')
+  env.browser.redirects.set('https://t1/', 'https://to/')
+  env.file.edit(toText(6), Date.now() + 1_000)
+  await dieAfterOpeningTwo(
+    env,
+    async () => await env.sync.readFromFile('IfChanged')
+  )
+  const redirected = env.browser.wins[0]!.tabs[1]!
+  expect(redirected.url).toBe('https://to/')
+  await restartWorkerWith(env, 'a reload')
+  const want = toURLs(6).with(1, 'https://to/')
+  expect(env.urls()).toStrictEqual(want)
+  expect(readURLs(env.file.text)).toStrictEqual(want)
+  expect(tabIDs(env)).not.toContain(redirected.id)
+})
+
+test("sync: a reload finishes restoring the file's own text, rather than writing what opened", async () => {
+  const text = toText(6)
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  // closed, and not written yet.
+  const [, ...rest] = env.browser.wins[0]!.tabs
+  await env.browser.closeTabs(rest.map(tab => tab.id))
+  env.backups.push(text)
+  await dieAfterOpeningTwo(env, async () => await restoreApproved(env, 0))
+  await restartWorkerWith(env, 'a reload')
+  expect(env.urls()).toStrictEqual(toURLs(6))
+  expect(env.file.text).toBe(text)
+})
+
+test('sync: a big file cut short while opening asks again only over a tab opened by hand since', async () => {
+  for (const byHand of [false, true]) {
+    const {env} = await cutOpeningShort(30)
+    if (byHand)
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+    const {length} = env.asked
+    await restartWorkerWith(env, 'a reload')
+    expect(env.asked.length).toBe(byHand ? length + 1 : length)
+    if (byHand)
+      expect(env.asked.at(-1)!.closing).toStrictEqual({tabs: 1, wins: 0})
+    else expect(env.urls()).toStrictEqual(toURLs(30))
+  }
+})
+
 test('sync: picking the same file again, unchanged, opens its tabs', async () => {
   const {env, text} = await newRestartEnv(3, 'Unchanged')
   await env.sync.switchFile()
@@ -6025,6 +6138,54 @@ async function restoreTab(
   await env.browser.createTab(env.browser.wins[0]!.id, url)
   worker.onTabCreated()
   await worker.onBrowserEvent()
+}
+
+/**
+ * a file edited from one tab to count, approved if it asked, whose worker died
+ * after opening two more.
+ */
+async function cutOpeningShort(
+  count: number
+): Promise<{env: Env; text: string}> {
+  const env = new Env(toText(1), toText(1), 'Confirm')
+  await env.sync.readFromFile('Force')
+  const text = toText(count)
+  env.file.edit(text, Date.now() + 1_000)
+  await dieAfterOpeningTwo(env, async () => {
+    await env.sync.readFromFile('IfChanged')
+    if (env.asked.length) await env.answer(-1, true)
+  })
+  expect(env.urls()).toStrictEqual(toURLs(3))
+  return {env, text}
+}
+
+/** runs work until its worker dies, two tabs opened and a third under way. */
+async function dieAfterOpeningTwo(
+  env: Readonly<Env>,
+  work: () => Promise<void>
+): Promise<void> {
+  const createTab = env.browser.createTab.bind(env.browser)
+  const died = Promise.withResolvers<void>()
+  let opened = 0
+  env.browser.createTab = async (winID, url) => {
+    if (opened++ < 2) return await createTab(winID, url)
+    died.resolve()
+    return await new Promise<never>(() => {})
+  }
+  void work()
+  await died.promise
+  env.browser.createTab = createTab
+}
+
+/** a new worker, its session cleared, as Chromium reports each. */
+async function restartWorkerWith(
+  env: Env,
+  how: 'a reload' | 'a browser start'
+): Promise<void> {
+  env.session.clear()
+  await env
+    .restartWorker()
+    .start(how === 'a reload' ? 'Reload' : 'Startup', Promise.resolve())
 }
 
 /** a browser start whose worker is stopped before session restore settles. */

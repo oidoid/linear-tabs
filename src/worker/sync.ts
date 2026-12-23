@@ -1241,6 +1241,16 @@ export class Sync {
       return await this.#ask(confirmation, reask)
     }
     await this.#store.setSession('applying', true)
+    // cut short, eg by a reload, the tabs opened so far would merge as the
+    // browser's own changes and open twice. with no base or synced hash, the
+    // next read takes the file whole instead, and only the rest open. before the
+    // last look at the browser, so nothing comes between it and the apply.
+    const rawBase = await this.#store.getLocal('rawBase')
+    const syncedHash = await this.#store.getLocal('syncedHash')
+    if (ops.length) {
+      await this.#store.setLocal('rawBase', undefined)
+      await this.#store.setLocal('syncedHash', undefined)
+    }
     let applied: Applied | undefined
     try {
       // at the limit, applies anyway: tabs opened or sent elsewhere since snap
@@ -1263,6 +1273,9 @@ export class Sync {
         await this.#store.setLocal('firstApplyPending', false)
         // used up: the same text later, eg by undo, is a new edit, so it asks.
         await this.#store.setLocal('approval', undefined)
+      } else {
+        await this.#store.setLocal('rawBase', rawBase)
+        await this.#store.setLocal('syncedHash', syncedHash)
       }
     } finally {
       await this.#store.setSession('applying', false)
@@ -1518,9 +1531,10 @@ export class Sync {
   }
 
   /**
-   * whether a browser start never got to the file, eg its worker was stopped.
-   * a file's question or a pause means it did. manual sync keeps no base, so
-   * there it's whether the file's comments were matched.
+   * whether a browser start never got to the file, eg its worker was stopped,
+   * or a file was only half applied. a file's question or a pause means it did.
+   * manual sync keeps no base, so there it's whether the file's comments were
+   * matched.
    */
   async #awaitsStart(): Promise<boolean> {
     if (!(await this.#openFile())) return false
