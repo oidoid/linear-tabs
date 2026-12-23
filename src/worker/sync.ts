@@ -114,6 +114,11 @@ export const settleMillis: number = 1_000
  * save by truncating and then writing, so a read between sees a broken file.
  */
 export const parseRecheckMillis: number = 300
+/**
+ * times a read starts over when tabs keep changing under it, eg a page
+ * rewriting its URL on a timer, before it applies anyway.
+ */
+const maxRestarts: number = 3
 /** re-reads of a file still changing, before believing its parse error. */
 const maxParseRechecks: number = 3
 
@@ -1080,7 +1085,9 @@ export class Sync {
     current: Readonly<FileText>,
     reask: Reask = 'Focus',
     by: Readonly<ReadBy> = 'Auto',
-    sides: Sides = 'Merge'
+    sides: Sides = 'Merge',
+    /** times this read started over, since a tab changed after its merge. */
+    restarts: number = 0
   ): Promise<void> {
     // so a later read, eg the answer to this one's question, takes the file
     // whole too, until a sync sets a new base.
@@ -1216,8 +1223,6 @@ export class Sync {
       this.#askedStamp = current.stamp
       return await this.#ask(confirmation, reask)
     }
-    // the browser's side of a conflict the file won.
-    if (lost != null) await this.#backup(file.name, lost)
     await this.#store.setSession('applying', true)
     // cut short, eg by a reload, the tabs opened so far would merge as the
     // browser's own changes and open twice. with no base or synced hash, the
@@ -1231,15 +1236,23 @@ export class Sync {
     }
     let applied: Applied | undefined
     try {
-      const start = await this.#strip.querySnap()
-      if (isSameTabs(snap, start)) {
-        applied = await apply(doc, this.#strip, start)
-        // these wait for the apply, since a read started over needs them.
+      // at the limit, applies anyway: tabs opened or sent elsewhere since snap
+      // are kept, and only one closed since opens again.
+      if (
+        restarts >= maxRestarts ||
+        isSameTabs(snap, await this.#strip.querySnap())
+      ) {
+        // the browser's side of a conflict the file won.
+        if (lost != null) await this.#backup(file.name, lost)
+        // first, so a worker stopped while applying finishes on resume.
+        if (origin === 'EndManualSync')
+          await this.#store.setLocal('manualSyncOnly', false)
+        applied = await apply(doc, this.#strip, snap)
+        // the rest wait for the apply, so a worker stopped meanwhile doesn't ask
+        // again.
         // eg an edit whose question waits shrinking under the limit, or Apply
         // landing while a refocus read asked again.
         await this.#dropFileAsk()
-        if (origin === 'EndManualSync')
-          await this.#store.setLocal('manualSyncOnly', false)
         await this.#store.setLocal('firstApplyPending', false)
         // used up: the same text later, eg by undo, is a new edit, so it asks.
         await this.#store.setLocal('approval', undefined)
@@ -1251,7 +1264,8 @@ export class Sync {
       await this.#store.setSession('applying', false)
     }
     // a tab changed since the merge, which applying would undo: merge again.
-    if (!applied) return await this.#fromFile(file, current, reask, by, sides)
+    if (!applied)
+      return await this.#fromFile(file, current, reask, by, sides, restarts + 1)
     const {failures, urlsByTabID} = applied
     if (failures.length) {
       // the browser doesn't match the file, so writing the browser would
