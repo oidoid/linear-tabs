@@ -12,6 +12,7 @@ import {
   Env,
   expectUnlinked,
   newEditor,
+  newFailedFillEnv,
   newManualSyncEnv,
   newRestoreEnv,
   newShrunkStartEnv,
@@ -782,6 +783,115 @@ test(
     expect(env.file.text).toBe('https://a/ A\n')
   }
 )
+
+for (const text of ['', ' \n'])
+  test(`sync: a failed first write to ${JSON.stringify(text)} closes nothing, and the next browser change retries it`, async () => {
+    const env = await newFailedFillEnv(text)
+    const winID = env.browser.wins[0]!.id
+    await env.poll.tick()
+    await env.focus(noWinID, 'Reported')
+    await env.focus(winID, 'Reported')
+    expect(env.browser.closed).toStrictEqual([])
+    expect(env.asked).toStrictEqual([])
+    expect(env.problems()).toStrictEqual(['Failure disk full'])
+    await env.browser.createTab(winID, 'https://d/')
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    expect(env.problems()).toStrictEqual([])
+    expect(env.file.text).toBe(tabs`
+      https://a/ A
+      https://b/ B
+      https://c/ C
+      https://d/
+      `)
+  })
+
+for (const row of [
+  {
+    name: 'a worker restart',
+    next: async (env: Env) => await env.restartWorker().resume()
+  },
+  {
+    name: 'a browser restart',
+    next: async (env: Env) => await env.startBrowser()
+  },
+  {
+    name: 'an editor saving the blank file unchanged',
+    next: async (env: Env) => {
+      env.file.edit('', Date.now() + 1_000)
+      await env.poll.tick()
+    }
+  }
+])
+  test(`sync: ${row.name} after a failed first write fills the blank file`, async () => {
+    const env = await newFailedFillEnv('')
+    await row.next(env)
+    expect(env.browser.closed).toStrictEqual([])
+    expect(env.problems()).toStrictEqual([])
+    expect(env.file.text).toBe(tabs`
+      https://a/ A
+      https://b/ B
+      https://c/ C
+      `)
+  })
+
+test('sync: a worker stopped before the first write fills the blank file on resume', async () => {
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
+  const env = new Env(text, '')
+  const stopped = Promise.withResolvers<void>()
+  const writeText = env.file.writeText.bind(env.file)
+  env.file.writeText = async () => {
+    env.file.writeText = writeText
+    stopped.resolve()
+    return await new Promise<never>(() => {})
+  }
+  void env.sync.switchFile()
+  await stopped.promise
+  await env.restartWorker().resume()
+  expect(env.browser.closed).toStrictEqual([])
+  expect(env.file.text).toBe(text)
+})
+
+for (const row of [
+  {
+    name: 'a refocus',
+    next: async (env: Env) =>
+      await env.sync.onFocusChanged(env.browser.wins[0]!.id)
+  },
+  {
+    name: 'a browser restart',
+    next: async (env: Env) => await env.startBrowser()
+  }
+])
+  test(`sync: an edit to the blank file after a failed first write wins on ${row.name}`, async () => {
+    const env = await newFailedFillEnv('')
+    env.file.edit('https://x/ X\n', Date.now() + 1_000)
+    await row.next(env)
+    expect(env.urls()).toStrictEqual(['https://x/'])
+    expect(env.file.text).toBe('https://x/ X\n')
+    expect(env.backups.at(-1)).toBe(tabs`
+      https://a/ A
+      https://b/ B
+      https://c/ C
+      `)
+  })
+
+test('manual sync: a failed first write, then turning it off without file access, closes nothing', async () => {
+  const env = await newFailedFillEnv('', true)
+  env.file.access = false
+  await env.sync.endManualSync()
+  env.file.access = true
+  await env.sync.regranted()
+  expect(env.browser.closed).toStrictEqual([])
+  expect(env.file.text).toBe(tabs`
+    https://a/ A
+    https://b/ B
+    https://c/ C
+    `)
+})
 
 test('sync: a browser change newer than the file is written', async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')

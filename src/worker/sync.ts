@@ -344,6 +344,12 @@ export class Sync {
       }
       await this.#store.setLocal('firstApplyPending', !blank)
       if (!blank) return await this.#fromFile(file, current)
+      // marked synced before the write, so if it fails or the worker stops, the
+      // blank file isn't read as an edit closing every tab, and the next sync
+      // takes the browser (see `#browserWins()`). the hash is first, since the
+      // stamp alone would leave a start reading the blank file.
+      await this.#store.setLocal('syncedHash', current.stamp.hash)
+      await this.#writeStamp(current.stamp)
       await this.#toFile(file, undefined, current, new Map(), new Map())
       // the last file's errors, if any, are gone with it.
       await this.#report('Synced', [])
