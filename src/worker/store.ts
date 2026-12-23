@@ -53,6 +53,11 @@ export type LocalValues = {
    */
   rawBase: string
   /**
+   * `rawBase`'s hash, kept past the browser that agreed on it, so a start can
+   * tell whether the file changed while Chromium was closed.
+   */
+  syncedHash: string
+  /**
    * the options page's don't ask before a file edit opens or closes more than
    * 10 tabs or a window; off unless true.
    */
