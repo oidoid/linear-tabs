@@ -53,7 +53,7 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 
   > Linear Tabs is a Chromium extension that mirrors every window, tab, and tab group to a .tabs file, both ways. Are you living linear?
   >
-  > Install the extension from the Chrome Web Store at https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm or view the source code at https://github.com/oidoid/linear-tabs.
+  > Install the extension from the Chrome Web Store at https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm or get the source code at https://github.com/oidoid/linear-tabs.
 
 - **Audience:** not made for kids.
 - **License:** Standard YouTube License.
