@@ -822,10 +822,10 @@ export class Sync {
     if (allowed) return await this.readFromFile('Force')
     const dirty = await this.#throttle.isDirty()
     if (!this.#worked && (await this.#store.getSession('syncing'))) {
+      const applying = (await this.#store.getSession('applying')) === true
       await this.#store.setSession('applying', false)
-      // a change pending was likely a write, which is redone, not reverted. a
-      // half-applied file has no base, so it was read above.
-      if (!dirty) return await this.readFromFile('Force')
+      if (readsOnResume(applying, dirty))
+        return await this.readFromFile('Force')
     }
     if (dirty) await this.#throttle.schedule()
   }
@@ -1712,6 +1712,15 @@ export function isNewBrowser(
         win.tabs.some(tab => synced.urlsByTabID.has(tab.id))
     )
   )
+}
+
+/**
+ * whether a worker stopped mid-sync reads the file again on resume: a
+ * half-applied file is, but a stop with a browser change pending was likely
+ * a write, which is redone, not reverted.
+ */
+export function readsOnResume(applying: boolean, dirty: boolean): boolean {
+  return applying || !dirty
 }
 
 /**

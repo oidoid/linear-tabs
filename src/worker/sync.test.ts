@@ -31,6 +31,7 @@ import {
   lostAccessStatus,
   needsRecheck,
   noWinID,
+  readsOnResume,
   replaces
 } from './sync.ts'
 import type {Sync} from './sync.ts'
@@ -4031,6 +4032,30 @@ test('sync: ending manual sync, cut short at a close, opens no tab twice and ask
   expect(env.asked.length).toBe(1)
 })
 
+test('sync: another worker finishes a file cut short with a question open and a tab not yet written', async () => {
+  const env = new Env(toText(1), toText(1), 'Confirm')
+  await env.sync.readFromFile('Force')
+  env.file.edit(toText(30), Date.now() + 1_000)
+  await env.sync.readFromFile('IfChanged')
+  expect(env.asked.length).toBe(1)
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+  await env.sync.onBrowserEvent()
+  // few enough tabs to apply without asking.
+  const text = toText(6)
+  env.file.edit(text, Date.now() + 2_000)
+  await dieAfterOpeningTwo(
+    env,
+    async () => await env.sync.readFromFile('IfChanged')
+  )
+  expect(env.session.get('dirty')).toBe(true)
+  expect(env.session.has('pendingConfirm')).toBe(true)
+  await env.restartWorker().resume()
+  expect(env.urls()).toStrictEqual(toURLs(6))
+  expect(env.file.text).toBe(text)
+  expect(env.backups.at(-1)).toContain('https://new/')
+  expect(env.asked.length).toBe(1)
+})
+
 test('sync: a tab redirected before its file was cut short opens again, once', async () => {
   const env = new Env(toText(1), toText(1))
   await env.sync.readFromFile('Force')
@@ -4778,6 +4803,16 @@ test(
         snap
       )
     ).toBe(false)
+  }
+)
+
+test(
+  'readsOnResume(): a stop mid-write is redone as a write, not reverted by ' +
+    'a read',
+  () => {
+    expect(readsOnResume(false, true)).toBe(false)
+    expect(readsOnResume(true, true)).toBe(true)
+    expect(readsOnResume(false, false)).toBe(true)
   }
 )
 
