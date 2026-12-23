@@ -127,11 +127,14 @@ class Screen {
     return await Bun.file(join(this.#dir, filename)).text()
   }
 
-  /** quits and starts Chromium, with no page of Linear Tabs open. */
+  /**
+   * quits and starts Chromium, with the options page the harness opens. closing
+   * it can cost the every visit offer, so that's up to the test.
+   */
   async restart(): Promise<void> {
     await this.#chromium.quit()
     await this.#chromium.restart()
-    await this.closeOptions()
+    this.#page = this.#chromium.page
   }
 
   /** clicks Remove beside Linear Tabs in Chromium's File Editing settings. */
@@ -226,6 +229,7 @@ test(
     await screen.waitForFile('a.tabs', 'about:blank#closed')
 
     await screen.restart()
+    await screen.closeOptions()
     await screen.openTab('about:blank#restarted')
     await screen.waitForFile('a.tabs', 'about:blank#restarted')
     expect(await screen.promptButtons()).toStrictEqual([])
@@ -341,12 +345,9 @@ test(
   testTimeoutMillis
 )
 
-// to-do: make these plain tests once Open File… offers every visit for the
-// linked file whatever happened to its access. the options page and the worker
-// still hold its handle, so Chromium counts the pick as access it already gave.
-test.failing(
-  'every visit: after Allow This Time and a restart, Open File… offers it ' +
-    'for the linked file',
+test(
+  'every visit: after Allow This Time and a restart, Open File… on the first ' +
+    'options page offers it for the linked file',
   async () => {
     await using screen = await Screen.new()
     await screen.open('a.tabs')
@@ -354,6 +355,28 @@ test.failing(
     await screen.answer(savePrompt, 'Save changes')
     await screen.waitForStatus('a.tabs last synced')
     await screen.restart()
+    await screen.waitForStatus('a.tabs lost access')
+    await screen.open('a.tabs')
+    expect(await screen.waitForPrompt()).toStrictEqual([...everyVisitPrompt])
+  },
+  testTimeoutMillis
+)
+
+// to-do: make these plain tests once Open File… offers every visit for the
+// linked file whatever happened to its access. Chromium forgot the access it
+// gave, and the options page and the worker still hold the file's handle, so
+// the pick turns its read access back on and Chromium asks only for write.
+test.failing(
+  'every visit: after Allow This Time, a restart, and closing the options ' +
+    'page without picking, Open File… offers it for the linked file',
+  async () => {
+    await using screen = await Screen.new()
+    await screen.open('a.tabs')
+    await screen.answer(everyVisitPrompt, 'Allow this time')
+    await screen.answer(savePrompt, 'Save changes')
+    await screen.waitForStatus('a.tabs last synced')
+    await screen.restart()
+    await screen.closeOptions()
     await screen.openOptions()
     await screen.waitForStatus('a.tabs lost access')
     await screen.open('a.tabs')
