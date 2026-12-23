@@ -26,7 +26,7 @@ In the browser's own storage for the extension (IndexedDB), on your computer:
 
 - **Up to 50 backups** of the file's earlier text. Turning backups off stops new ones; Clear Backups… on the options page deletes the saved ones.
 - **The handle to your file**, and your settings.
-- **Sync state**, such as when the file was last read and written.
+- **Sync state**, such as one copy of the file's last synced text, and your open tabs' URLs and comments.
 
 In memory only: **a closed tab's address and comments**, to put the comments back if you reopen it, forgotten on Unlink File, Clear Backups…, a new file, or when Chromium quits.
 
