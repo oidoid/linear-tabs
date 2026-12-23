@@ -84,7 +84,7 @@ Incognito windows, tabs, and tab groups are never synced.
 
 - **No network requests:** no analytics, telemetry, or accounts, and no servers. A test checks that the built extension calls no network API, and that its only host access is the optional one below, which it never requests. Opening the tabs your file lists is the only traffic it causes, as if you'd opened them yourself.
 - **Works offline:** syncing needs only the browser and your file.
-- **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state such as a pending confirmation, all in its own IndexedDB on your computer. To put a closed tab's comments back if you reopen it, its address and comments are also kept, but only in memory, and are forgotten on Unlink File, Clear Backups…, a new file, or when Chromium quits.
+- **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state, such as a pending confirmation and one copy of the file's last synced text, all in its own IndexedDB on your computer. To put a closed tab's comments back if you reopen it, its address and comments are also kept, but only in memory, and are forgotten on Unlink File, Clear Backups…, a new file, or when Chromium quits.
 - **Incognito is ignored**, even when allowed, as described under [Incognito](#incognito).
 
 Linear Tabs requires two permissions, plus access to the one file you pick. A third is optional and never requested:
