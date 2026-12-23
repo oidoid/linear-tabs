@@ -72,10 +72,72 @@ export class HiddenDisplay {
     await this.#xdotool('key', 'x')
   }
 
+  /** clicks a point on the screen, as a mouse does. */
+  async click(x: number, y: number): Promise<void> {
+    await this.#xdotool('mousemove', `${x}`, `${y}`, 'click', '1')
+  }
+
+  /**
+   * types a path in Chromium's file picker, GTK's here, and presses its Open or
+   * Save by its Alt key. Enter would close the picker with no file.
+   */
+  async pickFile(path: string, button: 'Open' | 'Save'): Promise<void> {
+    const picker = await this.#focusPicker()
+    // over the suggested name.
+    if (button === 'Save') await this.#xdotool('key', 'ctrl+a')
+    await this.#xdotool('type', path)
+    await this.#closePicker(picker, button === 'Open' ? 'alt+o' : 'alt+s')
+  }
+
+  /** closes Chromium's file picker without picking. */
+  async cancelPicker(): Promise<void> {
+    const picker = await this.#focusPicker()
+    await this.#closePicker(picker, 'Escape')
+  }
+
   async [Symbol.asyncDispose](): Promise<void> {
     this.#proc.kill()
     await this.#proc.exited
     await rm(this.#home, {recursive: true, force: true})
+  }
+
+  /**
+   * presses the key until the picker closes, since GTK ignores it at times, eg
+   * while the picker lists a folder.
+   */
+  async #closePicker(picker: string, key: string): Promise<void> {
+    await waitFor(async () => {
+      if (!(await this.#searchPickers()).includes(picker)) return true
+      await this.#xdotool('key', key)
+      return undefined
+    }, 'the file picker to close')
+  }
+
+  /** waits for the file picker and focuses it, since no window manager does. */
+  async #focusPicker(): Promise<string> {
+    const picker = await waitFor(
+      async () => (await this.#searchPickers())[0],
+      'the file picker'
+    )
+    await this.#xdotool('windowfocus', '--sync', picker)
+    return picker
+  }
+
+  /** the open file pickers' window IDs. */
+  async #searchPickers(): Promise<string[]> {
+    const cmd = [
+      ...newXEnvCmd(this.name, this.#home),
+      'xdotool',
+      'search',
+      '--onlyvisible',
+      '--name',
+      // "Select a file this site can read", or to save, "Warning: this site can
+      // see edits you make".
+      'this site can '
+    ]
+    // xdotool fails when it finds none.
+    const text = await Bun.$`${cmd}`.nothrow().quiet().text()
+    return text.split('\n').filter(id => id !== '')
   }
 
   async #xdotool(...args: readonly string[]): Promise<string> {
