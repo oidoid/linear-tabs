@@ -29,6 +29,9 @@
     "tabs",
     "tabGroups"
   ],
-  "version": "0.1.3",
-  "version_name": "v0.1.3+20261222T0602Z.5693205"
+  "optional_host_permissions": [
+    "file:///*"
+  ],
+  "version": "0.1.4",
+  "version_name": "v0.1.4+20261223T0201Z.d248d13"
 }
