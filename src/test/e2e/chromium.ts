@@ -79,10 +79,10 @@ export class Chromium {
    */
   static async launch(opts: Readonly<LaunchOpts> = {}): Promise<Chromium> {
     const profile = await mkdtemp(join(tmpdir(), 'linear-tabs-e2e-'))
-    if (opts.copyInstall) {
-      installed ??= newInstalled()
-      await Bun.$`cp --recursive ${(await installed).profile}/. ${profile}`
-    }
+    const src = opts.copyInstall
+      ? await (installed ??= newInstalled())
+      : undefined
+    if (src) await Bun.$`cp --recursive ${src.profile}/. ${profile}`
     const prefs = Bun.file(join(profile, prefsPath))
     await Bun.write(
       prefs,
@@ -108,12 +108,12 @@ export class Chromium {
     killOnSignal()
     try {
       chromium.#installCmd = await installPacked(join(profile, 'packed'))
-      if (opts.copyInstall) {
+      if (src) {
         chromium.#enabled = false
-        chromium.#extensionID = (await installed)!.extensionID
+        chromium.#extensionID = src.extensionID
       }
       await chromium.#start('Install')
-      if (opts.copyInstall) await chromium.enableExtension()
+      if (src) await chromium.enableExtension()
       return chromium
     } catch (err) {
       await chromium[Symbol.asyncDispose]()
@@ -267,7 +267,8 @@ export class Chromium {
 
   /**
    * turns on "Allow access to file URLs" by its switch in the extension's
-   * details, which are there only if the manifest asks for file access. Chromium reloads the extension for that.
+   * details, which are there only if the manifest asks for file access.
+   * Chromium reloads the extension for that.
    */
   async allowFileURLs(): Promise<void> {
     await this.#reloadBy(
