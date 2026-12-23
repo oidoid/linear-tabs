@@ -701,6 +701,38 @@ test(
   testTimeoutMillis
 )
 
+test(
+  'sync: a reload while a file opens 50 tabs opens only the rest',
+  async () => {
+    using server = new RedirectServer()
+    await allowBigOpens()
+    await pick(server.toURLs('/0 T\n'))
+    await waitForFile(now => now === server.toURLs('/0 T\n'))
+    await chromium.waitForQuiet()
+    const paths = Array.from({length: 50}, (_, i) => `/${i}`)
+    const text = server.toURLs(paths.map(path => `${path} T\n`).join(''))
+    await chromium.writeFile(text)
+    await chromium.resume()
+    await waitFor(
+      async () => (await chromium.tabs()).flat().length > 5 || undefined,
+      'the first tabs'
+    )
+    await chromium.reloadExtension()
+    // or the reload came too late to cut it short.
+    expect((await chromium.tabs()).flat().length).toBeLessThan(50)
+    await waitFor(
+      async () => (await chromium.tabs()).flat().length >= 50 || undefined,
+      'the rest',
+      writeTimeoutMillis
+    )
+    await settle()
+    await chromium.waitForQuiet()
+    expect(server.toPaths(await chromium.tabs())).toEqual([paths])
+    expect(await chromium.readFile()).toBe(text)
+  },
+  testTimeoutMillis
+)
+
 for (const [session, restoreSession] of [
   ['a new tab page', false],
   ['the last session', true]

@@ -75,8 +75,8 @@ export type LocalValues = {
   manualSyncOnly: boolean
   status: Status
   /**
-   * a parse error pauses syncing until the file changes, and a `file:` tab that
-   * can't open, until the setting is on too. kept across the reload turning it
+   * an error applying the file pauses syncing until the file changes, or for a
+   * `file:` tab that can't open, until the setting is on too. kept across the reload turning it
    * on causes, or a browser change just after would overwrite the file.
    */
   paused: boolean

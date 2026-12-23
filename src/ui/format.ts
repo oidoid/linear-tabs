@@ -19,6 +19,8 @@ export type FileState = {
    */
   lostAccess: boolean
   problems: Problem[]
+  /** an error stopped syncing until it's resolved. */
+  paused: boolean
   /** a big edit is waiting for an answer in the prompt window. */
   confirming: boolean
   /** syncing only by Read File… and Write File… (readme: Manual Sync). */
@@ -108,8 +110,7 @@ export function formatFileStatus(state: Readonly<FileState>): FileStatus {
   const last = when ? ` Last synced ${when}.` : ''
   if (state.lostAccess)
     return [file, ` lost access: Open File… to pick it again.${last}`]
-  if (state.problems.some(problem => problem.type !== 'Failure'))
-    return [file, ` paused: fix the errors below.${last}`]
+  if (state.paused) return [file, ` paused: fix the errors below.${last}`]
   if (state.confirming)
     return [file, ` waiting: answer the question in the prompt window.${last}`]
   const errors = state.problems.length ? ', with the errors below' : ''
