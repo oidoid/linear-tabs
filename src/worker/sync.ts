@@ -1335,12 +1335,18 @@ export class Sync {
       // the browser doesn't match the file, so writing the browser would
       // undo the edit: the file stays as written, and read, until the error's
       // resolved, but not synced, so the next browser start tries it again. the
-      // base is what did apply, so what's left still counts as the file's
-      // change, and a tab opened meanwhile as the browser's.
+      // base is the file less what didn't apply, so that still counts as the
+      // file's change, and what the file lacks, eg a tab opened since the last
+      // write, as the browser's. doc has both, so each side undoes one.
       await this.#writeStamp(current.stamp)
+      const base = mergeThreeWay(
+        readLines(doc, result),
+        readLines(result, result),
+        readLines(readAppliedDoc(doc, applySnap, urlsByTabID), result)
+      )
       await this.#store.setLocal(
         'rawBase',
-        serialize(readAppliedDoc(doc, applySnap, urlsByTabID))
+        base.lines.map(ln => `${ln}\n`).join('')
       )
       const {changes} = this.#throttle
       await this.#wrote(doc, applySnap, changes, urlsByTabID)

@@ -161,6 +161,26 @@ test(
 )
 
 test(
+  "changes: a tab opened just before an edit fails stays open once it's resolved",
+  async () => {
+    await sync('a b')
+    await changeBoth(
+      `chrome.tabs.create({windowId: tab('a').windowId, url: 'https://c.test/', active: false})`,
+      `${toFile('a b')}javascript:void(0)\n`
+    )
+    await waitFor(
+      async () =>
+        (await chromium.status())?.problems[0]?.type === 'Failure' || undefined,
+      'the refused tab'
+    )
+    await save(toFile('a b'))
+    await waitForFile(toFile('a b c'))
+    expect(await strip()).toBe('a b c')
+  },
+  testTimeoutMillis
+)
+
+test(
   'changes: the file wins a conflict, and a backup keeps the browser side',
   async () => {
     await sync('a b')
