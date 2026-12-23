@@ -4,6 +4,7 @@ import type {Closing} from '../core/diff.ts'
 import {listText} from '../core/listing.ts'
 import {parse} from '../core/parse.ts'
 import {tabs} from '../test/examples.ts'
+import type {FakeTab} from '../test/fake-browser.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import type {FocusReport} from '../test/focus-report.ts'
 import {focusReports} from '../test/focus-report.ts'
@@ -5868,6 +5869,184 @@ test("sync: a tab opened while an edit fails is neither closed nor lost once it'
   ])
   expect(env.file.text).toContain('https://mine/\n')
   expect(env.problems()).toStrictEqual([])
+})
+
+/**
+ * an env whose browser changes, then reads an edit adding https://bad/, which
+ * won't open, before that change is written.
+ */
+async function failTabAfter(
+  change: (env: Readonly<Env>) => Promise<void> | void
+): Promise<Env> {
+  const env = new Env(unwrittenText, unwrittenText)
+  await env.sync.readFromFile('Force')
+  env.browser.redirects.set('https://r/', 'https://to/')
+  const createTab = env.browser.createTab.bind(env.browser)
+  env.browser.createTab = async (winID, url) => {
+    if (url === 'https://bad/') throw Error('refused')
+    return await createTab(winID, url)
+  }
+  await change(env)
+  await env.sync.onBrowserEvent()
+  env.file.edit(
+    `${unwrittenText}https://bad/\nhttps://r/\n  new note\n`,
+    Date.now() + 1_000
+  )
+  await env.sync.readFromFile('IfChanged')
+  expect(env.problems()).toStrictEqual([
+    'Failure CreateTab https://bad/: refused'
+  ])
+  return env
+}
+
+const unwrittenText: string = tabs`
+  https://a/ A
+    note
+  https://b/ B
+  G
+    https://c/ C
+    https://d/ D
+
+  https://b/ B
+  https://e/ E
+  `
+
+function findTab(env: Readonly<Env>, url: string): FakeTab {
+  return env.browser.wins.flatMap(win => win.tabs).find(tab => tab.url === url)!
+}
+
+for (const {name, change, want} of [
+  {
+    name: 'opened',
+    change: async (env: Readonly<Env>) => {
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://mine/')
+    },
+    want: unwrittenText.replace('\n\n', '\nhttps://mine/\n\n')
+  },
+  {
+    name: 'opened at an address the file already has',
+    change: async (env: Readonly<Env>) => {
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+    },
+    want: unwrittenText.replace('\n\n', '\nhttps://b/\n\n')
+  },
+  {
+    name: 'opened in a group',
+    change: async (env: Readonly<Env>) => {
+      const [win] = env.browser.wins
+      const tabID = await env.browser.createTab(win!.id, 'https://mine/')
+      await env.browser.group(
+        [tabID],
+        findTab(env, 'https://c/').groupID,
+        win!.id
+      )
+    },
+    want: unwrittenText.replace('\n\n', '\n  https://mine/\n\n')
+  },
+  {
+    name: 'closed',
+    change: async (env: Readonly<Env>) => {
+      await env.browser.closeTabs([findTab(env, 'https://a/').id])
+    },
+    want: unwrittenText.replace('https://a/ A\n  note\n', '')
+  },
+  {
+    name: 'sent to another address',
+    change: (env: Readonly<Env>) => {
+      Object.assign(findTab(env, 'https://a/'), {url: 'https://n/', title: 'N'})
+    },
+    want: unwrittenText.replace('https://a/ A', 'https://n/ N')
+  },
+  {
+    name: 'moved to another window',
+    change: async (env: Readonly<Env>) => {
+      const {id} = findTab(env, 'https://a/')
+      await env.browser.moveTab(id, env.browser.wins[1]!.id, 0)
+    },
+    want: unwrittenText
+      .replace('https://a/ A\n  note\n', '')
+      .replace('\n\n', '\n\nhttps://a/ A\n  note\n')
+  }
+])
+  for (const restarts of [false, true])
+    test(`sync: a tab ${name} just before an edit fails stays so once it's resolved${restarts ? ', by a new worker' : ''}`, async () => {
+      const env = await failTabAfter(change)
+      const sync = restarts ? env.restartWorker() : env.sync
+      if (restarts) await sync.resume()
+      const urls = env.urls()
+      // another save that still can't open changes nothing either.
+      env.file.edit(env.file.text, Date.now() + 2_000)
+      await sync.readFromFile('IfChanged')
+      expect(env.problems()).toHaveLength(1)
+      expect(env.urls()).toStrictEqual(urls)
+      env.file.edit(
+        env.file.text.replace('https://bad/\n', ''),
+        Date.now() + 3_000
+      )
+      await sync.readFromFile('IfChanged')
+      expect(env.problems()).toStrictEqual([])
+      expect(env.urls()).toStrictEqual(urls)
+      expect(env.file.text).toBe(`${want}https://to/\n  new note\n`)
+    })
+
+test("sync: a conflict after an edit fails backs up the browser in the file's line endings, indent, and final newline", async () => {
+  const text = ['https://a/ A', 'G', '\thttps://b/ B'].join('\r\n')
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  // eslint-disable-next-line @typescript-eslint/require-await -- fakes an async API.
+  env.browser.createTab = async () => {
+    throw Error('refused')
+  }
+  env.file.edit(`https://bad/\r\n${text}`, Date.now() + 1_000)
+  await env.sync.readFromFile('IfChanged')
+  expect(env.problems()).toHaveLength(1)
+  // both sides send the same tab elsewhere.
+  Object.assign(findTab(env, 'https://b/'), {url: 'https://mine/', title: 'M'})
+  env.file.edit(
+    text.replace('https://b/ B', 'https://a/ A'),
+    Date.now() + 2_000
+  )
+  await env.sync.readFromFile('IfChanged')
+  expect(env.backups).toContain(text.replace('https://b/ B', 'https://mine/ M'))
+})
+
+test('sync: a tab opened just before a refused move stays open as the move finishes', async () => {
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  const [win] = env.browser.wins
+  await env.browser.createTab(win!.id, 'https://mine/')
+  await env.sync.onBrowserEvent()
+  const moveTab = env.browser.moveTab.bind(env.browser)
+  // eslint-disable-next-line @typescript-eslint/require-await -- fakes an async API.
+  env.browser.moveTab = async () => {
+    throw Error('dragging')
+  }
+  const moved = tabs`
+    https://b/ B
+    https://a/ A
+    `
+  env.file.edit(moved, Date.now() + 1_000)
+  // refused on two returns in a row.
+  for (let i = 0; i < 2; i++) {
+    await env.sync.onFocusChanged(noWinID)
+    await env.sync.onFocusChanged(win!.id)
+    expect(env.problems()).not.toStrictEqual([])
+    expect(env.file.text).toBe(moved)
+  }
+  env.browser.moveTab = moveTab
+  await env.sync.onFocusChanged(noWinID)
+  await env.sync.onFocusChanged(win!.id)
+  expect(env.problems()).toStrictEqual([])
+  expect(env.urls()).toStrictEqual([
+    'https://b/',
+    'https://a/',
+    'https://mine/'
+  ])
+  expect(env.file.text).toBe(`${moved}https://mine/\n`)
 })
 
 test("sync: a refused move pauses, isn't tried each second, and finishes on returning to Chromium", async () => {
