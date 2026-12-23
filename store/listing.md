@@ -49,7 +49,12 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 **Promo video:** the store only takes a YouTube URL. Upload [`docs/linear-tabs-demo.mp4`](../docs/linear-tabs-demo.mp4) to YouTube under the publishing account, with:
 
 - **Title:** `Linear Tabs v<version> Demo`, eg `Linear Tabs v0.1.4 Demo`.
-- **Description:** A Chromium extension that mirrors every window, tab, and tab group to a .tabs file, both ways. Install: https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm Source: https://github.com/oidoid/linear-tabs
+- **Description:**
+
+  > Linear Tabs is a Chromium extension that mirrors every window, tab, and tab group to a .tabs file, both ways. Are you living linear?
+  >
+  > Install the extension from the Chrome Web Store at https://chromewebstore.google.com/detail/linear-tabs/ooceenghpgkcgpgaahjnmphfdpcpkkgm or view the source code at https://github.com/oidoid/linear-tabs.
+
 - **Audience:** not made for kids.
 - **License:** Standard YouTube License.
 - **Visibility:** Public.
