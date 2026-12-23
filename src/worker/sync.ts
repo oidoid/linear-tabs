@@ -294,11 +294,15 @@ export class Sync {
    * Open File…'s regained access: merges, as a reload does, so browser and
    * file changes since access was lost both count. lost since the browser
    * started, there's no base, so it's a browser start (see
-   * `#browserWins()`). in manual sync, only matches comments again.
+   * `#browserWins()`). in manual sync, only matches comments again and
+   * clears the lost access error, since no sync follows to replace it.
    */
   async regranted(): Promise<void> {
     if (await this.#manualSync())
-      return await this.#locked(async () => await this.#matchFile(undefined))
+      return await this.#locked(async () => {
+        await this.#matchFile(undefined)
+        await this.#clearLostAccess()
+      })
     await this.readFromFile('Force')
   }
 
@@ -870,7 +874,8 @@ export class Sync {
 
   async #unpause(): Promise<void> {
     await this.#store.setLocal('paused', undefined)
-    await this.#report('NotSynced', [])
+    // turning the setting on can drop access too, whose error then stays.
+    if (await this.#accessFile()) await this.#report('NotSynced', [])
   }
 
   /**
@@ -1005,11 +1010,23 @@ export class Sync {
     // File… can ask to allow it again in one click.
     const stat = lostAccessStatus(
       file.name,
-      await this.#store.getLocal('status')
+      await this.#store.getLocal('status'),
+      (await this.#store.getLocal('paused')) === true
     )
     await this.#store.setLocal('status', stat)
     await this.#ui.showStatus(stat)
     return undefined
+  }
+
+  /** drops only the lost access error, once access is back. */
+  async #clearLostAccess(): Promise<void> {
+    const file = await this.#accessFile()
+    if (!file) return
+    const stat = await this.#store.getLocal('status')
+    await this.#report(
+      'NotSynced',
+      withoutLostAccess(file.name, stat?.problems ?? [])
+    )
   }
 
   async #manualSync(): Promise<boolean> {
@@ -1835,22 +1852,34 @@ export function readsOnResume(applying: boolean, dirty: boolean): boolean {
 
 /**
  * the status once Chromium drops file access: no file shown, and a problem,
- * so the badge says syncing stopped until Open File… allows it again.
+ * so the badge says syncing stopped until Open File… allows it again. a
+ * pause's own errors stay, since it does.
  */
 export function lostAccessStatus(
   filename: string,
-  prev: Readonly<Status> | undefined
+  prev: Readonly<Status> | undefined,
+  paused: boolean
 ): Status {
   return {
     filename: undefined,
     lastSyncAt: prev?.lastSyncAt,
     problems: [
-      {
-        type: 'Failure',
-        msg: `Chromium dropped access to ${filename}. Open File… to allow it again.`
-      }
+      {type: 'Failure', msg: lostAccessMsg(filename)},
+      ...(paused ? withoutLostAccess(filename, prev?.problems ?? []) : [])
     ]
   }
+}
+
+function lostAccessMsg(filename: string): string {
+  return `Chromium dropped access to ${filename}. Open File… to allow it again.`
+}
+
+function withoutLostAccess(
+  filename: string,
+  problems: readonly Problem[]
+): Problem[] {
+  const msg = lostAccessMsg(filename)
+  return problems.filter(problem => problem.msg !== msg)
 }
 
 /**
