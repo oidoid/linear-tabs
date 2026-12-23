@@ -127,7 +127,7 @@ Chromium's own setting decides what opens, and Linear Tabs follows it, unless yo
 
 - File unchanged since the last sync: Chromium's tabs win, and the file is written to match, after a backup.
   - If Chromium opens only a new tab page, the file is emptied, comments included. Pinned tabs stay, since Chromium brings them back anyway.
-  - Ctrl+Shift+T brings the tabs back and writes them again, with [their comments](#closed-tabs-comments).
+  - Ctrl+Shift+T brings the tabs back and writes them again, with their comments.
 - File changed: the file wins, so its tabs open and any others close, asking first if that's a lot. Ctrl+Shift+T then opens the last session's tabs as well, and any doubles are written too.
 
 Comments and blank lines stay with each tab Chromium brings back. Nothing syncs until no tab has opened for a second, or for 10 seconds at most, so a restore still going isn't written half done. If one pauses longer than that, its later tabs are added as they open, with their comments too.
@@ -135,12 +135,6 @@ Comments and blank lines stay with each tab Chromium brings back. Nothing syncs 
 Closing the last window while Chromium still runs, eg with an incognito window or a site's popup open, keeps the file as it is. The next window counts as a startup.
 
 If Chromium dropped file access, all this waits for Open File…, and still compares the file with the last sync.
-
-### Closed Tabs' Comments
-
-A tab you close in Chromium gets its comments back if its address opens again, eg by Ctrl+Shift+T. A tab whose line you delete from the file doesn't.
-
-They're kept only in memory, for up to 100 tabs, so they're forgotten whenever Chromium stops the extension's worker. That's rare while a file syncs, since [the focus loop](#the-focus-loop) keeps it running, but in manual sync it can be about 30 seconds after you last used Chromium's tabs or the extension. A backup may still have them.
 
 ## Develop
 

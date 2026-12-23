@@ -1502,6 +1502,7 @@ export class Sync {
    * mean nothing now.
    */
   async #forgetBrowser(): Promise<void> {
+    this.#closedComments.clear()
     await this.#store.setLocal('rawBase', undefined)
     await this.#store.setLocal('paused', undefined)
     await this.#store.setLocal('approval', undefined)

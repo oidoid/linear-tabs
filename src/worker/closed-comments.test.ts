@@ -204,7 +204,7 @@ for (const row of [
     }
   }
 ])
-  test(`closed comments: ${row.name} forgets them`, async () => {
+  test(`closed comments: forgotten on ${row.name}`, async () => {
     const env = await newSyncedEnv(text)
     await close(env, 'https://b/')
     await row.forget(env)
@@ -225,30 +225,73 @@ test('closed comments: a tab opened in a private window gets none, and its own a
   expect(env.file.text).toContain('read this later')
 })
 
-// both of the worker's IndexedDB stores, and backups, are on disk. backups are
-// off, since the file's earlier text is what they keep.
-test('closed comments: nothing about a closed tab is stored on disk', async () => {
+// both of the worker's IndexedDB stores, local and session, are on disk. backups
+// are off, since the file's earlier text is what they keep.
+test('closed comments: kept only in memory, with nothing in either IndexedDB store', async () => {
   const env = new Env(text, text)
   env.local.set('disableBackups', true)
   await env.sync.readFromFile('Force')
-  const stored = (): string =>
-    Bun.inspect([env.local, env.session, env.backups], {depth: Infinity})
-  // an open tab's are, so the check below can fail.
-  expect(stored()).toContain('read this later')
+  const local = (): string => Bun.inspect(env.local, {depth: Infinity})
+  const session = (): string => Bun.inspect(env.session, {depth: Infinity})
+  // an open tab's are in both, so the checks below can fail.
+  for (const stored of [local(), session()]) {
+    expect(stored).toContain('read this later')
+    expect(stored).toContain('https://b/')
+  }
   await close(env, 'https://b/')
-  expect(stored()).not.toContain('read this later')
-  expect(stored()).not.toContain('https://b/')
+  for (const stored of [local(), session()]) {
+    expect(stored).not.toContain('read this later')
+    expect(stored).not.toContain('https://b/')
+  }
+  expect(env.backups).toStrictEqual([])
   await open(env, 'https://b/')
   expect(env.file.text).toContain('read this later')
 })
 
-test('closed comments: a new worker has none, since they were only in memory', async () => {
+test("closed comments: only a tab's address and comments are kept, not its title, group, or pin", async () => {
+  const env = await newSyncedEnv(tabs`
+    pin
+      https://b/ B
+        read this later
+    work
+      https://c/ C
+        call them back
+
+    https://a/ A
+    `)
+  await env.browser.closeTabs([
+    tabID(env, 'https://b/'),
+    tabID(env, 'https://c/')
+  ])
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  await open(env, 'https://b/')
+  await open(env, 'https://c/')
+  expect(env.file.text).toBe(tabs`
+    https://a/ A
+    https://b/
+      read this later
+    https://c/
+      call them back
+    `)
+})
+
+test('closed comments: forgotten when Chromium quits, since a new worker starts with none', async () => {
   const env = await newSyncedEnv(text)
   await close(env, 'https://b/')
   const worker = env.restartWorker()
   await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
   await worker.onBrowserEvent()
   await worker.flush()
+  expect(env.file.text).toBe(`${withoutB}https://b/\n`)
+})
+
+test('closed comments: forgotten when Chromium starts, even by a worker that lived on', async () => {
+  const env = await newSyncedEnv(text)
+  await close(env, 'https://b/')
+  env.session.clear()
+  await env.sync.start('Startup', Promise.resolve())
+  await open(env, 'https://b/')
   expect(env.file.text).toBe(`${withoutB}https://b/\n`)
 })
 
