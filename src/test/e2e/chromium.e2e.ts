@@ -10,7 +10,7 @@ test(
   'e2e: attach() waits for the page, not the blank document a new tab ' +
     'shows until the page commits',
   async () => {
-    await using chromium = await Chromium.launch()
+    await using chromium = await Chromium.launch({copyInstall: true})
     let answer = (_title: string): void => {}
     const title = new Promise<string>(resolve => (answer = resolve))
     await chromium.servePages(async () => await title)
@@ -29,7 +29,7 @@ test(
 )
 
 test('e2e: attach() takes a page that fails to load as loaded', async () => {
-  await using chromium = await Chromium.launch()
+  await using chromium = await Chromium.launch({copyInstall: true})
   await chromium.servePages(() => undefined)
   const page = await chromium.openPage('https://offline.test/')
   expect(await chromium.evalIn(page, 'location.protocol')).toBe('chrome-error:')
@@ -38,7 +38,7 @@ test('e2e: attach() takes a page that fails to load as loaded', async () => {
 test("e2e: disposing removes Chromium's temp files, which are all in its profile", async () => {
   let socketFolder: string
   {
-    await using chromium = await Chromium.launch()
+    await using chromium = await Chromium.launch({copyInstall: true})
     socketFolder = dirname(
       await readlink(join(chromium.profile, 'SingletonSocket'))
     )
@@ -100,7 +100,7 @@ test("e2e: headless Chromium can't reach the desktop", async () => {
 }, 60_000)
 
 test('e2e: DevTools keeps its own window, even the first time', async () => {
-  await using chromium = await Chromium.launch()
+  await using chromium = await Chromium.launch({copyInstall: true})
   await chromium.servePages(() => 'A')
   await chromium.openPage('https://a.test/')
   await chromium.openDevTools('https://a.test/')

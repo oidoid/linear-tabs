@@ -1,5 +1,4 @@
-// what differs in a packed build, as the store's is, from the unpacked one the
-// other tests load.
+// the setting `file:` tabs need, which starts off in a packed build.
 import {afterAll, expect, test} from 'bun:test'
 import {Chromium, killRunning, waitFor} from './chromium.ts'
 
@@ -10,10 +9,10 @@ const licenseURL: string = new URL('../../../license.text', import.meta.url)
 afterAll(killRunning)
 
 test(
-  'packed: a file: line opens only once "Allow access to file URLs", which ' +
+  'file URLs: a file: line opens only once "Allow access to file URLs", which ' +
     "Chromium shows in the extension's details, is on",
   async () => {
-    await using chromium = await Chromium.launch({packed: true})
+    await using chromium = await Chromium.launch()
     await chromium.pick('about:version\n')
     // the first apply asks, as it closes the starting tab.
     const prompt = await chromium.attach('prompt.html')

@@ -412,6 +412,8 @@ async function startEditor(): Promise<Bun.Subprocess> {
         // typed lines land as typed, and only the save button writes.
         'editor.autoIndent': 'none',
         'editor.detectIndentation': false,
+        // Return took a suggested word instead of starting a new line.
+        'editor.quickSuggestions': false,
         'files.autoSave': 'off',
         'files.autoGuessEncoding': false
       },
