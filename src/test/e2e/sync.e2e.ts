@@ -1,5 +1,5 @@
 // file ↔ browser sync in a real headless Chromium, one fresh browser per test.
-import {afterEach, beforeEach, expect, test} from 'bun:test'
+import {afterAll, afterEach, beforeEach, expect, test} from 'bun:test'
 import {isNewTab} from '../../core/url.ts'
 import {focusPollMillis} from '../../worker/focus-poll.ts'
 import {settleMillis} from '../../worker/sync.ts'
@@ -11,7 +11,7 @@ import {
 import {tabs} from '../examples.ts'
 import type {FocusReport} from '../focus-report.ts'
 import {focusReports} from '../focus-report.ts'
-import {Chromium, waitFor} from './chromium.ts'
+import {Chromium, killRunning, waitFor} from './chromium.ts'
 
 // a write waits up to 1 s after the last one (readme: File Access).
 // headless Chromium reports focus only as a window opens, and always calls a
@@ -81,11 +81,12 @@ class RedirectServer {
 
 let chromium: Chromium
 beforeEach(async () => {
-  chromium = await Chromium.launch()
+  chromium = await Chromium.launch({copyInstall: true})
 })
 afterEach(async () => {
   await chromium[Symbol.asyncDispose]()
 })
+afterAll(killRunning)
 
 test(
   'sync: picking an empty file writes the browser into it',
@@ -712,7 +713,7 @@ for (const [session, restoreSession] of [
           : ', the file unchanged, writes the browser'),
       async () => {
         await chromium[Symbol.asyncDispose]()
-        chromium = await Chromium.launch({restoreSession})
+        chromium = await Chromium.launch({copyInstall: true, restoreSession})
         using server = new RedirectServer()
         await allowBigOpens()
         await pick(
@@ -983,7 +984,7 @@ for (const [session, restoreSession] of [
       `Chromium opens ${session}, asks again`,
     async () => {
       await chromium[Symbol.asyncDispose]()
-      chromium = await Chromium.launch({restoreSession})
+      chromium = await Chromium.launch({copyInstall: true, restoreSession})
       using server = new RedirectServer()
       await pick(server.toURLs('/a T\n'))
       await waitForFile(now => now === server.toURLs('/a T\n'))
@@ -1017,7 +1018,7 @@ test(
     "it didn't list would close, though too few would now to ask",
   async () => {
     await chromium[Symbol.asyncDispose]()
-    chromium = await Chromium.launch({restoreSession: true})
+    chromium = await Chromium.launch({copyInstall: true, restoreSession: true})
     using server = new RedirectServer()
     const paths = Array.from({length: 12}, (_, i) => `/${i}`)
     const text = server.toURLs(paths.map(path => `${path} T\n`).join(''))
@@ -1064,7 +1065,7 @@ test(
   "restart: a restored tab keeps its file's title until its page has one",
   async () => {
     await chromium[Symbol.asyncDispose]()
-    chromium = await Chromium.launch({restoreSession: true})
+    chromium = await Chromium.launch({copyInstall: true, restoreSession: true})
     using server = new RedirectServer()
     server.release()
     await pick(server.toURLs('/hold\n'))

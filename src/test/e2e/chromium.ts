@@ -56,11 +56,19 @@ export type LaunchOpts = {
    * left off" does, rather than a new tab page.
    */
   restoreSession?: boolean | undefined
+  /**
+   * starts from a copy of a profile that already installed linear-tabs, rather
+   * than installing it, which takes Chromium 3 s. linear-tabs is off in the
+   * copy, then turned on, so it sees no install or browser start.
+   */
+  copyInstall?: boolean | undefined
 }
 
 /** launched and not yet disposed. */
 const running: Set<Chromium> = new Set()
 let listens: boolean = false
+/** a browser that quit with linear-tabs installed but off, once wanted. */
+let installed: Promise<Chromium> | undefined
 
 /** a headless Chromium running linear-tabs; dispose to stop it by PID. */
 export class Chromium {
@@ -71,10 +79,15 @@ export class Chromium {
    */
   static async launch(opts: Readonly<LaunchOpts> = {}): Promise<Chromium> {
     const profile = await mkdtemp(join(tmpdir(), 'linear-tabs-e2e-'))
-    await mkdir(join(profile, 'Default'))
+    if (opts.copyInstall) {
+      installed ??= newInstalled()
+      await Bun.$`cp --recursive ${(await installed).profile}/. ${profile}`
+    }
+    const prefs = Bun.file(join(profile, prefsPath))
     await Bun.write(
-      join(profile, prefsPath),
+      prefs,
       JSON.stringify({
+        ...((await prefs.exists()) ? ((await prefs.json()) as object) : {}),
         // DevTools gets its own window. asked once open, it can dock again as
         // it finishes starting.
         devtools: {preferences: {currentDockState: '"undocked"'}},
@@ -95,7 +108,12 @@ export class Chromium {
     killOnSignal()
     try {
       chromium.#installCmd = await installPacked(join(profile, 'packed'))
+      if (opts.copyInstall) {
+        chromium.#enabled = false
+        chromium.#extensionID = (await installed)!.extensionID
+      }
       await chromium.#start('Install')
+      if (opts.copyInstall) await chromium.enableExtension()
       return chromium
     } catch (err) {
       await chromium[Symbol.asyncDispose]()
@@ -957,6 +975,7 @@ export class Chromium {
 export function killRunning(): void {
   for (const chromium of running) chromium.kill()
   running.clear()
+  installed = undefined
 }
 
 /** a signal, eg Ctrl+C, would otherwise end the run with Chromium left. */
@@ -991,6 +1010,27 @@ export function newEnvCmd(
     `TMPDIR=${join(profile, tempDir)}`,
     `PATH=${join(profile, stubDir)}:${process.env['PATH']}`
   ]
+}
+
+/**
+ * installs linear-tabs once, for launches to copy. its Chromium has quit but is
+ * never disposed, so `killRunning()` removes the profile.
+ */
+async function newInstalled(): Promise<Chromium> {
+  const chromium = await Chromium.launch()
+  await chromium.disableExtension()
+  await chromium.quit()
+  // the launch makes its own of the first three. the rest are the options page's
+  // window and what linear-tabs stored.
+  for (const path of [
+    'packed',
+    stubDir,
+    tempDir,
+    'Default/Sessions',
+    'Default/IndexedDB'
+  ])
+    await rm(join(chromium.profile, path), {recursive: true, force: true})
+  return chromium
 }
 
 /**
