@@ -869,17 +869,11 @@ test(
     await waitForFile(now => now === '')
     expect(await backupTexts()).toContain(text)
     await chromium.reopenWin()
-    // a closed tab's comment is only in the backup.
-    const want = server.toURLs(tabs`
-      /a T
-      /b T
-      work
-        /to T
-      `)
-    await waitForFile(now => now.endsWith(want))
+    // each tab reopens with its comments.
+    await waitForFile(now => now.endsWith(text))
     await settle()
     await chromium.waitForQuiet()
-    expect((await chromium.readFile()).endsWith(want)).toBe(true)
+    expect((await chromium.readFile()).endsWith(text)).toBe(true)
     expect(server.toPaths(await chromium.tabs())).toContainEqual([
       '/a',
       '/b',
