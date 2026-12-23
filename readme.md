@@ -84,7 +84,7 @@ Incognito windows, tabs, and tab groups are never synced.
 
 - **No network requests:** no analytics, telemetry, or accounts, and no servers. A test checks that the built extension calls no network API, and that its only host access is the optional one below, which it never requests. Opening the tabs your file lists is the only traffic it causes, as if you'd opened them yourself.
 - **Works offline:** syncing needs only the browser and your file.
-- **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state such as a pending confirmation, all in its own IndexedDB on your computer.
+- **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state such as a pending confirmation, all in its own IndexedDB on your computer. To put a closed tab's comments back if you reopen it, its address and comments are also kept, but only in memory, and are forgotten on Unlink File, Clear Backups…, a new file, or when Chromium quits.
 - **Incognito is ignored**, even when allowed, as described under [Incognito](#incognito).
 
 Linear Tabs requires two permissions, plus access to the one file you pick. A third is optional and never requested:
@@ -100,7 +100,7 @@ Linear Tabs requires two permissions, plus access to the one file you pick. A th
 
 Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
-- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
+- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Only a save during the write itself is lost, since an extension can't lock the file. Write File… and Restore… don't check again, so they replace a save landing as they write. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: an extension's worker has no file watcher, since Chromium's `FileSystemObserver` runs only in pages. Instead, Linear Tabs checks the file's modified time and size when Chromium gains focus, and every second while it keeps focus, and reads the file only if either changed. It never reads while you're in another app, so an edit your editor saves halfway, eg by autosave, waits until you return. A change from elsewhere, eg a sync tool, applies within a second while you browse.
 - Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless the user allowed it on every visit. A one-time grant lasts only while one of the extension's pages is open, such as the options page: Chromium drops it once the last one closes, and the worker isn't a page, even while it polls focus. Granting it again needs a click, so syncing waits for Open File…. Picking the same file there resumes its sync, and Chromium offers Allow on every visit. Asking for the stored file with no picker would get only a plain prompt: Chromium remembers just the write grant from linking, and that prompt's answer forgets it.
 - Losing the handle: clearing the extension's data deletes the handle with everything else, so syncing stops and the options page shows no file.
@@ -127,10 +127,10 @@ Chromium's own setting decides what opens, and Linear Tabs follows it, unless yo
 
 - File unchanged since the last sync: Chromium's tabs win, and the file is written to match, after a backup.
   - If Chromium opens only a new tab page, the file is emptied, comments included. Pinned tabs stay, since Chromium brings them back anyway.
-  - Ctrl+Shift+T brings the tabs back and writes them again. Their comments stay only in the backup, or are gone if "Disable backups" is checked.
+  - Ctrl+Shift+T brings the tabs back and writes them again, with their comments.
 - File changed: the file wins, so its tabs open and any others close, asking first if that's a lot. Ctrl+Shift+T then opens the last session's tabs as well, and any doubles are written too.
 
-Comments and blank lines stay with each tab Chromium brings back. Nothing syncs until no tab has opened for a second, or for 10 seconds at most, so a restore still going isn't written half done. If one pauses longer than that, its later tabs are added as they open, without their comments, which the backup keeps.
+Comments and blank lines stay with each tab Chromium brings back. Nothing syncs until no tab has opened for a second, or for 10 seconds at most, so a restore still going isn't written half done. If one pauses longer than that, its later tabs are added as they open, with their comments too.
 
 Closing the last window while Chromium still runs, eg with an incognito window or a site's popup open, keeps the file as it is. The next window counts as a startup.
 

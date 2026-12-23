@@ -63,7 +63,9 @@ export async function readFocusedWinID(
  * manual sync, it polls only while a question about reading the file waits.
  *
  * TODO: delete the poll once Chromium's fix ships, in 162 at the earliest
- * (https://chromium-review.googlesource.com/c/chromium/src/+/9005018).
+ * (https://chromium-review.googlesource.com/c/chromium/src/+/9005018). the poll
+ * also keeps the worker running, so `ClosedComments`, which is only in its
+ * memory, needs another look then.
  */
 export class FocusPoll {
   readonly #deps: FocusPollDeps

@@ -1,7 +1,13 @@
 import type {AskSettings, ChangeOrigin} from '../core/ask.ts'
 import {asksFirst} from '../core/ask.ts'
 import type {Closing, Op, Opening} from '../core/diff.ts'
-import {countMoves, diff, readClosing, readOpening} from '../core/diff.ts'
+import {
+  countMoves,
+  diff,
+  isSameTabs,
+  readClosing,
+  readOpening
+} from '../core/diff.ts'
 import type {Applied, OpFailure} from '../core/execute.ts'
 import {apply} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
@@ -12,6 +18,7 @@ import {isBlank, parse} from '../core/parse.ts'
 import {serialize} from '../core/serialize.ts'
 import {mergeThreeWay} from '../core/three-way.ts'
 import {isNewTab, parseURL} from '../core/url.ts'
+import {ClosedComments} from './closed-comments.ts'
 import {confirmScope} from './confirm-scope.ts'
 import type {FileText} from './file.ts'
 import {hash as hashText} from './file.ts'
@@ -109,6 +116,11 @@ export const settleMillis: number = 1_000
  * save by truncating and then writing, so a read between sees a broken file.
  */
 export const parseRecheckMillis: number = 300
+/**
+ * times a read starts over when tabs keep changing under it, eg a page
+ * rewriting its URL on a timer, before it applies anyway.
+ */
+const maxRestarts: number = 3
 /** re-reads of a file still changing, before believing its parse error. */
 const maxParseRechecks: number = 3
 
@@ -170,6 +182,8 @@ export class Sync {
   readonly #lock: Lock = new Lock()
   /** when browser changes are written. */
   readonly #throttle: Throttle
+  /** in memory only, never stored. */
+  readonly #closedComments: ClosedComments = new ClosedComments()
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
   /**
@@ -294,6 +308,7 @@ export class Sync {
    */
   async switchFile(): Promise<void> {
     await this.#locked(async () => {
+      this.#closedComments.clear()
       // the last file's pause and question don't carry over: a pause would
       // keep browser changes from ever reaching the new file, and Cancel on
       // the old question would unlink the new one.
@@ -425,6 +440,12 @@ export class Sync {
     await this.#locked(async () => await this.#askClear(undefined))
   }
 
+  /** deletes every backup, and forgets closed tabs' comments with them. */
+  async #clearBackups(): Promise<void> {
+    this.#closedComments.clear()
+    await this.#store.clearBackups()
+  }
+
   /**
    * asks to delete every backup, or deletes them when the answer to that
    * same list is in: a backup saved since the question was never listed, so
@@ -441,12 +462,12 @@ export class Sync {
         await this.#askSettings()
       )
     )
-      return await this.#store.clearBackups()
+      return await this.#clearBackups()
     // by the backups' IDs, so an answer to an older list is ignored.
     const hash = await hashText(
       `ClearBackups ${backups.map(backup => backup.id).join(' ')}`
     )
-    if (hash === answeredHash) return await this.#store.clearBackups()
+    if (hash === answeredHash) return await this.#clearBackups()
     const confirmation: Confirmation = {
       hash,
       closing: undefined,
@@ -1018,12 +1039,17 @@ export class Sync {
     if (!file) return
     const current = await file.readText()
     const parsed = parse(current.text)
+    const prev = parsed.type === 'Doc' ? parsed : undefined
     const {changes} = this.#throttle
     const snap = await this.#strip.querySnap()
     const doc = merge(
-      parsed.type === 'Doc' ? parsed : undefined,
+      prev,
       snap,
-      (await this.#store.getSession('commentsByTabID')) ?? new Map(),
+      this.#closedComments.putBack(
+        prev,
+        snap,
+        (await this.#store.getSession('commentsByTabID')) ?? new Map()
+      ),
       (await this.#store.getSession('gapsByWinID')) ?? new Map()
     )
     const text = serialize(doc)
@@ -1058,6 +1084,7 @@ export class Sync {
     else {
       await this.#backup(file.name, current.text)
       await this.#synced(await file.writeText(text), text)
+      if (prev) this.#closedComments.onWrite(prev, doc)
       await this.#throttle.onWrite()
     }
     await this.#store.setLocal('paused', undefined)
@@ -1074,7 +1101,9 @@ export class Sync {
     current: Readonly<FileText>,
     reask: Reask = 'Focus',
     by: Readonly<ReadBy> = 'Auto',
-    sides: Sides = 'Merge'
+    sides: Sides = 'Merge',
+    /** times this read started over, since a tab changed after its merge. */
+    restarts: number = 0
   ): Promise<void> {
     // so a later read, eg the answer to this one's question, takes the file
     // whole too, until a sync sets a new base.
@@ -1130,6 +1159,7 @@ export class Sync {
         }))
       )
     }
+    this.#closedComments.onRead(await this.#readBase(), result)
     const snap = await this.#strip.querySnap()
     const firstApply =
       (await this.#store.getLocal('firstApplyPending')) === true
@@ -1210,23 +1240,36 @@ export class Sync {
       this.#askedStamp = current.stamp
       return await this.#ask(confirmation, reask)
     }
-    // eg an edit whose question waits shrinking under the limit, or Apply
-    // landing while a refocus read asked again.
-    await this.#dropFileAsk()
-    // the browser's side of a conflict the file won.
-    if (lost != null) await this.#backup(file.name, lost)
-    if (origin === 'EndManualSync')
-      await this.#store.setLocal('manualSyncOnly', false)
-    await this.#store.setLocal('firstApplyPending', false)
-    // used up: the same text later, eg by undo, is a new edit, so it asks.
-    await this.#store.setLocal('approval', undefined)
     await this.#store.setSession('applying', true)
-    let applied: Applied
+    let applied: Applied | undefined
     try {
-      applied = await apply(doc, this.#strip)
+      // at the limit, applies anyway: tabs opened or sent elsewhere since snap
+      // are kept, and only one closed since opens again.
+      if (
+        restarts >= maxRestarts ||
+        isSameTabs(snap, await this.#strip.querySnap())
+      ) {
+        // the browser's side of a conflict the file won.
+        if (lost != null) await this.#backup(file.name, lost)
+        // first, so a worker stopped while applying finishes on resume.
+        if (origin === 'EndManualSync')
+          await this.#store.setLocal('manualSyncOnly', false)
+        applied = await apply(doc, this.#strip, snap)
+        // the rest wait for the apply, so a worker stopped meanwhile doesn't ask
+        // again.
+        // eg an edit whose question waits shrinking under the limit, or Apply
+        // landing while a refocus read asked again.
+        await this.#dropFileAsk()
+        await this.#store.setLocal('firstApplyPending', false)
+        // used up: the same text later, eg by undo, is a new edit, so it asks.
+        await this.#store.setLocal('approval', undefined)
+      }
     } finally {
       await this.#store.setSession('applying', false)
     }
+    // a tab changed since the merge, which applying would undo: merge again.
+    if (!applied)
+      return await this.#fromFile(file, current, reask, by, sides, restarts + 1)
     const {failures, urlsByTabID} = applied
     const applySnap = await this.#strip.querySnap()
     if (failures.length) {
@@ -1325,16 +1368,24 @@ export class Sync {
     const snap = await this.#strip.querySnap()
     // closed since the caller checked.
     if (!snap.wins.length) return await this.#forgetWins(changes)
-    const doc = merge(prev, snap, commentsByTabID, gapsByWinID)
+    const doc = merge(
+      prev,
+      snap,
+      this.#closedComments.putBack(prev, snap, commentsByTabID),
+      gapsByWinID
+    )
     const text = serialize(doc)
     // a save since the read is seen by the next check, never marked read here.
     if (text === read.text) await this.#synced(read.stamp, text)
     else {
-      // a stat, just before the write, narrows the gap a save can land in.
+      await this.#backup(file.name, read.text)
+      // a stat after the backup, just before the write, narrows the gap a save
+      // can land in.
       if (await file.readChanged(read.stamp))
         return await this.#fromFile(file, await file.readText(), 'Focus', by)
-      await this.#backup(file.name, read.text)
       await this.#synced(await file.writeText(text), text)
+      const replaced = parse(read.text)
+      if (replaced.type === 'Doc') this.#closedComments.onWrite(replaced, doc)
       await this.#throttle.onWrite()
     }
     await this.#wrote(doc, snap, changes, new Map())
@@ -1369,6 +1420,13 @@ export class Sync {
     await this.#store.setLocal('rawBase', rawText)
   }
 
+  /** the text the file and browser last agreed on. */
+  async #readBase(): Promise<Doc | undefined> {
+    const rawBase = await this.#store.getLocal('rawBase')
+    const base = rawBase == null ? undefined : parse(rawBase)
+    return base?.type === 'Doc' ? base : undefined
+  }
+
   /**
    * the file's doc with the browser's changes since the last sync merged in,
    * and the browser's text to back up when a conflict dropped one of them.
@@ -1380,11 +1438,8 @@ export class Sync {
     snap: Readonly<Snap>
   ): Promise<{doc: Doc; lost: string | undefined}> {
     // no window left isn't every tab closed (see `#keepsFile()`).
-    const rawBase = snap.wins.length
-      ? await this.#store.getLocal('rawBase')
-      : undefined
-    const baseDoc = rawBase == null ? undefined : parse(rawBase)
-    if (baseDoc?.type !== 'Doc') {
+    const baseDoc = snap.wins.length ? await this.#readBase() : undefined
+    if (!baseDoc) {
       const closing = readClosing(snap, fileDoc)
       return {
         doc: fileDoc,
@@ -1396,7 +1451,11 @@ export class Sync {
     const browserDoc = merge(
       baseDoc,
       snap,
-      (await this.#store.getSession('commentsByTabID')) ?? new Map(),
+      this.#closedComments.putBack(
+        baseDoc,
+        snap,
+        (await this.#store.getSession('commentsByTabID')) ?? new Map()
+      ),
       (await this.#store.getSession('gapsByWinID')) ?? new Map()
     )
     const merged = mergeThreeWay(
@@ -1498,6 +1557,7 @@ export class Sync {
    * mean nothing now.
    */
   async #forgetBrowser(): Promise<void> {
+    this.#closedComments.clear()
     await this.#store.setLocal('rawBase', undefined)
     await this.#store.setLocal('paused', undefined)
     await this.#store.setLocal('approval', undefined)
@@ -1505,6 +1565,7 @@ export class Sync {
 
   /** forgets the file and its state; the options page shows no file. */
   async #unlink(): Promise<void> {
+    this.#closedComments.clear()
     for (const key of linkLocalKeys) await this.#store.setLocal(key, undefined)
     for (const key of sessionKeys) await this.#store.setSession(key, undefined)
     // clears the badge; the status isn't stored, as at

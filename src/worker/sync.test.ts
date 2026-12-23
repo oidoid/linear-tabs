@@ -5700,6 +5700,217 @@ test("sync: Read File… with a file: line that can't open asks and changes noth
   expect(env.asked).toHaveLength(1)
 })
 
+for (const row of [
+  {
+    name: 'opened stays open',
+    change: async (env: Env) => {
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+    },
+    want: tabs`
+      https://a/ A
+      https://b/ B
+      https://c/
+      https://new/
+      `
+  },
+  {
+    name: 'closed stays closed',
+    change: async (env: Env) =>
+      await env.browser.closeTabs([env.browser.wins[0]!.tabs[1]!.id]),
+    want: tabs`
+      https://a/ A
+      https://c/
+      `
+  },
+  {
+    name: 'sent to another page stays there',
+    // fakes an async API.
+    // eslint-disable-next-line @typescript-eslint/require-await
+    change: async (env: Env) => {
+      env.browser.wins[0]!.tabs[1]!.url = 'https://b/2'
+    },
+    want: tabs`
+      https://a/ A
+      https://b/2 B
+      https://c/
+      `
+  }
+])
+  test(`sync: a tab ${row.name} when an edit is about to apply`, async () => {
+    const text = tabs`
+      https://a/ A
+      https://b/ B
+      `
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    env.file.edit(`${text}https://c/\n`, Date.now() + 1_000)
+    beforeApply(env, async () => await row.change(env))
+    await env.sync.readFromFile('IfChanged')
+    expect(env.file.text).toBe(row.want)
+    expect(env.urls()).toStrictEqual(row.want.match(/^\S+/gm)!)
+  })
+
+test(
+  'sync: a tab opened when an approved big edit is about to apply stays, and ' +
+    "the edit isn't asked about again",
+  async () => {
+    const text = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join(
+      ''
+    )
+    const env = new Env(text, text, 'Confirm')
+    await env.sync.readFromFile('Force')
+    env.file.edit('https://t0/ T\n', Date.now() + 1_000)
+    await env.sync.readFromFile('IfChanged')
+    beforeApply(env, async () => {
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+    })
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(1)
+    expect(env.urls()).toStrictEqual(['https://t0/', 'https://new/'])
+  }
+)
+
+test(
+  'sync: a tab opened when an approved Restore is about to apply is asked ' +
+    'about, not closed',
+  async () => {
+    const env = await newRestoreEnv()
+    beforeApply(env, async () => {
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+    })
+    await env.answer(-1, true)
+    expect(env.asked.length).toBe(2)
+    expect(listText(env.asked[1]!.lines)).toContain('-   https://new/')
+    expect(env.urls()).toContain('https://new/')
+  }
+)
+
+test(
+  'sync: an edit still applies while a page keeps changing its URL, and the ' +
+    'page keeps its newest',
+  async () => {
+    const text = tabs`
+      https://a/ A
+      https://b/ B
+      `
+    const env = new Env(text, text)
+    await env.sync.readFromFile('Force')
+    env.file.edit(`${text}https://c/\n`, Date.now() + 1_000)
+    const setSession = env.store.setSession.bind(env.store)
+    let reads = 0
+    env.store.setSession = async (key, val) => {
+      await setSession(key, val)
+      if (key !== 'applying' || val !== true) return
+      // fails rather than hangs if it never gives up.
+      if (reads++ > 10) throw Error('read started over without end')
+      env.browser.wins[0]!.tabs[1]!.url = `https://b/${reads}`
+    }
+    await env.sync.readFromFile('IfChanged')
+    // the first and 3 more.
+    expect(reads).toBe(4)
+    expect(env.urls()).toStrictEqual([
+      'https://a/',
+      'https://b/4',
+      'https://c/'
+    ])
+    expect(env.file.text).toBe(tabs`
+      https://a/ A
+      https://b/4 B
+      https://c/
+      `)
+  }
+)
+
+test("sync: a conflict's backup is made once, with a tab opened since", async () => {
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  env.browser.wins[0]!.tabs[1]!.url = 'https://browser/'
+  env.file.edit(
+    tabs`
+      https://a/ A
+      https://file/ B
+      `,
+    Date.now() + 1_000
+  )
+  beforeApply(env, async () => {
+    await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
+  })
+  await env.sync.readFromFile('IfChanged')
+  const conflicts = env.backups.filter(backup => backup.includes('browser'))
+  expect(conflicts).toStrictEqual([
+    tabs`
+      https://a/ A
+      https://browser/ B
+      https://new/
+      `
+  ])
+})
+
+test("resume: an approved big edit stopped while applying finishes and isn't asked about again", async () => {
+  const text = Array.from({length: 12}, (_, i) => `https://t${i}/ T\n`).join('')
+  const env = new Env(text, text, 'Confirm')
+  await env.sync.readFromFile('Force')
+  env.file.edit(
+    tabs`
+      https://t0/ T
+      https://new/ N
+      `,
+    Date.now() + 1_000
+  )
+  await env.sync.readFromFile('IfChanged')
+  await stopWhileApplying(env, async () => await env.answer(-1, true))
+  await env.restartWorker().resume()
+  expect(env.asked.length).toBe(1)
+  expect(env.urls()).toStrictEqual(['https://t0/', 'https://new/'])
+})
+
+test('resume: ending manual sync stopped while applying finishes, and manual sync is off', async () => {
+  const env = await newManualSyncEnv('https://a/ A\n')
+  env.file.edit(
+    tabs`
+      https://a/ A
+      https://b/ B
+      `,
+    Date.now() + 1_000
+  )
+  await env.sync.endManualSync()
+  await stopWhileApplying(env, async () => await env.answer(-1, true))
+  await env.restartWorker().resume()
+  expect(env.local.get('manualSyncOnly')).toBe(false)
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+})
+
+test("sync: a save during a write's backup is merged, not overwritten", async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+  await env.sync.onBrowserEvent()
+  const addBackup = env.store.addBackup.bind(env.store)
+  env.store.addBackup = async (filename, text) => {
+    // once.
+    env.store.addBackup = addBackup
+    env.file.edit(
+      tabs`
+        https://a/ A
+        https://c/ C
+        `,
+      Date.now() + 1_000
+    )
+    await addBackup(filename, text)
+  }
+  await env.sync.flush()
+  expect(env.file.text).toBe(tabs`
+    https://a/ A
+    https://c/ C
+    https://b/
+    `)
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://c/', 'https://b/'])
+})
+
 /** every tab's ID, in order. */
 function tabIDs(env: Readonly<Env>): number[] {
   return env.browser.wins.flatMap(win => win.tabs.map(tab => tab.id))
@@ -5877,4 +6088,34 @@ function normalURLs(env: Readonly<Env>): string[] {
   return env.browser.wins.flatMap(win =>
     win.incognito ? [] : win.tabs.map(tab => tab.url)
   )
+}
+
+/** makes a change once, after a read merged and just before it applies. */
+function beforeApply(env: Env, change: () => Promise<void>): void {
+  const setSession = env.store.setSession.bind(env.store)
+  env.store.setSession = async (key, val) => {
+    await setSession(key, val)
+    if (key !== 'applying' || val !== true) return
+    env.store.setSession = setSession
+    await change()
+  }
+}
+
+/** runs work until it opens a tab, which never finishes, as a stopped worker's. */
+async function stopWhileApplying(
+  env: Env,
+  work: () => Promise<void>
+): Promise<void> {
+  const createTab = env.browser.createTab.bind(env.browser)
+  await new Promise<void>((resolve, reject) => {
+    env.browser.createTab = async () => {
+      env.browser.createTab = createTab
+      resolve()
+      return await new Promise(() => {})
+    }
+    void (async () => {
+      await work()
+      reject(Error('finished without opening a tab'))
+    })()
+  })
 }
