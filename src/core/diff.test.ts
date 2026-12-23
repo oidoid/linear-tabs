@@ -2,11 +2,11 @@ import {expect, test} from 'bun:test'
 import {tabs} from '../test/examples.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {fmtReading} from '../test/reading.ts'
-import {countMoves, diff, readClosing, readOpening} from './diff.ts'
+import {countMoves, diff, isSameTabs, readClosing, readOpening} from './diff.ts'
 import {apply} from './execute.ts'
 import {match, tabsOf} from './match.ts'
 import {merge} from './merge.ts'
-import type {Doc, Snap} from './model.ts'
+import type {Doc, Snap, TabSnap} from './model.ts'
 import {noGroupID} from './model.ts'
 import {parse} from './parse.ts'
 import {serialize} from './serialize.ts'
@@ -46,7 +46,9 @@ for (const row of [
         https://a/
       `)
     const doc = read(`https://x/\n${row.in}\n  https://a/\n`)
-    expect((await apply(doc, browser)).failures).toStrictEqual([])
+    expect(
+      (await apply(doc, browser, await browser.querySnap())).failures
+    ).toStrictEqual([])
     const snap = await browser.querySnap()
     expect(snap.groups.map(group => group.title)).toStrictEqual([row.want])
     expect(diff(snap, doc)).toStrictEqual([])
@@ -424,7 +426,7 @@ test('diff: an empty file reduces the browser to one new tab', async () => {
 
     https://c/
     `)
-  await apply(read(''), browser)
+  await apply(read(''), browser, await browser.querySnap())
   expect(browser.wins.map(win => win.tabs.map(tab => tab.url))).toStrictEqual([
     ['chrome://newtab/']
   ])
@@ -560,6 +562,18 @@ test('diff: a big shuffle converges', async () => {
   )
 })
 
+for (const row of [
+  {name: 'nothing', snap: newTabSnap({}, 'G'), want: true},
+  {name: 'a title', snap: newTabSnap({title: 'B'}, 'G'), want: true},
+  {name: 'a URL', snap: newTabSnap({url: 'https://b/'}, 'G'), want: false},
+  {name: 'a pin', snap: newTabSnap({pinned: true}, 'G'), want: false},
+  {name: "a tab's group", snap: newTabSnap({groupID: -1}, 'G'), want: false},
+  {name: 'another tab', snap: newTabSnap({id: 4}, 'G'), want: false},
+  {name: 'a group name', snap: newTabSnap({}, 'H'), want: false}
+])
+  test(`isSameTabs(): ${row.name} differing is ${row.want ? 'the same' : 'a change'}`, () =>
+    expect(isSameTabs(newTabSnap({}, 'G'), row.snap)).toBe(row.want))
+
 function read(text: string): Doc {
   const result = parse(text)
   if (result.type === 'Failed')
@@ -577,7 +591,9 @@ async function sync(from: string | FakeBrowser, to: string): Promise<void> {
   const doc = read(to)
   const before = await browser.querySnap()
   const matching = match(doc, before)
-  expect((await apply(doc, browser)).failures).toStrictEqual([])
+  expect(
+    (await apply(doc, browser, await browser.querySnap())).failures
+  ).toStrictEqual([])
   const after = await browser.querySnap()
   const written = merge(doc, after, new Map(), new Map())
   expect(untitled(written)).toBe(untitled(doc))
@@ -789,7 +805,8 @@ test(
             edge://newtab/
             https://b/
             `),
-          browser
+          browser,
+          await browser.querySnap()
         )
       ).failures
     ).toStrictEqual([])
@@ -1153,4 +1170,26 @@ function tabIDs(browser: FakeBrowser): {[url: string]: number} {
   return Object.fromEntries(
     browser.wins.flatMap(win => win.tabs.map(tab => [tab.url, tab.id]))
   )
+}
+
+function newTabSnap(change: Readonly<Partial<TabSnap>>, title: string): Snap {
+  return {
+    wins: [
+      {
+        id: 2,
+        tabs: [
+          {
+            id: 1,
+            url: 'https://a/',
+            title: 'A',
+            pinned: false,
+            groupID: 3,
+            ...change
+          }
+        ],
+        activeTabID: undefined
+      }
+    ],
+    groups: [{id: 3, winID: 2, title}]
+  }
 }
