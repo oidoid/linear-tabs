@@ -7,6 +7,7 @@ import {
   Connection,
   keysToPrune,
   maxBackups,
+  Store,
   upgradeDB,
   type UpgradingDB
 } from './store.ts'
@@ -66,6 +67,36 @@ test(
     }
   }
 )
+
+test('store: a picked file is linked and marked as just loaded in one transaction', async () => {
+  const steps: string[] = []
+  const tx = Object.assign(new EventTarget(), {
+    error: null,
+    objectStore: () => ({
+      transaction: tx,
+      put: (val: string | boolean, key: string) =>
+        void steps.push(`${key}=${val}`),
+      delete: (key: string) => void steps.push(`delete ${key}`)
+    })
+  }) as unknown as IDBTransaction
+  const db = Object.assign(new FakeConnDB(), {
+    transaction: (name: string) => {
+      steps.push(`begin ${name}`)
+      return tx
+    }
+  }) as unknown as IDBDatabase
+  const store = new Store(new Connection(async () => await Promise.resolve(db)))
+  const linked = store.linkFile('b.tabs' as unknown as FileSystemFileHandle)
+  await Bun.sleep(0)
+  tx.dispatchEvent(new Event('complete'))
+  await linked
+  expect(steps).toStrictEqual([
+    'begin local',
+    'handle=b.tabs',
+    'firstApplyPending=true',
+    'delete paused'
+  ])
+})
 
 /** a database that only records its listeners and whether it's closed. */
 class FakeConnDB implements Closable {

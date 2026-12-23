@@ -495,10 +495,14 @@ test(
     page.pickers({open: async () => await Promise.resolve([handle.api])})
     await page.click('open')
     expect(page.store.local.get('handle')).toBe(handle)
+    expect(page.store.local.get('firstApplyPending')).toBe(true)
     expect(page.sent).toEqual([{type: 'Picked'}])
     expect(page.text('file')).toMatch(/^Syncing linear\.tabs\.$/)
 
+    // as once applied.
+    page.store.local.set('firstApplyPending', false)
     await page.click('open')
+    expect(page.store.local.get('firstApplyPending')).toBe(false)
     expect(page.sent).toEqual([{type: 'Picked'}, {type: 'Regranted'}])
   }
 )
@@ -559,6 +563,7 @@ test('options: Create File… links the new file and sends Picked', async () => 
   await page.click('create')
   expect(suggested).toBe('linear.tabs')
   expect(page.store.local.get('handle')).toBe(handle)
+  expect(page.store.local.get('firstApplyPending')).toBe(true)
   expect(page.sent).toEqual([{type: 'Picked'}])
 })
 

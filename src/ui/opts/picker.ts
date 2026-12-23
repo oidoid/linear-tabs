@@ -74,18 +74,22 @@ export async function linkPicked(
  * remembered. picking the file again remembers read too, so Chromium asks with
  * "Allow on every visit" instead (chrome/browser/file_system_access/
  * chrome_file_system_access_permission_context.cc,
- * UpdateGrantsOnPermissionRequestResult()). returns whether it linked.
+ * UpdateGrantsOnPermissionRequestResult()). `linkFile` stores a new file, and
+ * `setHandle` the linked one again. returns whether it linked.
  */
 export async function openFile(
   showPicker: () => Promise<FileSystemFileHandle>,
   readLinked: () => Promise<FileSystemFileHandle | undefined>,
+  linkFile: (handle: FileSystemFileHandle) => Promise<void>,
   setHandle: (handle: FileSystemFileHandle) => Promise<void>,
   send: (msg: Msg) => Promise<void>
 ): Promise<boolean> {
   const handle = await showPicker()
   const linked = await readLinked()
-  const msg: Msg = {
-    type: linked && (await handle.isSameEntry(linked)) ? 'Regranted' : 'Picked'
-  }
-  return await linkPicked(handle, setHandle, async () => await send(msg))
+  const same = linked != null && (await handle.isSameEntry(linked))
+  return await linkPicked(
+    handle,
+    same ? setHandle : linkFile,
+    async () => await send({type: same ? 'Regranted' : 'Picked'})
+  )
 }
