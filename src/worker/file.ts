@@ -60,11 +60,10 @@ export async function writeFileText(
   text: string
 ): Promise<Stamp> {
   const writable = await handle.createWritable()
-  try {
-    await writable.write(text)
-  } finally {
-    await writable.close()
-  }
+  // not closed when this fails: that already discards the swap file, and
+  // closing would throw its own error over the reason, eg a full disk.
+  await writable.write(text)
+  await writable.close()
   return await writtenStamp(text, await handle.getFile())
 }
 

@@ -43,6 +43,31 @@ export async function newRestoreEnv(): Promise<Env> {
   return env
 }
 
+/** three tabs, and a blank file picked whose first write failed. */
+export async function newFailedFillEnv(
+  fileText: string,
+  manualSyncOnly: boolean = false
+): Promise<Env> {
+  const env = new Env(
+    tabs`
+      https://a/ A
+      https://b/ B
+      https://c/ C
+      `,
+    fileText
+  )
+  env.local.set('manualSyncOnly', manualSyncOnly)
+  const writeText = env.file.writeText.bind(env.file)
+  env.file.writeText = async () => {
+    env.file.writeText = writeText
+    return await Promise.reject(Error('disk full'))
+  }
+  await env.sync.switchFile()
+  expect(env.problems()).toStrictEqual(['Failure disk full'])
+  expect(env.file.text).toBe(fileText)
+  return env
+}
+
 /**
  * a browser start's question waiting to close 11 tabs, then 3 closed by hand,
  * so the rest are under the limit to ask.

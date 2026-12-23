@@ -1,5 +1,6 @@
 import {expect, test} from 'bun:test'
-import {readUsableName, writtenStamp} from './file.ts'
+import {rejection} from '../test/rejection.ts'
+import {readUsableName, writeFileText, writtenStamp} from './file.ts'
 
 const fakeFile = (text: string, lastModified: number) => ({
   lastModified,
@@ -22,6 +23,32 @@ test(
     expect(stamp.lastModified).not.toBe(5)
   }
 )
+
+test("writeFileText(): a failed write reports its own error, not close's, and saves nothing", async () => {
+  const full = new DOMException('No space left.', 'QuotaExceededError')
+  let saved = false
+  const stream = new WritableStream({
+    write: async () => await Promise.reject(full),
+    close: () => void (saved = true)
+  })
+  const handle = {
+    createWritable: async () =>
+      await Promise.resolve({
+        // as `FileSystemWritableFileStream.write()` does.
+        write: async (text: string) => {
+          const writer = stream.getWriter()
+          try {
+            await writer.write(text)
+          } finally {
+            writer.releaseLock()
+          }
+        },
+        close: async () => await stream.close()
+      })
+  } as unknown as FileSystemFileHandle
+  expect(await rejection(writeFileText(handle, 'a\n'))).toBe(full)
+  expect(saved).toBe(false)
+})
 
 test(
   "readUsableName(): a handle can sync only when granted and its file's " +
