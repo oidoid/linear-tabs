@@ -2269,6 +2269,7 @@ var storedKinds = {
   lastEventAt: "Session",
   lastWriteAt: "Session",
   pendingConfirm: "Session",
+  picked: "Session",
   promptWinID: "Session",
   commentsByTabID: "Session",
   gapsByWinID: "Session",
@@ -3740,5 +3741,5 @@ async function showPrompt(winID, reask) {
   return true;
 }
 
-//# debugId=124559FC0CB0E6F764756E2164756E21
+//# debugId=5A2FB4564979F23064756E2164756E21
 //# sourceMappingURL=index.js.map

@@ -1099,7 +1099,7 @@ var fileButtonIDs = [
 ];
 var noFileTip = "Open or create a file first.";
 var manualSyncOffTip = "Turn on manual sync to use.";
-var regrantTip = 'Enable "Allow on every visit" if prompted, or syncing stops when this page closes.';
+var everyVisitTip = 'Choose "Allow on every visit" when asked, or syncing stops when this page closes.';
 var buttonTitles = {
   backupView: "Show this backup's text.",
   backupHide: "Hide this backup's text.",
@@ -1162,11 +1162,11 @@ function formatFileButtons(filename, manualSync, linked) {
   return {
     open: {
       disabled: false,
-      tip: manualSync ? `Pick a .tabs file to link; nothing syncs until Read File… or ` + `Write File…. ${regrantTip}` : `Pick a .tabs file to sync; the browser updates if you confirm. ` + `${regrantTip}`
+      tip: manualSync ? `Pick a .tabs file to link; nothing syncs until Read File… or ` + `Write File…. ${everyVisitTip}` : `Pick a .tabs file to sync; the browser updates if you confirm. ` + `${everyVisitTip}`
     },
     create: {
       disabled: false,
-      tip: "Make a new .tabs file from your current tabs."
+      tip: 'Make a new .tabs file from your current tabs. Choose "Allow on ' + 'every visit" for it too.'
     },
     view: needsFile("Show or hide the file's current text."),
     read: manualSyncButton("Make the browser match the file, after you confirm."),
@@ -1984,7 +1984,7 @@ async function unlessCancelled(work) {
   }
 }
 function isCancel(err) {
-  return err instanceof DOMException && err.name === "AbortError";
+  return typeof err === "object" && err != null && "name" in err && err.name === "AbortError";
 }
 
 // src/ui/opts/held-handle.ts
@@ -2008,6 +2008,15 @@ var pickerOpts = {
   excludeAcceptAllOption: false,
   id: "linear-tabs"
 };
+async function pickStored(frame, showPicker, setPicked, readPicked) {
+  await setPicked(await showPicker(frame.contentWindow));
+  frame.replaceWith(frame.cloneNode());
+  const handle = await readPicked();
+  await setPicked(undefined);
+  if (!handle)
+    throw Error("the picked file was not stored");
+  return handle;
+}
 async function linkPicked(handle, setHandle, announce) {
   if (await handle.requestPermission({ mode: "readwrite" }) !== "granted")
     return false;
@@ -2030,10 +2039,7 @@ var held = new HeldHandle(async () => await store.getLocal("handle"));
 var fileView = byID("view");
 byID("open").addEventListener("click", fire(async () => {
   await unlessCancelled(async () => {
-    await openFile(async () => {
-      const [handle] = await globalThis.showOpenFilePicker(pickerOpts);
-      return handle;
-    }, async () => await held.read(), async (picked) => await store.setLocal("handle", picked), async (msg) => {
+    await openFile(async () => await showPicker(async (win) => (await win.showOpenFilePicker(pickerOpts))[0]), async () => await held.read(), async (picked) => await store.setLocal("handle", picked), async (msg) => {
       await render();
       await sendMsg(msg);
     });
@@ -2042,10 +2048,10 @@ byID("open").addEventListener("click", fire(async () => {
 }));
 byID("create").addEventListener("click", fire(async () => {
   await unlessCancelled(async () => {
-    await pick(await globalThis.showSaveFilePicker({
+    await pick(await showPicker(async (win) => await win.showSaveFilePicker({
       ...pickerOpts,
       suggestedName: "linear.tabs"
-    }));
+    })));
   });
 }));
 byID("dont-ask-big-applies").addEventListener("change", fire(async (ev) => {
@@ -2131,6 +2137,9 @@ async function readFileText2() {
   pre.scrollTop = scrollTop;
   pre.scrollLeft = scrollLeft;
   window.scrollTo({ top: pageScroll });
+}
+async function showPicker(show) {
+  return await pickStored(byID("picker"), show, async (picked) => await store.setSession("picked", picked), async () => await store.getSession("picked"));
 }
 async function pick(handle) {
   const msg = { type: "Picked" };
@@ -2341,5 +2350,5 @@ function byID(id) {
   return el;
 }
 
-//# debugId=596F45171489281E64756E2164756E21
+//# debugId=488D2C0B2763C1C764756E2164756E21
 //# sourceMappingURL=opts.js.map

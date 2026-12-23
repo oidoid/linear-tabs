@@ -1062,7 +1062,7 @@ var fileButtonIDs = [
 ];
 var noFileTip = "Open or create a file first.";
 var manualSyncOffTip = "Turn on manual sync to use.";
-var regrantTip = 'Enable "Allow on every visit" if prompted, or syncing stops when this page closes.';
+var everyVisitTip = 'Choose "Allow on every visit" when asked, or syncing stops when this page closes.';
 var buttonTitles = {
   backupView: "Show this backup's text.",
   backupHide: "Hide this backup's text.",
@@ -1125,11 +1125,11 @@ function formatFileButtons(filename, manualSync, linked) {
   return {
     open: {
       disabled: false,
-      tip: manualSync ? `Pick a .tabs file to link; nothing syncs until Read File… or ` + `Write File…. ${regrantTip}` : `Pick a .tabs file to sync; the browser updates if you confirm. ` + `${regrantTip}`
+      tip: manualSync ? `Pick a .tabs file to link; nothing syncs until Read File… or ` + `Write File…. ${everyVisitTip}` : `Pick a .tabs file to sync; the browser updates if you confirm. ` + `${everyVisitTip}`
     },
     create: {
       disabled: false,
-      tip: "Make a new .tabs file from your current tabs."
+      tip: 'Make a new .tabs file from your current tabs. Choose "Allow on ' + 'every visit" for it too.'
     },
     view: needsFile("Show or hide the file's current text."),
     read: manualSyncButton("Make the browser match the file, after you confirm."),
@@ -1499,5 +1499,5 @@ function noChanges(confirmation) {
   return el;
 }
 
-//# debugId=FFF279392E909FB264756E2164756E21
+//# debugId=E83B5AF1C29B472D64756E2164756E21
 //# sourceMappingURL=prompt.js.map
