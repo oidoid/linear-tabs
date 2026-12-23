@@ -2172,6 +2172,7 @@ function confirmScope(confirmation) {
 var debounceMillis = 500;
 var maxWaitMillis = 1000;
 var minWriteGapMillis = 1000;
+var winCloseHoldMillis = 2000;
 
 class Throttle {
   changes = 0;
@@ -2179,12 +2180,19 @@ class Throttle {
   #flush;
   #timer;
   #firstEventAt;
+  #heldUntil = 0;
   constructor(store, flush) {
     this.#store = store;
     this.#flush = flush;
   }
   async isDirty() {
     return await this.#store.getSession("dirty") === true;
+  }
+  onWinClosing() {
+    this.#heldUntil = Date.now() + winCloseHoldMillis;
+  }
+  isHeld() {
+    return Date.now() < this.#heldUntil;
   }
   async onChange() {
     this.changes++;
@@ -2194,6 +2202,8 @@ class Throttle {
     await this.schedule();
   }
   async onFocusLost() {
+    if (this.isHeld())
+      return await this.schedule();
     if (await this.#readLastEventAt() != null)
       await this.#flush();
   }
@@ -2218,7 +2228,7 @@ class Throttle {
     const lastEventAt = await this.#readLastEventAt();
     if (lastEventAt == null)
       return;
-    const at = Math.max(Math.min(lastEventAt + debounceMillis, (this.#firstEventAt ?? lastEventAt) + maxWaitMillis), (lastWriteAt ?? -Infinity) + minWriteGapMillis);
+    const at = Math.max(Math.min(lastEventAt + debounceMillis, (this.#firstEventAt ?? lastEventAt) + maxWaitMillis), (lastWriteAt ?? -Infinity) + minWriteGapMillis, this.#heldUntil);
     if (at <= now)
       return await this.#flush();
     clearTimeout(this.#timer);
@@ -2564,6 +2574,9 @@ class Sync {
   onTabCreated() {
     this.#lastCreatedAt = Date.now();
   }
+  onWinClosing() {
+    this.#throttle.onWinClosing();
+  }
   async onFocusChanged(winID) {
     const prev = this.#focusedWinID;
     this.#focusedWinID = winID;
@@ -2577,6 +2590,8 @@ class Sync {
     }
     if (winID === noWinID)
       return await this.#throttle.onFocusLost();
+    if (this.#throttle.isHeld())
+      return;
     const returned = prev == null || prev === noWinID;
     await this.readFromFile("IfChanged", returned ? "Focus" : "Check");
     if (returned)
@@ -2594,7 +2609,7 @@ class Sync {
     return;
   }
   async checkFile(file) {
-    if (this.#settling > 0)
+    if (this.#settling > 0 || this.#throttle.isHeld())
       return;
     if (!await readChangedQuietly(file, await this.#readStamp()))
       return;
@@ -2646,7 +2661,7 @@ class Sync {
     try {
       for (;; ) {
         const now = Date.now();
-        if (now - this.#lastCreatedAt >= this.#settleMillis || now - startedAt >= this.#settleMillis * 10)
+        if (now - this.#lastCreatedAt >= this.#settleMillis && !this.#throttle.isHeld() || now - startedAt >= this.#settleMillis * 10)
           break;
         await new Promise((resolve) => setTimeout(resolve, this.#settleMillis));
       }
@@ -2714,8 +2729,12 @@ class Sync {
         return;
       if (!await this.#throttle.isDirty())
         return;
-      if (await this.#keepsFile())
-        return;
+      const { changes } = this.#throttle;
+      const snap = await this.#strip.querySnap();
+      if (!snap.wins.length)
+        return await this.#forgetWins(changes);
+      if (this.#throttle.isHeld())
+        return void this.#throttle.schedule();
       const file = await this.#accessFile();
       if (!file)
         return;
@@ -2731,7 +2750,7 @@ class Sync {
       if (await this.#store.getLocal("rawBase") == null)
         return await this.#fromFile(file, current);
       const parsed = parse(current.text);
-      await this.#toFile(file, parsed.type === "Doc" ? parsed : undefined, current, await this.#store.getSession("commentsByTabID") ?? new Map, await this.#store.getSession("gapsByWinID") ?? new Map);
+      await this.#toFile(file, parsed.type === "Doc" ? parsed : undefined, current, await this.#store.getSession("commentsByTabID") ?? new Map, await this.#store.getSession("gapsByWinID") ?? new Map, "Auto", { snap, changes });
       await this.#report("Synced", []);
     });
   }
@@ -3023,9 +3042,9 @@ ${writeScope(doc)}`);
     const urls = readFileURLs(ops);
     return urls.length && !await this.#strip.opensFileURLs() ? urls : [];
   }
-  async #toFile(file, prev, read, commentsByTabID, gapsByWinID, by = "Auto") {
-    const { changes } = this.#throttle;
-    const snap = await this.#strip.querySnap();
+  async #toFile(file, prev, read, commentsByTabID, gapsByWinID, by = "Auto", seen) {
+    const changes = seen?.changes ?? this.#throttle.changes;
+    const snap = seen?.snap ?? await this.#strip.querySnap();
     if (!snap.wins.length)
       return await this.#forgetWins(changes);
     const doc = merge(prev, snap, this.#closedComments.putBack(prev, snap, commentsByTabID), gapsByWinID);
@@ -3540,6 +3559,8 @@ class WinWatch {
       return;
     if (kind === "TabCreated")
       this.#deps.onTabCreated();
+    if (kind === "WinClosing")
+      this.#deps.onWinClosing();
     await this.#deps.onBrowserEvent();
   }
   async onCreated(win) {
@@ -3588,6 +3609,7 @@ var winWatch = new WinWatch({
   getAll: async () => await browser.windows.getAll({ windowTypes: winTypes }),
   onBrowserEvent: async () => await sync.onBrowserEvent(),
   onTabCreated: () => sync.onTabCreated(),
+  onWinClosing: () => sync.onWinClosing(),
   onWinRemoved: async (winID) => await sync.onWinRemoved(winID)
 });
 browser.runtime.onStartup.addListener(fire(async () => await sync.start("Startup", store.clearSession())));
@@ -3613,7 +3635,7 @@ browser.tabs.onUpdated.addListener((tabID, change) => fire(async () => {
   if (change.url != null)
     await sync.onTabURL(tabID, change.url);
 })());
-browser.tabs.onRemoved.addListener((_tabID, info) => fire(async () => await winWatch.onWinEvent(info.windowId, "Change"))());
+browser.tabs.onRemoved.addListener((_tabID, info) => fire(async () => await winWatch.onWinEvent(info.windowId, info.isWindowClosing ? "WinClosing" : "Change"))());
 browser.tabs.onMoved.addListener((_tabID, info) => fire(async () => await winWatch.onWinEvent(info.windowId, "Change"))());
 browser.tabs.onAttached.addListener((_tabID, info) => fire(async () => await winWatch.onWinEvent(info.newWindowId, "Change"))());
 browser.tabs.onDetached.addListener((_tabID, info) => fire(async () => await winWatch.onWinEvent(info.oldWindowId, "Change"))());
@@ -3718,5 +3740,5 @@ async function showPrompt(winID, reask) {
   return true;
 }
 
-//# debugId=9E8F2EF4A9701C6E64756E2164756E21
+//# debugId=124559FC0CB0E6F764756E2164756E21
 //# sourceMappingURL=index.js.map

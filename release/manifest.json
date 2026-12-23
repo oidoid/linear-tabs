@@ -32,6 +32,6 @@
   "optional_host_permissions": [
     "file:///*"
   ],
-  "version": "0.1.4",
-  "version_name": "v0.1.4+20261223T0201Z.d248d13"
+  "version": "0.1.5",
+  "version_name": "v0.1.5+20261223T0600Z.8c36797"
 }
