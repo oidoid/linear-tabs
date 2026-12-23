@@ -84,7 +84,7 @@ Incognito windows, tabs, and tab groups are never synced.
 
 - **No network requests:** no analytics, telemetry, or accounts, and no servers. A test checks that the built extension calls no network API, and that its only host access is the optional one below, which it never requests. Opening the tabs your file lists is the only traffic it causes, as if you'd opened them yourself.
 - **Works offline:** syncing needs only the browser and your file.
-- **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state such as a pending confirmation, all in its own IndexedDB on your computer.
+- **Local only:** tab URLs and titles are read only to write your `.tabs` file. Besides that file, Linear Tabs keeps only the file handle, settings, backups of the file's earlier text, and sync state such as a pending confirmation, all in its own IndexedDB on your computer. To put a closed tab's comments back if you reopen it, its address and comments are also kept, but only in memory, and are forgotten on Unlink File, Clear Backups…, a new file, or when Chromium quits.
 - **Incognito is ignored**, even when allowed, as described under [Incognito](#incognito).
 
 Linear Tabs requires two permissions, plus access to the one file you pick. A third is optional and never requested:
@@ -127,14 +127,20 @@ Chromium's own setting decides what opens, and Linear Tabs follows it, unless yo
 
 - File unchanged since the last sync: Chromium's tabs win, and the file is written to match, after a backup.
   - If Chromium opens only a new tab page, the file is emptied, comments included. Pinned tabs stay, since Chromium brings them back anyway.
-  - Ctrl+Shift+T brings the tabs back and writes them again. Their comments stay only in the backup, or are gone if "Disable backups" is checked.
+  - Ctrl+Shift+T brings the tabs back and writes them again, with [their comments](#closed-tabs-comments).
 - File changed: the file wins, so its tabs open and any others close, asking first if that's a lot. Ctrl+Shift+T then opens the last session's tabs as well, and any doubles are written too.
 
-Comments and blank lines stay with each tab Chromium brings back. Nothing syncs until no tab has opened for a second, or for 10 seconds at most, so a restore still going isn't written half done. If one pauses longer than that, its later tabs are added as they open, without their comments, which the backup keeps.
+Comments and blank lines stay with each tab Chromium brings back. Nothing syncs until no tab has opened for a second, or for 10 seconds at most, so a restore still going isn't written half done. If one pauses longer than that, its later tabs are added as they open, with their comments too.
 
 Closing the last window while Chromium still runs, eg with an incognito window or a site's popup open, keeps the file as it is. The next window counts as a startup.
 
 If Chromium dropped file access, all this waits for Open File…, and still compares the file with the last sync.
+
+### Closed Tabs' Comments
+
+A tab you close in Chromium gets its comments back if its address opens again, eg by Ctrl+Shift+T. A tab whose line you delete from the file doesn't.
+
+They're kept only in memory, for up to 100 tabs, so they're forgotten whenever Chromium stops the extension's worker. That's rare while a file syncs, since [the focus loop](#the-focus-loop) keeps it running, but in manual sync it can be about 30 seconds after you last used Chromium's tabs or the extension. A backup may still have them.
 
 ## Develop
 
