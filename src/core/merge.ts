@@ -160,9 +160,10 @@ export function readSession(
 
 /**
  * keeps only the saved tab IDs whose tab still shows the URL saved with it. a
- * worker that missed tab events, eg the extension disabled across a browser
- * restart, which reuses tab IDs, would otherwise give comments to unrelated
- * tabs.
+ * worker that missed tab events would otherwise give comments to unrelated
+ * pages: a tab may have changed pages while the extension was off, and though
+ * Chromium's tab IDs don't repeat after a normal restart, they can after a
+ * crash.
  */
 export function forgetStaleTabs(
   session: Readonly<Pick<Session, 'commentsByTabID' | 'urlsByTabID'>>,

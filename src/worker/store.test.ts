@@ -74,6 +74,7 @@ const stored: Readonly<StoredValues> = {
   stamp: {lastModified: 1, size: 2, hash: 'h'},
   rawBase: 'https://a/ A\n',
   syncedHash: 'h',
+  writing: 6,
   paused: true,
   disableBackups: true,
   promptWinID: 3,
@@ -165,10 +166,21 @@ test("store: an update leaves a page's picked handle alone, unread, so it isn't 
 
 for (const row of [
   // the last browser's base would make this one's missing tabs closed ones.
-  {kind: 'Startup', want: ['syncedHash', 'paused', 'disableBackups']},
+  // a write cut short by the quit is still known.
+  {
+    kind: 'Startup',
+    want: ['syncedHash', 'writing', 'paused', 'disableBackups']
+  },
   {
     kind: 'Reload',
-    want: ['stamp', 'rawBase', 'syncedHash', 'paused', 'disableBackups']
+    want: [
+      'stamp',
+      'rawBase',
+      'syncedHash',
+      'writing',
+      'paused',
+      'disableBackups'
+    ]
   }
 ] as const)
   test(`store: a ${row.kind} clears the session, with what its browser agreed on, in one transaction`, async () => {

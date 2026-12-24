@@ -190,6 +190,59 @@ for (const work of works)
       expect(wrong).toStrictEqual([])
     })
 
+for (const row of [
+  {
+    name: 'and closed since, it stays closed',
+    act: async (env: Env) => {
+      const worker = env.restartWorker()
+      await worker.resume()
+      await env.browser.closeTabs([env.browser.wins[0]!.tabs.at(-1)!.id])
+      await worker.onFocusChanged(env.browser.wins[0]!.id)
+      await worker.flush()
+    },
+    want: ['https://a/', 'https://b/', 'https://d/']
+  },
+  {
+    name: 'a link that starts Chromium stays open',
+    act: async (env: Env) => {
+      await env.browser.createTab(env.browser.wins[0]!.id, 'https://link/')
+      await env.startBrowser()
+    },
+    want: [
+      'https://a/',
+      'https://b/',
+      'https://d/',
+      'https://x/',
+      'https://link/'
+    ]
+  }
+])
+  for (const when of ['before', 'after'] as const)
+    test(`sync: stopped just ${when} any call of writing an opened tab, ${row.name}`, async () => {
+      const setUp = async (): Promise<Env> => {
+        const env = await newEditedEnv(text, text)
+        await openX(env)
+        return env
+      }
+      const sync = async (env: Env): Promise<void> => await env.sync.flush()
+      const calls = await stopAt(await setUp(), sync, when, undefined)
+      expect(calls).toContain('file.writeText()')
+      const wrong = []
+      for (const [i, call] of calls.entries()) {
+        const env = await setUp()
+        await stopAt(env, sync, when, i)
+        await row.act(env)
+        const urls = env.urls()
+        const fileURLs = env.file.text.match(/^\S+/gm)
+        if (
+          !Bun.deepEquals(urls, row.want) ||
+          !Bun.deepEquals(fileURLs, row.want)
+        )
+          wrong.push({moment: `${i}: ${call}`, urls, fileURLs})
+      }
+      expect(wrong).toStrictEqual([])
+    })
+
 /**
  * syncs until the call at index `at`, from which the worker never comes back, or
  * to the end when undefined. a new worker then starts, you leave Chromium and
@@ -203,6 +256,29 @@ async function run(
 ): Promise<{env: Env; calls: string[]; isAsBefore: boolean}> {
   const env = await work.setUp()
   const before = [env.urls(), env.file.text]
+  const calls = await stopAt(env, work.sync, when, at)
+  const worker = env.restartWorker()
+  await worker.resume()
+  for (let i = 0; i < 2; i++) {
+    await worker.onFocusChanged(noWinID)
+    await worker.onFocusChanged(env.browser.wins[0]!.id)
+    const asking = env.session.get('pendingConfirm') as Confirmation | undefined
+    if (asking) await worker.answer(confirmScope(asking), true)
+  }
+  const isAsBefore = Bun.deepEquals(before, [env.urls(), env.file.text])
+  return {env, calls, isAsBefore}
+}
+
+/**
+ * syncs until the call at index `at`, from which the worker never comes back, or
+ * to the end when undefined. returns every call the sync made.
+ */
+async function stopAt(
+  env: Env,
+  sync: (env: Env) => Promise<unknown>,
+  when: 'before' | 'after',
+  at: number | undefined
+): Promise<string[]> {
   const calls: string[] = []
   const stopped = Promise.withResolvers<void>()
   let isStopped = false
@@ -215,18 +291,9 @@ async function run(
     stopped.resolve()
     return await new Promise(() => {})
   })
-  await Promise.race([work.sync(env), stopped.promise])
+  await Promise.race([sync(env), stopped.promise])
   isStopped = true
-  const worker = env.restartWorker()
-  await worker.resume()
-  for (let i = 0; i < 2; i++) {
-    await worker.onFocusChanged(noWinID)
-    await worker.onFocusChanged(env.browser.wins[0]!.id)
-    const asking = env.session.get('pendingConfirm') as Confirmation | undefined
-    if (asking) await worker.answer(confirmScope(asking), true)
-  }
-  const isAsBefore = Bun.deepEquals(before, [env.urls(), env.file.text])
-  return {env, calls, isAsBefore}
+  return calls
 }
 
 /** has onCall() make each call to the browser, the file, and the store. */
