@@ -290,7 +290,7 @@ export class Store {
   async getLocal<K extends keyof LocalValues>(
     key: K
   ): Promise<LocalValues[K] | undefined> {
-    return await done((await this.#tx('local', 'readonly')).get(key))
+    return await read((await this.#tx('local', 'readonly')).get(key))
   }
 
   /** stores a value, or deletes it when undefined. */
@@ -308,11 +308,44 @@ export class Store {
    * transaction: nothing it decided on can be old, and a worker stopped meanwhile
    * leaves all of the change or none. returns the step, and the keys it changed.
    * `picked` is left out of both, since reading it would hold the picked file
-   * (see `pickStored()`).
+   * (see `pickStored()`). values Chromium lost are deleted first, and the step
+   * is taken without them.
    */
   async update<Ret extends {state: StoredValues}>(
     step: (vals: StoredValues) => Ret
   ): Promise<Ret & {changed: (keyof StoredValues)[]}> {
+    const lost: (keyof StoredValues)[] = []
+    const ret = await this.#update(step, lost)
+    if (ret) return ret
+    await this.#forgetLost(lost)
+    const again = await this.#update(step, [])
+    if (!again) throw Error('Chromium lost what Linear Tabs stored')
+    return again
+  }
+
+  /**
+   * deletes lost values. in its own transaction, since Chromium never commits
+   * one that read a lost value. without the last synced text, nothing tells a
+   * tab you opened from a line you deleted, so if the file changed too, it asks
+   * before closing any. a lost question is asked again from the file.
+   */
+  async #forgetLost(lost: readonly (keyof StoredValues)[]): Promise<void> {
+    const tx = (await this.#db.get()).transaction(
+      ['local', 'session'],
+      'readwrite'
+    )
+    for (const key of lost) tx.objectStore(storeName(key)).delete(key)
+    const local = tx.objectStore('local')
+    if (lost.includes('rawBase')) local.put(true, 'firstApplyPending')
+    if (lost.includes('pendingConfirm')) local.delete('stamp')
+    await committed(tx)
+  }
+
+  /** `update()`, or nothing if Chromium lost any value, each added to lost. */
+  async #update<Ret extends {state: StoredValues}>(
+    step: (vals: StoredValues) => Ret,
+    lost: (keyof StoredValues)[]
+  ): Promise<(Ret & {changed: (keyof StoredValues)[]}) | undefined> {
     const tx = (await this.#db.get()).transaction(
       ['local', 'session'],
       'readwrite'
@@ -322,9 +355,12 @@ export class Store {
         .filter(key => key !== 'picked')
         .map(async (key): Promise<[key: string, val: unknown]> => [
           key,
-          await done(tx.objectStore(storeName(key)).get(key))
+          await read(tx.objectStore(storeName(key)).get(key), () =>
+            lost.push(key)
+          )
         ])
     )
+    if (lost.length) return void tx.abort()
     const vals = Object.fromEntries(entries) as StoredValues
     let ret: Ret & {changed: (keyof StoredValues)[]}
     try {
@@ -355,7 +391,7 @@ export class Store {
   async getSession<K extends keyof SessionValues>(
     key: K
   ): Promise<SessionValues[K] | undefined> {
-    return await done((await this.#tx('session', 'readonly')).get(key))
+    return await read((await this.#tx('session', 'readonly')).get(key))
   }
 
   async setSession<K extends keyof SessionValues>(
@@ -397,17 +433,20 @@ export class Store {
     await done((await this.#tx('backups', 'readwrite')).clear())
   }
 
-  /** newest first. */
+  /** newest first, without any Chromium lost. */
   async queryBackups(): Promise<Backup[]> {
-    const backups: Backup[] = await done(
-      (await this.#tx('backups', 'readonly')).getAll()
+    const store = await this.#tx('backups', 'readonly')
+    const keys = await done<IDBValidKey[]>(store.getAllKeys())
+    // each on its own, since `getAll()` fails if any is lost.
+    const backups = await Promise.all(
+      keys.map(async key => await read<Backup>(store.get(key)))
     )
-    return backups.reverse()
+    return backups.filter(backup => backup != null).reverse()
   }
 
-  /** the latest backup, without reading the others. */
+  /** the latest backup, without reading the others; none if it's lost. */
   async newestBackup(): Promise<Backup | undefined> {
-    const cursor = await done<IDBCursorWithValue | null>(
+    const cursor = await read<IDBCursorWithValue | null>(
       (await this.#tx('backups', 'readonly')).openCursor(null, 'prev')
     )
     return (cursor?.value as Backup | undefined) ?? undefined
@@ -499,6 +538,24 @@ function done<T>(req: IDBRequest): Promise<T> {
     req.addEventListener('error', () =>
       reject(req.error ?? Error('IndexedDB request failed'))
     )
+  })
+}
+
+/**
+ * a stored value, or undefined if Chromium lost it: it keeps each over 64 KiB in
+ * a file of its own, which can go missing. any other error may pass, so it
+ * rejects.
+ */
+function read<T>(req: IDBRequest, onLost?: () => void): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    req.addEventListener('success', () => resolve(req.result as T))
+    req.addEventListener('error', ev => {
+      if (req.error?.name !== 'NotReadableError')
+        return reject(req.error ?? Error('IndexedDB request failed'))
+      ev.preventDefault() // or the transaction aborts before its other reads.
+      onLost?.()
+      resolve(undefined)
+    })
   })
 }
 

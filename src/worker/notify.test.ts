@@ -7,3 +7,7 @@ test('notify: the badge counts problems, and is blank with none', () => {
   expect(badgeText({...stat, problems: [failure, failure]})).toBe('2')
   expect(badgeText({...stat, problems: []})).toBe('')
 })
+
+test("notify: the badge says when an error couldn't be stored", () => {
+  expect(badgeText(undefined)).toBe('!')
+})

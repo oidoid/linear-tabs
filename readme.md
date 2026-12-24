@@ -234,6 +234,7 @@ flowchart LR
 - [Decide](src/worker/decide.ts) has every rule and nothing to wait for, so nothing can change under it.
 - A tab or the file can still change before the [act](src/worker/sync.ts), so each act checks once more right before it changes anything. If it's too late, it does nothing, and the loop looks again.
 - The new state is stored whole before the act, so Chromium can stop the worker anywhere. The next one only has to look.
+- Chromium keeps each big stored value in a file of its own, and can lose it. Linear Tabs [deletes what's left](src/worker/store.ts) and syncs on. If it was the last synced text, nothing tells a tab you opened from a line you deleted, so if the file changed too, it asks before closing any tab, as Open File… does.
 
 ## Contributing
 
