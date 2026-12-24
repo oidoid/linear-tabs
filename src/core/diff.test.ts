@@ -2,6 +2,7 @@ import {expect, test} from 'bun:test'
 import {tabs} from '../test/examples.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
 import {fmtReading} from '../test/reading.ts'
+import {strip} from '../test/strip.ts'
 import {countMoves, diff, isSameTabs, readClosing, readOpening} from './diff.ts'
 import {apply} from './execute.ts'
 import {match, tabsOf} from './match.ts'
@@ -14,18 +15,7 @@ import {readUnits} from './three-way.ts'
 import {isNewTab} from './url.ts'
 
 test('diff: reorder', async () => {
-  await sync(
-    tabs`
-      https://a/
-      https://b/
-      https://c/
-      `,
-    tabs`
-      https://c/
-      https://a/
-      https://b/
-      `
-  )
+  await sync(strip`a b c`, strip`c a b`)
 })
 
 for (const row of [
@@ -40,11 +30,7 @@ for (const row of [
   {in: '\\ ', want: ' '}
 ] as const)
   test(`diff: a group is renamed exactly ${JSON.stringify(row.want)} once, then matches`, async () => {
-    const browser = FakeBrowser.of(tabs`
-      https://x/
-      w
-        https://a/
-      `)
+    const browser = FakeBrowser.of(strip`x w:a`)
     const doc = read(`https://x/\n${row.in}\n  https://a/\n`)
     expect(
       (await apply(doc, browser, await browser.querySnap())).failures
@@ -144,257 +130,68 @@ test('reuse: groups whose tabs all changed match by exact name', async () => {
   expect(await idsByName()).toStrictEqual(ids)
 })
 
-for (const [label, from, to, moves] of [
-  [
-    'an appended tab',
-    tabs`
-      https://a/
-      https://b/
-      https://c/
-      `,
-    tabs`
-      https://a/
-      https://b/
-      https://c/
-      https://d/
-      `,
-    0
-  ],
-  [
-    'a tab opened first',
-    tabs`
-      https://a/
-      https://b/
-      `,
-    tabs`
-      https://x/
-      https://a/
-      https://b/
-      `,
-    0
-  ],
-  [
-    'a closed tab',
-    tabs`
-      https://a/
-      https://b/
-      https://c/
-      `,
-    tabs`
-      https://a/
-      https://c/
-      `,
-    0
-  ],
-  [
-    'a pin in place',
-    tabs`
-      https://a/
-      https://b/
-      w
-        https://d/
-      `,
-    tabs`
-      pin
-        https://a/
-      https://b/
-      w
-        https://d/
-      `,
-    0
-  ],
-  [
-    'a swap',
-    tabs`
-      https://a/
-      https://b/
-      `,
-    tabs`
-      https://b/
-      https://a/
-      `,
-    1
-  ],
-  [
-    'a group moved first',
-    tabs`
-      https://a/
-      https://b/
-      w
-        https://d/
-        https://e/
-      `,
-    tabs`
-      w
-        https://d/
-        https://e/
-      https://a/
-      https://b/
-      `,
-    2
-  ],
-  [
-    'a tab to another window',
-    tabs`
-      https://a/
-      https://b/
-
-
-      https://c/
-      `,
-    tabs`
-      https://a/
-
-
-      https://c/
-      https://b/
-      `,
-    1
-  ]
-] as const)
-  test(
-    `diff: the confirm counts as moved only tabs that change place: ` +
-      `${label}`,
-    async () => {
-      const browser = FakeBrowser.of(from)
-      const snap = await browser.querySnap()
-      const doc = read(to)
-      expect(countMoves(snap, doc)).toBe(moves)
-    }
-  )
+for (const row of [
+  {name: 'an appended tab', from: strip`a b c`, to: strip`a b c d`, want: 0},
+  {name: 'a tab opened first', from: strip`a b`, to: strip`x a b`, want: 0},
+  {name: 'a closed tab', from: strip`a b c`, to: strip`a c`, want: 0},
+  {
+    name: 'a pin in place',
+    from: strip`a b w:d`,
+    to: strip`pin:a b w:d`,
+    want: 0
+  },
+  {name: 'a swap', from: strip`a b`, to: strip`b a`, want: 1},
+  {
+    name: 'a group moved first',
+    from: strip`a b w:d w:e`,
+    to: strip`w:d w:e a b`,
+    want: 2
+  },
+  {
+    name: 'a tab to another window',
+    from: strip`a b | c`,
+    to: strip`a | c b`,
+    want: 1
+  }
+])
+  test(`diff: the confirm counts as moved only tabs that change place: ${row.name}`, async () => {
+    const snap = await FakeBrowser.of(row.from).querySnap()
+    expect(countMoves(snap, read(row.to))).toBe(row.want)
+  })
 
 test('diff: open and close', async () => {
-  await sync(
-    tabs`
-      https://a/
-      https://b/
-      `,
-    tabs`
-      https://b/
-      https://new/
-      `
-  )
+  await sync(strip`a b`, strip`b new`)
 })
 
 test('diff: pin and unpin', async () => {
-  await sync(
-    tabs`
-      pin
-        https://a/
-      https://b/
-      https://c/
-      `,
-    tabs`
-      pin
-        https://c/
-      https://a/
-      https://b/
-      `
-  )
+  await sync(strip`pin:a b c`, strip`pin:c a b`)
 })
 
 test('diff: group, ungroup, and regroup', async () => {
-  await sync(
-    tabs`
-      https://a/
-      https://b/
-      work
-        https://c/
-        https://d/
-      `,
-    tabs`
-      play
-        https://a/
-        https://c/
-      https://b/
-      https://d/
-      `
-  )
+  await sync(strip`a b work:c work:d`, strip`play:a play:c b d`)
 })
 
 test('diff: a group joins and reorders', async () => {
-  await sync(
-    tabs`
-      https://x/
-      work
-        https://a/
-        https://c/
-      https://b/
-      `,
-    tabs`
-      work
-        https://a/
-        https://b/
-        https://c/
-      https://x/
-      `
-  )
+  await sync(strip`x work:a work:c b`, strip`work:a work:b work:c x`)
 })
 
 test('diff: an unnamed group gains a name', async () => {
-  await sync(
-    tabs`
-      https://x/
-
-        https://a/
-      `,
-    tabs`
-      https://x/
-      work
-        https://a/
-      `
-  )
+  await sync(strip`x :a`, strip`x work:a`)
 })
 
 test('diff: a new window seeded by moving an existing tab', async () => {
-  const browser = FakeBrowser.of(tabs`
-    https://a/
-    https://b/
-    `)
-  const ops = diff(
-    await browser.querySnap(),
-    read(tabs`
-      https://a/
-
-      https://b/
-      `)
-  )
+  const browser = FakeBrowser.of(strip`a b`)
+  const ops = diff(await browser.querySnap(), read(strip`a | b`))
   expect(ops[0]).toMatchObject({type: 'CreateWin', seed: {type: 'Move'}})
-  await sync(
-    browser,
-    tabs`
-      https://a/
-
-      https://b/
-      `
-  )
+  await sync(browser, strip`a | b`)
 })
 
 test('diff: duplicate URLs', async () => {
-  await sync(
-    tabs`
-      https://a/
-      https://a/
-      https://b/
-
-      https://a/
-      `,
-    tabs`
-      https://a/
-
-      https://a/
-      https://b/
-      https://a/
-      https://a/
-      `
-  )
+  await sync(strip`a a b | a`, strip`a | a b a a`)
 })
 
 test('diff: a title edited by hand gives no ops', async () => {
-  const browser = FakeBrowser.of(tabs`
-    https://a/ A
-    https://b/ B
-    `)
+  const browser = FakeBrowser.of(strip`a b`)
   expect(
     diff(
       await browser.querySnap(),
@@ -409,56 +206,32 @@ test('diff: a title edited by hand gives no ops', async () => {
 test('diff: reuses the startup new tab window', async () => {
   const browser = FakeBrowser.of('chrome://newtab/\n')
   const winID = browser.wins[0]!.id
-  await sync(
-    browser,
-    tabs`
-      https://a/
-      https://b/
-      `
-  )
+  await sync(browser, strip`a b`)
   expect(browser.wins.map(win => win.id)).toStrictEqual([winID])
 })
 
 test('diff: an empty file reduces the browser to one new tab', async () => {
-  const browser = FakeBrowser.of(tabs`
-    https://a/
-    https://b/
-
-    https://c/
-    `)
+  const browser = FakeBrowser.of(strip`a b | c`)
   await apply(read(''), browser, await browser.querySnap())
   expect(browser.wins.map(win => win.tabs.map(tab => tab.url))).toStrictEqual([
     ['chrome://newtab/']
   ])
 })
 
-test(
-  'diff: an empty file read while the browser holds one new tab gives no ' +
-    'ops',
-  async () => {
-    for (const url of [
-      'edge://newtab/',
-      'about:blank',
-      'chrome://new-tab-page/'
-    ]) {
-      const browser = FakeBrowser.of(`${url}\n`)
-      expect(diff(await browser.querySnap(), read(''))).toStrictEqual([])
-    }
+test('diff: an empty file read while the browser holds one new tab gives no ops', async () => {
+  for (const url of [
+    'edge://newtab/',
+    'about:blank',
+    'chrome://new-tab-page/'
+  ]) {
+    const browser = FakeBrowser.of(`${url}\n`)
+    expect(diff(await browser.querySnap(), read(''))).toStrictEqual([])
   }
-)
+})
 
 test('diff: opening counts tabs and windows', async () => {
-  const browser = FakeBrowser.of('https://a/\n')
-  const opening = readOpening(
-    await browser.querySnap(),
-    read(tabs`
-      https://a/
-      https://b/
-
-      https://c/
-      https://d/
-      `)
-  )
+  const browser = FakeBrowser.of(strip`a`)
+  const opening = readOpening(await browser.querySnap(), read(strip`a b | c d`))
   expect({
     tabs: opening.tabs.map(tab => tab.url),
     wins: opening.wins.length
@@ -468,34 +241,26 @@ test('diff: opening counts tabs and windows', async () => {
   })
 })
 
-test(
-  'diff: opening marks a new window of only new tabs blank, and skips tabs ' +
-    'the browser has',
-  async () => {
-    const browser = FakeBrowser.of(tabs`
+test('diff: opening marks a new window of only new tabs blank, and skips tabs the browser has', async () => {
+  const browser = FakeBrowser.of(strip`a | b`)
+  const opening = readOpening(
+    await browser.querySnap(),
+    read(tabs`
+      https://b/
+
       https://a/
 
-      https://b/
+      chrome://newtab/
       `)
-    const opening = readOpening(
-      await browser.querySnap(),
-      read(tabs`
-        https://b/
-
-        https://a/
-
-        chrome://newtab/
-        `)
-    )
-    expect({
-      tabs: opening.tabs.length,
-      wins: opening.wins
-    }).toStrictEqual({
-      tabs: 1,
-      wins: [{position: 3, tabs: 1, blank: true}]
-    })
-  }
-)
+  )
+  expect({
+    tabs: opening.tabs.length,
+    wins: opening.wins
+  }).toStrictEqual({
+    tabs: 1,
+    wins: [{position: 3, tabs: 1, blank: true}]
+  })
+})
 
 test('diff: closing marks a window of only new tabs blank', async () => {
   const browser = FakeBrowser.of(tabs`
@@ -504,18 +269,13 @@ test('diff: closing marks a window of only new tabs blank', async () => {
     chrome://newtab/
     `)
   expect(
-    readClosing(await browser.querySnap(), read('https://a/\n')).wins
+    readClosing(await browser.querySnap(), read(strip`a`)).wins
   ).toStrictEqual([{position: 2, tabs: 1, blank: true}])
 })
 
 test('diff: closing counts tabs and windows', async () => {
-  const browser = FakeBrowser.of(tabs`
-    https://a/
-    https://b/
-
-    https://c/
-    `)
-  const closing = readClosing(await browser.querySnap(), read('https://a/\n'))
+  const browser = FakeBrowser.of(strip`a b | c`)
+  const closing = readClosing(await browser.querySnap(), read(strip`a`))
   expect({
     tabs: closing.tabs.map(tab => tab.url),
     wins: closing.wins.length
@@ -527,38 +287,8 @@ test('diff: closing counts tabs and windows', async () => {
 
 test('diff: a big shuffle converges', async () => {
   await sync(
-    tabs`
-      pin
-        https://p/
-      https://a/
-      work
-        https://b/
-        https://c/
-
-        https://d/
-
-      https://e/
-      play
-        https://f/
-      `,
-    tabs`
-      https://f/
-      play
-        https://c/
-        https://e/
-
-
-        https://b/
-      work
-        https://a/
-        https://d/
-      pin
-        https://g/
-
-      pin
-        https://p/
-        https://h/
-      `
+    strip`pin:p a work:b work:c :d | e play:f`,
+    strip`f play:c play:e | :b work:a work:d pin:g | pin:p pin:h`
   )
 })
 
@@ -785,44 +515,40 @@ function randomText(rnd: () => number): string {
   return serialize(merge(undefined, {wins, groups}, new Map(), new Map()))
 }
 
-test(
-  'diff: a new tab is opened with no URL, ' +
-    'so the browser shows its own page',
-  async () => {
-    const browser = FakeBrowser.of('https://a/\n')
-    const created: (string | undefined)[] = []
-    const createTab = browser.createTab.bind(browser)
-    browser.createTab = async (winID, url) => {
-      created.push(url)
-      return await createTab(winID, url)
-    }
-    expect(
-      (
-        await apply(
-          read(tabs`
-            https://a/
-            about:blank
-            edge://newtab/
-            https://b/
-            `),
-          browser,
-          await browser.querySnap()
-        )
-      ).failures
-    ).toStrictEqual([])
-    expect(created).toStrictEqual([undefined, undefined, 'https://b/'])
-    expect(browser.wins[0]!.tabs.map(tab => tab.url)).toStrictEqual([
-      'https://a/',
-      'chrome://newtab/',
-      'chrome://newtab/',
-      'https://b/'
-    ])
+test('diff: a new tab is opened with no URL, so the browser shows its own page', async () => {
+  const browser = FakeBrowser.of(strip`a`)
+  const created: (string | undefined)[] = []
+  const createTab = browser.createTab.bind(browser)
+  browser.createTab = async (winID, url) => {
+    created.push(url)
+    return await createTab(winID, url)
   }
-)
+  expect(
+    (
+      await apply(
+        read(tabs`
+          https://a/
+          about:blank
+          edge://newtab/
+          https://b/
+          `),
+        browser,
+        await browser.querySnap()
+      )
+    ).failures
+  ).toStrictEqual([])
+  expect(created).toStrictEqual([undefined, undefined, 'https://b/'])
+  expect(browser.wins[0]!.tabs.map(tab => tab.url)).toStrictEqual([
+    'https://a/',
+    'chrome://newtab/',
+    'chrome://newtab/',
+    'https://b/'
+  ])
+})
 
 test('diff: a file of a lone pinned new tab pins a new tab', async () => {
   await sync(
-    'https://a/\n',
+    strip`a`,
     tabs`
       pin
         about:blank
@@ -834,336 +560,125 @@ test('diff: a file of a lone pinned new tab pins a new tab', async () => {
 // recreated (readme: .tabs ↔ Browser Sync). sync() also checks the counts.
 
 test('reuse: a tab moved to another window keeps its ID', async () => {
-  const browser = FakeBrowser.of(tabs`
-    https://a/
-    https://b/
-
-    https://c/
-    `)
+  const browser = FakeBrowser.of(strip`a b | c`)
   const ids = tabIDs(browser)
-  await sync(
-    browser,
-    tabs`
-      https://a/
-
-      https://c/
-      https://b/
-      `
-  )
+  await sync(browser, strip`a | c b`)
   expect(tabIDs(browser)).toStrictEqual(ids)
 })
 
-test(
-  'reuse: a tab moved into, out of, ' + 'and between groups keeps its ID',
-  async () => {
-    const browser = FakeBrowser.of(
-      tabs`
-        https://a/
-        work
-          https://b/
-          https://c/
-        play
-          https://d/
-        `
-    )
-    const ids = tabIDs(browser)
-    await sync(
-      browser,
-      tabs`
-        work
-          https://a/
-          https://c/
-        https://b/
-        play
-          https://d/
-        `
-    )
-    await sync(
-      browser,
-      tabs`
-        work
-          https://a/
-        play
-          https://d/
-          https://c/
-        https://b/
-        `
-    )
-    expect(tabIDs(browser)).toStrictEqual(ids)
-  }
-)
+test('reuse: a tab moved into, out of, and between groups keeps its ID', async () => {
+  const browser = FakeBrowser.of(strip`a work:b work:c play:d`)
+  const ids = tabIDs(browser)
+  await sync(browser, strip`work:a work:c b play:d`)
+  await sync(browser, strip`work:a play:d play:c b`)
+  expect(tabIDs(browser)).toStrictEqual(ids)
+})
 
 test('reuse: pinning and unpinning keep the tab', async () => {
+  const browser = FakeBrowser.of(strip`pin:a b`)
+  const ids = tabIDs(browser)
+  await sync(browser, strip`pin:b a`)
+  expect(tabIDs(browser)).toStrictEqual(ids)
+})
+
+test('reuse: duplicate URLs keep the nearest copies and close or open only the surplus', async () => {
+  const browser = FakeBrowser.of(strip`a a a | a`)
+  const [first, second, , other] = browser.wins.flatMap(win =>
+    win.tabs.map(tab => tab.id)
+  )
+  await sync(browser, strip`a a | a a`)
+  const [kept, opened] = browser.wins.map(win => win.tabs.map(tab => tab.id))
+  expect(kept).toStrictEqual([first!, second!])
+  expect(opened?.[0]).toBe(other)
+  expect(opened?.length).toBe(2)
+})
+
+test('reuse: URLs that normalize the same, and every new tab URL, match', async () => {
   const browser = FakeBrowser.of(tabs`
-    pin
-      https://a/
-    https://b/
+    https://a.example/
+    about:blank
     `)
   const ids = tabIDs(browser)
   await sync(
     browser,
     tabs`
-      pin
-        https://b/
-      https://a/
+      HTTPS://A.EXAMPLE
+      chrome://newtab/
       `
   )
-  expect(tabIDs(browser)).toStrictEqual(ids)
+  expect(Object.values(tabIDs(browser)).sort()).toStrictEqual(
+    Object.values(ids).sort()
+  )
 })
 
-test(
-  'reuse: duplicate URLs keep the nearest copies and close or open only ' +
-    'the surplus',
-  async () => {
-    const browser = FakeBrowser.of(
-      tabs`
-        https://a/
-        https://a/
-        https://a/
-
-        https://a/
-        `
-    )
-    const [first, second, , other] = browser.wins.flatMap(win =>
-      win.tabs.map(tab => tab.id)
-    )
-    await sync(
-      browser,
-      tabs`
-        https://a/
-        https://a/
-
-        https://a/
-        https://a/
-        `
-    )
-    const [kept, opened] = browser.wins.map(win => win.tabs.map(tab => tab.id))
-    expect(kept).toStrictEqual([first!, second!])
-    expect(opened?.[0]).toBe(other)
-    expect(opened?.length).toBe(2)
+test('reuse: a group renamed, made unnamed, and named again keeps its ID', async () => {
+  const browser = FakeBrowser.of(strip`work:a work:b`)
+  const groupIDs = [...browser.groups.keys()]
+  for (const text of [
+    strip`play:a play:b`,
+    strip`:a :b`,
+    strip`work:a work:b`
+  ]) {
+    await sync(browser, text)
+    expect([...browser.groups.keys()]).toStrictEqual(groupIDs)
   }
-)
-
-test(
-  'reuse: URLs that normalize the ' + 'same, and every new tab URL, match',
-  async () => {
-    const browser = FakeBrowser.of(tabs`
-      https://a.example/
-      about:blank
-      `)
-    const ids = tabIDs(browser)
-    await sync(
-      browser,
-      tabs`
-        HTTPS://A.EXAMPLE
-        chrome://newtab/
-        `
-    )
-    expect(Object.values(tabIDs(browser)).sort()).toStrictEqual(
-      Object.values(ids).sort()
-    )
-  }
-)
-
-test(
-  'reuse: a group renamed, made unnamed, ' + 'and named again keeps its ID',
-  async () => {
-    const browser = FakeBrowser.of(tabs`
-      work
-        https://a/
-        https://b/
-      `)
-    const groupIDs = [...browser.groups.keys()]
-    for (const text of [
-      tabs`
-        play
-          https://a/
-          https://b/
-        `,
-      tabs`
-          https://a/
-          https://b/
-        `,
-      tabs`
-        work
-          https://a/
-          https://b/
-        `
-    ]) {
-      await sync(browser, text)
-      expect([...browser.groups.keys()]).toStrictEqual(groupIDs)
-    }
-  }
-)
+})
 
 test('reuse: a group moved to another window keeps its ID', async () => {
-  const browser = FakeBrowser.of(
-    tabs`
-      https://x/
-      work
-        https://a/
-
-      https://y/
-      `
-  )
+  const browser = FakeBrowser.of(strip`x work:a | y`)
   const groupIDs = [...browser.groups.keys()]
-  await sync(
-    browser,
-    tabs`
-      https://x/
-
-      https://y/
-      work
-        https://a/
-      `
-  )
+  await sync(browser, strip`x | y work:a`)
   expect([...browser.groups.keys()]).toStrictEqual(groupIDs)
 })
 
-test(
-  'reuse: a group whose tabs all changed ' + 'keeps its ID, matched by name',
-  async () => {
-    const browser = FakeBrowser.of(
-      tabs`
-        play
-          https://p/
-        work
-          https://a/
-          https://b/
-        `
-    )
-    const workID = [...browser.groups].find(
-      ([, group]) => group.title === 'work'
-    )![0]
-    await sync(
-      browser,
-      tabs`
-        play
-          https://p/
-        work
-          https://c/
-          https://d/
-        `
-    )
-    expect(browser.groups.has(workID)).toBe(true)
-  }
-)
+test('reuse: a group whose tabs all changed keeps its ID, matched by name', async () => {
+  const browser = FakeBrowser.of(strip`play:p work:a work:b`)
+  const workID = [...browser.groups].find(
+    ([, group]) => group.title === 'work'
+  )![0]
+  await sync(browser, strip`play:p work:c work:d`)
+  expect(browser.groups.has(workID)).toBe(true)
+})
 
-test(
-  'reuse: a group whose tabs and name all changed keeps its ID, matched by ' +
-    'order',
-  async () => {
-    const browser = FakeBrowser.of(tabs`
-      work
-        https://a/
-        https://b/
-      `)
-    const groupIDs = [...browser.groups.keys()]
-    await sync(
-      browser,
-      tabs`
-        play
-          https://c/
-        `
-    )
-    expect([...browser.groups.keys()]).toStrictEqual(groupIDs)
-  }
-)
+test('reuse: a group whose tabs and name all changed keeps its ID, matched by order', async () => {
+  const browser = FakeBrowser.of(strip`work:a work:b`)
+  const groupIDs = [...browser.groups.keys()]
+  await sync(browser, strip`play:c`)
+  expect([...browser.groups.keys()]).toStrictEqual(groupIDs)
+})
 
-test(
-  'reuse: a group whose tabs all left for other groups goes, as Chromium ' +
-    'removes it once empty',
-  async () => {
-    const browser = FakeBrowser.of(tabs`
-      work
-        https://a/
-      play
-        https://b/
-      `)
-    const [workID, playID] = [...browser.groups.keys()]
-    await sync(
-      browser,
-      tabs`
-        play
-          https://b/
-          https://a/
-        work
-          https://c/
-        `
-    )
-    expect(browser.groups.has(playID!)).toBe(true)
-    expect(browser.groups.has(workID!)).toBe(false)
-  }
-)
+test('reuse: a group whose tabs all left for other groups goes, as Chromium removes it once empty', async () => {
+  const browser = FakeBrowser.of(strip`work:a play:b`)
+  const [workID, playID] = [...browser.groups.keys()]
+  await sync(browser, strip`play:b play:a work:c`)
+  expect(browser.groups.has(playID!)).toBe(true)
+  expect(browser.groups.has(workID!)).toBe(false)
+})
 
 test('reuse: a window whose tabs all changed is kept', async () => {
-  const browser = FakeBrowser.of(tabs`
-    https://a/
-
-    https://b/
-    https://c/
-    `)
+  const browser = FakeBrowser.of(strip`a | b c`)
   const winIDs = browser.wins.map(win => win.id)
-  await sync(
-    browser,
-    tabs`
-      https://a/
-
-      https://d/
-      https://e/
-      `
-  )
+  await sync(browser, strip`a | d e`)
   expect(browser.wins.map(win => win.id)).toStrictEqual(winIDs)
 })
 
-test(
-  'reuse: a window whose tabs move ' + 'elsewhere is not counted as closing',
-  async () => {
-    const browser = FakeBrowser.of(tabs`
-      https://a/
+test('reuse: a window whose tabs move elsewhere is not counted as closing', async () => {
+  const browser = FakeBrowser.of(strip`a | b c`)
+  const closing = readClosing(await browser.querySnap(), read(strip`a b c`))
+  expect(closing).toStrictEqual({tabs: [], wins: []})
+})
 
-      https://b/
-      https://c/
-      `)
-    const closing = readClosing(
-      await browser.querySnap(),
-      read(tabs`
-        https://a/
-        https://b/
-        https://c/
-        `)
-    )
-    expect(closing).toStrictEqual({tabs: [], wins: []})
-  }
-)
-
-test(
-  'reuse: a window whose every tab closes is not closing when the file ' +
-    'keeps it for another',
-  async () => {
-    const browser = FakeBrowser.of(tabs`
-      https://a/
-
-      https://b/
-      https://c/
-      `)
-    const closing = readClosing(
-      await browser.querySnap(),
-      read(tabs`
-        https://a/
-
-        https://d/
-        `)
-    )
-    expect({
-      tabs: closing.tabs.map(tab => tab.url),
-      wins: closing.wins.length
-    }).toStrictEqual({
-      tabs: ['https://b/', 'https://c/'],
-      wins: 0 // the ops reuse it for d, so the window stays.
-    })
-  }
-)
+test('reuse: a window whose every tab closes is not closing when the file keeps it for another', async () => {
+  const browser = FakeBrowser.of(strip`a | b c`)
+  const closing = readClosing(await browser.querySnap(), read(strip`a | d`))
+  expect({
+    tabs: closing.tabs.map(tab => tab.url),
+    wins: closing.wins.length
+  }).toStrictEqual({
+    tabs: ['https://b/', 'https://c/'],
+    wins: 0 // the ops reuse it for d, so the window stays.
+  })
+})
 
 /** each URL's tab ID. */
 function tabIDs(browser: FakeBrowser): {[url: string]: number} {
