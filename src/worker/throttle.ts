@@ -22,8 +22,8 @@ export const winCloseHoldMillis: number = 2_000
 
 /**
  * decides when browser changes are written to the file: told of each change,
- * flush, and write, it calls flush when one is due. all in memory, since a new
- * worker looks for a change a stopped one left (see `Sync.resume()`).
+ * flush, failure, and write, it calls flush when one is due. all in memory, since
+ * a new worker looks for a change a stopped one left (see `Sync.resume()`).
  */
 export class Throttle {
   readonly #flush: () => Promise<void>
@@ -81,6 +81,14 @@ export class Throttle {
     clearTimeout(this.#timer)
     this.#firstEventAt = undefined
     this.#lastEventAt = undefined
+  }
+
+  /**
+   * a sync failed, so what it'd have written waits for the next change, or for
+   * losing focus. not on a timer, since eg a full disk stays full.
+   */
+  onFail(): void {
+    this.#lastEventAt ??= Date.now()
   }
 
   /** the file was just written. */

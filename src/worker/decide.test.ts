@@ -72,6 +72,24 @@ const cases: readonly Case[] = [
     stored: {rawBase: undefined}
   },
   {
+    name: 'an edit that applied as the last window closed, once another opens',
+    job: 'Change',
+    browser: 'https://t/ T\n',
+    look: {isStill: true},
+    given: {rawBase: undefined, syncedHash: undefined, urlsByTabID: undefined},
+    want: `Apply\n${text}`,
+    stored: {rawBase: undefined}
+  },
+  {
+    name: 'an edit made with no window left, once one opens, as you may still be typing',
+    job: 'Change',
+    browser: 'https://t/ T\n',
+    file: `${text}https://d/ D\n`,
+    given: {rawBase: undefined, urlsByTabID: undefined},
+    want: 'Nothing',
+    stored: {rawBase: undefined}
+  },
+  {
     name: 'an edit a stopped worker cut short',
     job: 'Resume',
     browser: `${text}https://d/ D\n`,
@@ -222,6 +240,44 @@ test('decide(): an edit refused, as a tab changed first, looks again with all as
   expect(next.state).toEqual(given)
 })
 
+test('decide(): a Restore whose write fails says why, with all else as it was', () => {
+  const {effect, given, state} = newRestore()
+  // so if a worker is stopped meanwhile, the next takes the file whole.
+  expect(state.rawBase).toBeUndefined()
+  const next = decide(state, {type: 'Failed', effect, msg: 'disk full'})
+  expect(next.state).toEqual({
+    ...given,
+    status: {
+      ...given.status!,
+      problems: [{type: 'Failure', msg: 'disk full'}]
+    }
+  })
+  expect(fmtEffect(next)).toBe('Nothing')
+})
+
+test('decide(): a Restore refused, as the file was saved first, looks again with all as it was', () => {
+  const {effect, given, state} = newRestore()
+  const next = decide(state, {type: 'Refused', effect})
+  expect(next.state).toEqual(given)
+  expect(fmtEffect(next)).toBe('Look Restore')
+})
+
+test("decide(): an edit undone with no window left isn't asked about, or Cancel would unlink the file", () => {
+  const {state} = newAsked()
+  const next = decide(state, looked({type: 'Check'}, newLook('', many)))
+  expect(next.state.pendingConfirm).toBeUndefined()
+  expect(fmtEffect(next)).toBe('Nothing')
+})
+
+test('decide(): a broken save undone with no window left clears its error', () => {
+  const look = newLook(text, 'work\n', {isStill: true})
+  const broken = decide(newSynced(text), looked({type: 'Return'}, look)).state
+  expect(broken.status?.problems).toHaveLength(1)
+  const next = decide(broken, looked({type: 'Check'}, newLook('', text)))
+  expect(next.state.status?.problems).toStrictEqual([])
+  expect(fmtEffect(next)).toBe('Nothing')
+})
+
 test("decide(): a window closed as an edit applied isn't written yet, as Chromium may be quitting", () => {
   const {state, effect} = newApply(`https://z/ Z\n\n${text}`)
   const {snap} = newLook('https://z/ Z\n', '')
@@ -289,7 +345,8 @@ test("decide(): what was seen of a file, or done to it, before another was picke
     looked({type: 'Return'}, effect.look),
     {type: 'Applied', effect, applied, at: 6},
     {type: 'Written', effect: newWrite(), stamp: effect.look.file.stamp},
-    {type: 'Refused', effect}
+    {type: 'Refused', effect},
+    {type: 'Failed', effect: newWrite(), msg: 'disk full'}
   ] as const satisfies readonly SyncEvent[]) {
     const next = decide(picked, ev)
     expect(next.state).toBe(picked)
@@ -367,6 +424,25 @@ function newLook(
     },
     lostFilename: undefined
   }
+}
+
+/** an approved Restore… about to write the file. */
+function newRestore(): {given: State; state: State; effect: Write} {
+  const look: ReadLook = {
+    ...newLook(text, text),
+    backups: [
+      {id: 1, savedAt: 1, filename: 'linear.tabs', text: 'https://old/ Old\n'}
+    ]
+  }
+  const closingTabIDs = look.snap.wins[0]!.tabs.map(tab => tab.id)
+  const given: State = {
+    ...newSynced(text),
+    approval: {hash: 'Restore 1', closingTabIDs}
+  }
+  const job: Job = {type: 'Restore', backupID: 1}
+  const {state, effect} = decide(given, looked(job, look))
+  if (effect?.type !== 'Write') throw Error('nothing to restore')
+  return {given, state, effect}
 }
 
 /** the state once both sides hold the text. */

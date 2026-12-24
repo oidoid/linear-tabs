@@ -451,15 +451,19 @@ export class Sync {
       let isStale = false
       while (ev) {
         const {type} = ev
+        let effect: Effect | undefined
         try {
-          const {changed, effect} = await this.#step(ev)
-          isStale ||= changed.some(key => !tabKeys.has(key))
+          const step = await this.#step(ev)
+          isStale ||= step.changed.some(key => !tabKeys.has(key))
+          effect = step.effect
           ev = effect && (await this.#perform(effect))
         } catch (err) {
+          if (first.type === 'Begin' && isAuto(first.job))
+            this.#throttle.onFail()
           // even the error can't be stored.
-          if (type === 'Failed') throw err
+          if (type === 'Failed' && !effect) throw err
           const msg = err instanceof Error ? err.message : String(err)
-          ev = {type: 'Failed', msg}
+          ev = {type: 'Failed', effect, msg}
         }
       }
       // not before, since the prompt page closes once no question waits, as

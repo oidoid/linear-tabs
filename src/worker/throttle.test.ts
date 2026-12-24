@@ -4,8 +4,8 @@ import {Throttle} from './throttle.ts'
 /** a throttle on a fake clock at 0, and when each flush began. */
 class World {
   readonly flushes: number[] = []
-  /** what each flush does: writes the file, or nothing, as while paused. */
-  flushing: 'Write' | 'Skip' = 'Write'
+  /** what each flush does: writes the file, nothing, as while paused, or fails. */
+  flushing: 'Write' | 'Skip' | 'Fail' = 'Write'
   /** runs once between the next write's snapshot and its end. */
   duringWrite: (() => Promise<void>) | undefined
   readonly throttle: Throttle
@@ -16,6 +16,7 @@ class World {
       this.flushes.push(Date.now())
       this.throttle.onFlush()
       if (this.flushing === 'Skip') return
+      if (this.flushing === 'Fail') return this.throttle.onFail()
       const hook = this.duringWrite
       this.duringWrite = undefined
       await hook?.()
@@ -104,6 +105,16 @@ test('throttle: losing focus flushes a pending change at once, even right after 
   expect(world.flushes).toStrictEqual([500, 510])
   await world.sleep(2_000)
   expect(world.flushes).toHaveLength(2)
+})
+
+test('throttle: a change whose flush failed waits for losing focus, not a timer', async () => {
+  using world = new World()
+  world.flushing = 'Fail'
+  await world.throttle.onChange()
+  await world.sleep(3_000)
+  expect(world.flushes).toStrictEqual([500])
+  await world.throttle.onFocusLost()
+  expect(world.flushes).toStrictEqual([500, 3_000])
 })
 
 test('throttle: a window closing holds a pending change 2 s, even on losing focus', async () => {

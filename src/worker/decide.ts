@@ -98,7 +98,8 @@ export type SyncEvent =
   | {type: 'Refused'; effect: Apply | Write | Prompt}
   /** a prompt window opened. */
   | {type: 'Opened'; winID: number | undefined}
-  | {type: 'Failed'; msg: string}
+  /** doing the effect threw, or storing a decision did. */
+  | {type: 'Failed'; effect: Effect | undefined; msg: string}
 
 /** which file an effect is for, by `State.pick`, as `decide()` marks it. */
 type ForFile = {pick?: number | undefined}
@@ -137,6 +138,8 @@ export type Write = ForFile & {
   doc: Doc | undefined
   /** the text replaced, unless backups are disabled. */
   backup: string | undefined
+  /** what's stored again if it's refused or fails. */
+  undo: StoredValues
 }
 
 /**
@@ -201,7 +204,7 @@ const noClosing: Readonly<Closing> = {tabs: [], wins: []}
 /** what to store after an event, and what to do about it. */
 export function decide(state: Readonly<State>, ev: Readonly<SyncEvent>): Next {
   // a page picked another file since, so what this saw or did was the last one's.
-  const isPast = 'effect' in ev && ev.effect.pick !== state.pick
+  const isPast = 'effect' in ev && ev.effect && ev.effect.pick !== state.pick
   const next = isPast ? begin(state, {type: 'Start'}) : step(state, ev)
   const {pendingConfirm, pick} = next.state
   if (next.effect) return {...next, effect: {...next.effect, pick}}
@@ -569,13 +572,10 @@ function forgetBrowser(state: Readonly<State>): State {
  * tabs, and the next to open is a browser start.
  */
 function forgetWins(state: Readonly<State>): State {
-  const {paused, stamp} = state
   return {
     ...state,
     rawBase: undefined,
-    // or the next window's start would wait for the file to be saved.
     paused: undefined,
-    stamp: paused ? undefined : stamp,
     commentsByTabID: undefined,
     gapsByWinID: undefined,
     urlsByTabID: undefined
@@ -786,14 +786,14 @@ function onRefused(
   given: Readonly<State>,
   effect: Readonly<Apply> | Readonly<Write> | Readonly<Prompt>
 ): Next {
+  const state: State = {...given, ...effect.undo}
   if (effect.type === 'Write') {
     const {job, look} = effect
     // a save landing as the browser is written is read at once, and merged.
     const isMerged = job.type === 'Change' || job.type === 'Restored'
     const next: Job = isMerged ? {type: 'Check'} : job
-    return {state: given, effect: {type: 'Look', job: next, last: look}}
+    return {state, effect: {type: 'Look', job: next, last: look}}
   }
-  const state: State = {...given, ...effect.undo}
   if (effect.type === 'Apply')
     return {state, effect: {type: 'Look', job: effect.job, last: effect.look}}
   const {job} = effect
@@ -891,6 +891,12 @@ function readAppliedText(
   return serialize(base.doc ?? tookDoc)
 }
 
+/** what `forgetBase()` forgets, to store again if it needn't have. */
+function readBase(state: Readonly<State>): StoredValues {
+  const {paused, rawBase, stamp, syncedHash} = state
+  return {paused, rawBase, stamp, syncedHash}
+}
+
 /** text's doc, or none if it doesn't parse. */
 function readDoc(text: string | undefined): Doc | undefined {
   const result = text == null ? undefined : parse(text)
@@ -986,13 +992,7 @@ function readFile(
           look,
           doc,
           backup: state.disableBackups ? undefined : lost,
-          undo: {
-            ...(isEnding && {manualSyncOnly: true}),
-            paused: state.paused,
-            rawBase: state.rawBase,
-            stamp,
-            syncedHash: state.syncedHash
-          }
+          undo: {...readBase(state), ...(isEnding && {manualSyncOnly: true})}
         }
       }
     : toFile({...next, ...readSession(doc, snap, new Map())}, job, look, doc)
@@ -1106,7 +1106,8 @@ function restore(
         look,
         text: backup.text,
         doc: undefined,
-        backup: state.disableBackups ? undefined : file.text
+        backup: state.disableBackups ? undefined : file.text,
+        undo: readBase(state)
       }
     }
   })
@@ -1189,8 +1190,11 @@ function step(state: Readonly<State>, ev: Readonly<SyncEvent>): Next {
     case 'Opened':
       return {state: {...state, promptWinID: ev.winID}}
     case 'Failed': {
-      const status = notSynced(state, [{type: 'Failure', msg: ev.msg}])
-      return {state: {...state, status}}
+      const {effect, msg} = ev
+      const status = notSynced(state, [{type: 'Failure', msg}])
+      // a write is all or nothing, but part of an edit may have applied.
+      const undo = effect?.type === 'Write' ? effect.undo : undefined
+      return {state: {...state, ...undo, status}}
     }
   }
 }
@@ -1201,14 +1205,17 @@ function sync(
   job: Readonly<Job>,
   look: Readonly<ReadLook>
 ): Next {
+  const {paused, pendingConfirm, rawBase, stamp: seen, syncedHash} = state
   const {stamp, text} = look.file
   // a new browser agreed on nothing yet, but if the file is as last synced,
   // nobody asked for its tabs, and Chromium's setting chose what to open.
-  const base =
-    state.rawBase ?? (state.syncedHash === stamp.hash ? text : undefined)
+  const base = rawBase ?? (syncedHash === stamp.hash ? text : undefined)
   if (base === text) return toFile(state, job, look, readDoc(text))
-  // a save waits for your return.
-  if (job.type === 'Change' && state.stamp) return {state}
+  // a save waits for your return, as does one that paused or asks. one seen that
+  // did neither was cut short by the last window closing, so the next takes it.
+  const isCutShort =
+    seen?.hash === stamp.hash && !paused && fileAskHash(pendingConfirm) == null
+  if (job.type === 'Change' && seen && !isCutShort) return {state}
   return readFile(state, job, look)
 }
 
@@ -1255,9 +1262,8 @@ function toFile(
   prev: Readonly<Doc> | undefined
 ): Next {
   const {file, snap} = look
-  if (!snap.wins.length)
-    return {state: forgetWins({...given, stamp: file.stamp})}
   const state = agree(given, file)
+  if (!snap.wins.length) return {state: forgetWins(state)}
   const {doc, text} = mergeText(state, snap, prev)
   // a save since the look is seen by the next, never marked read here.
   if (text === file.text)
@@ -1272,7 +1278,8 @@ function toFile(
       look,
       text,
       doc,
-      backup: state.disableBackups ? undefined : file.text
+      backup: state.disableBackups ? undefined : file.text,
+      undo: {}
     }
   }
 }

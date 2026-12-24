@@ -959,6 +959,21 @@ test("sync: another file picked while the last one's edit applies still asks fir
   expect(env.file.text).toBe('https://c/ C\n')
 })
 
+test("sync: another file picked, but gone, as the last one's write fails says so", async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+  env.file.writeText = async () => {
+    await env.pick('https://c/ C\n')
+    env.file.gone = true
+    throw Error('disk full')
+  }
+  await env.sync.flush()
+  expect(env.problems()).toStrictEqual([
+    'Failure A requested file could not be found.'
+  ])
+})
+
 test('sync: a blank file picked whose first read fails is filled on the next focus', async () => {
   const text = 'https://a/ A\n'
   const env = new Env(text, text)
@@ -1238,6 +1253,22 @@ for (const row of [
     expect(env.browser.closed).toStrictEqual([])
     expect(env.file.text).toBe(row.want)
   })
+
+test('sync: a browser change whose write fails is written on leaving Chromium', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
+  await env.sync.onBrowserEvent()
+  failNextWrite(env)
+  await env.sync.flush()
+  expect(env.problems()).toStrictEqual(['Failure disk full'])
+  await env.focus(noWinID, 'Reported')
+  expect(env.problems()).toStrictEqual([])
+  expect(env.file.text).toBe(tabs`
+    https://a/ A
+    https://b/
+    `)
+})
 
 test('sync: a browser change during a write is written next', async () => {
   const env = new Env('https://a/ A\n', 'https://a/ A\n')
@@ -6503,6 +6534,30 @@ test("start: returning to Chromium as it starts doesn't finish a paused edit bef
   expect(env.file.text).toBe('https://a/ A\n')
 })
 
+test('sync: an edit that applied just as the last window closed is taken by the next', async () => {
+  const env = new Env('https://a/ A\n', 'https://a/ A\n')
+  await env.sync.readFromFile('Force')
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
+  env.file.edit(text, Date.now() + 1_000)
+  const createTab = env.browser.createTab.bind(env.browser)
+  env.browser.createTab = async (winID, url) => {
+    env.browser.createTab = createTab
+    const tabID = await createTab(winID, url)
+    env.browser.wins.length = 0
+    return tabID
+  }
+  await env.sync.readFromFile('IfChanged')
+  env.browser.add('https://t/ T\n', false)
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+  expect(env.file.text).toBe(text)
+  expect(env.problems()).toStrictEqual([])
+})
+
 test("sync: closing the last window while an edit is paused doesn't leave syncing stuck", async () => {
   const {env, tries} = await failTab()
   const [win] = env.browser.wins.splice(0)
@@ -7031,6 +7086,27 @@ test("restore: a save during its backup is backed up too, before it's replaced",
   expect(env.backups).toContain(saved)
 })
 
+test('restore: one whose write fails changes nothing, and says why until the next sync', async () => {
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  env.backups.push('https://old/ Old\n')
+  await env.sync.restore(0)
+  failNextWrite(env)
+  await env.answer(-1, true)
+  await env.browser.createTab(env.browser.wins[0]!.id, 'https://c/')
+  await env.poll.tick()
+  expect(env.problems()).toStrictEqual(['Failure disk full'])
+  expect(env.browser.closed).toStrictEqual([])
+  await env.sync.onBrowserEvent()
+  await env.sync.flush()
+  expect(env.problems()).toStrictEqual([])
+  expect(env.file.text).toBe(`${text}https://c/\n`)
+})
+
 test('write: a save during its backup asks again, since its question never listed it', async () => {
   const env = await newManualSyncEnv('https://a/ A\n')
   await env.browser.createTab(env.browser.wins[0]!.id, 'https://b/')
@@ -7053,6 +7129,16 @@ test('write: a save during its backup asks again, since its question never liste
     `)
   expect(env.backups).toContain(saved)
 })
+
+/** has the next write fail, eg on a full disk. */
+function failNextWrite(env: Readonly<Env>): void {
+  const {file} = env
+  const writeText = file.writeText.bind(file)
+  file.writeText = async () => {
+    file.writeText = writeText
+    return await Promise.reject(Error('disk full'))
+  }
+}
 
 /** has an editor save text once, during the next backup. */
 function saveDuringBackup(env: Env, text: string): void {
