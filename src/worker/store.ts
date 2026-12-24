@@ -1,5 +1,6 @@
 import type {ListLine} from '../core/listing.ts'
 import type {Comment, Line} from '../core/model.ts'
+import type {StartKind} from './start.ts'
 
 /** what the options page shows about the last sync (readme: Use). */
 export type Problem =
@@ -46,6 +47,15 @@ export type Backup = {
 /** kept across browser restarts. */
 export type LocalValues = {
   handle: FileSystemFileHandle
+  /**
+   * counts the files picked, so what a sync saw of the last one, or did to it,
+   * isn't taken for this one's.
+   */
+  pick: number
+  /**
+   * the file version last synced, paused on, or asked about: only a save since
+   * is read. none when the file is to be read whatever it is.
+   */
   stamp: Stamp
   /**
    * the raw text Linear Tabs last wrote or read, which the file and browser
@@ -53,8 +63,8 @@ export type LocalValues = {
    */
   rawBase: string
   /**
-   * `rawBase`'s hash, kept past the browser that agreed on it, so a start can
-   * tell whether the file changed while Chromium was closed.
+   * the text's both sides last had whole, kept past the browser that had it, so
+   * a start can tell whether the file changed while Chromium was closed.
    */
   syncedHash: string
   /**
@@ -62,10 +72,7 @@ export type LocalValues = {
    * 10 tabs or a window; off unless true.
    */
   dontAskBigApplies: boolean
-  /**
-   * a file was just loaded, so its first change to the browser asks. stored
-   * with its handle, by `linkFile()`.
-   */
+  /** a file was just loaded, so its first change to the browser asks. */
   firstApplyPending: boolean
   /** the options page's Disable backups; off unless true. */
   disableBackups: boolean
@@ -94,16 +101,6 @@ export type Approval = {hash: string; closingTabIDs: number[]}
 
 /** valid for one browser session, since tab IDs are; cleared at startup. */
 export type SessionValues = {
-  /** a sync was running; set across a worker restart. */
-  syncing: boolean
-  /** a sync is changing the browser, so its own tab events aren't changes. */
-  applying: boolean
-  /** a browser change is waiting to be written to the file. */
-  dirty: boolean
-  /** last browser change, in epoch millis, for the 500 ms write delay. */
-  lastEventAt: number
-  /** last file write, in epoch millis, for the once-a-second write cap. */
-  lastWriteAt: number
   /** the big edit waiting on the prompt page. */
   pendingConfirm: Confirmation
   /**
@@ -121,6 +118,21 @@ export type SessionValues = {
   /** each saved tab's URL when last seen (core/merge.ts Session). */
   urlsByTabID: ReadonlyMap<number, string>
 }
+
+/** whatever is stored of the local and session values. */
+export type StoredValues = {
+  [key in keyof LocalValues | keyof SessionValues]?:
+    (LocalValues & SessionValues)[key] | undefined
+}
+
+/**
+ * what Unlink File does with a stored value: keeps a setting, and deletes a
+ * value about the linked file, local or session. a session value is never a
+ * setting.
+ */
+type StoredKind<Key> = Key extends keyof SessionValues
+  ? 'Session'
+  : 'Setting' | 'Link'
 
 /** tabs and windows a file edit would open or close, as counts and a list. */
 export type Change = {tabs: number; wins: number}
@@ -208,6 +220,32 @@ export const maxBackups: number = 50
 const dbName: string = 'linear-tabs'
 const dbVersion: number = 1
 
+/** every stored value's kind. a new key won't compile until it's here. */
+const storedKinds: {
+  readonly [key in keyof StoredValues]-?: StoredKind<key>
+} = {
+  handle: 'Link',
+  pick: 'Link',
+  stamp: 'Link',
+  rawBase: 'Link',
+  syncedHash: 'Link',
+  dontAskBigApplies: 'Setting',
+  firstApplyPending: 'Link',
+  disableBackups: 'Setting',
+  manualSyncOnly: 'Setting',
+  status: 'Link',
+  paused: 'Link',
+  approval: 'Link',
+  pendingConfirm: 'Session',
+  picked: 'Session',
+  promptWinID: 'Session',
+  commentsByTabID: 'Session',
+  gapsByWinID: 'Session',
+  urlsByTabID: 'Session'
+}
+
+const storedKeys = Object.keys(storedKinds) as (keyof StoredValues)[]
+
 /** the part of `IDBDatabase` an upgrade uses, so tests can fake it. */
 export type UpgradingDB = {
   createObjectStore(
@@ -259,16 +297,52 @@ export class Store {
   }
 
   /**
-   * links a newly picked file, marked as just loaded in the same transaction, so
-   * a sync before the worker hears of it never takes it for an edit to the last
-   * file, whose pause ends too.
+   * takes a step from what's stored, and stores what it changed, in one
+   * transaction: nothing it decided on can be old, and a worker stopped meanwhile
+   * leaves all of the change or none. returns the step, and the keys it changed.
+   * `picked` is left out of both, since reading it would hold the picked file
+   * (see `pickStored()`).
+   */
+  async update<Ret extends {state: StoredValues}>(
+    step: (vals: StoredValues) => Ret
+  ): Promise<Ret & {changed: (keyof StoredValues)[]}> {
+    const tx = (await this.#db.get()).transaction(
+      ['local', 'session'],
+      'readwrite'
+    )
+    const entries = await Promise.all(
+      storedKeys
+        .filter(key => key !== 'picked')
+        .map(async (key): Promise<[key: string, val: unknown]> => [
+          key,
+          await done(tx.objectStore(storeName(key)).get(key))
+        ])
+    )
+    const vals = Object.fromEntries(entries) as StoredValues
+    let ret: Ret & {changed: (keyof StoredValues)[]}
+    try {
+      const next = step(vals)
+      ret = {...next, changed: readChangedKeys(vals, next.state)}
+      for (const key of ret.changed) {
+        const store = tx.objectStore(storeName(key))
+        const val = ret.state[key]
+        if (val === undefined) store.delete(key)
+        else store.put(val, key)
+      }
+    } catch (err) {
+      tx.abort()
+      throw err
+    }
+    await committed(tx)
+    return ret
+  }
+
+  /**
+   * links a newly picked file, so a sync before the worker hears of it never
+   * takes it for an edit to the last one.
    */
   async linkFile(handle: FileSystemFileHandle): Promise<void> {
-    const store = await this.#tx('local', 'readwrite')
-    store.put(handle, 'handle')
-    store.put(true, 'firstApplyPending')
-    store.delete('paused')
-    await committed(store.transaction)
+    await this.update(vals => ({state: pickFile(vals, handle)}))
   }
 
   async getSession<K extends keyof SessionValues>(
@@ -286,8 +360,21 @@ export class Store {
     else await done(store.put(val, key))
   }
 
-  async clearSession(): Promise<void> {
-    await done((await this.#tx('session', 'readwrite')).clear())
+  /**
+   * tab IDs are valid for one browser session, so the session store is too. a
+   * browser start also forgets what the last browser agreed on, in the same
+   * transaction, or a worker stopped here would leave tabs that look closed.
+   */
+  async clearSession(kind: StartKind): Promise<void> {
+    const tx = (await this.#db.get()).transaction(
+      ['local', 'session'],
+      'readwrite'
+    )
+    tx.objectStore('session').clear()
+    if (kind === 'Startup')
+      for (const key of ['stamp', 'rawBase'] satisfies (keyof LocalValues)[])
+        tx.objectStore('local').delete(key)
+    await committed(tx)
   }
 
   async addBackup(filename: string, text: string): Promise<void> {
@@ -319,16 +406,52 @@ export class Store {
     return (cursor?.value as Backup | undefined) ?? undefined
   }
 
-  async getBackup(backupID: number): Promise<Backup | undefined> {
-    return await done((await this.#tx('backups', 'readonly')).get(backupID))
-  }
-
   async #tx(
     name: 'local' | 'session' | 'backups',
     mode: IDBTransactionMode
   ): Promise<IDBObjectStore> {
     return (await this.#db.get()).transaction(name, mode).objectStore(name)
   }
+}
+
+/** back to before any file was picked, as Unlink File does: only settings. */
+export function forgetLink(vals: Readonly<StoredValues>): StoredValues {
+  return Object.fromEntries(
+    storedKeys
+      .filter(key => storedKinds[key] === 'Setting')
+      .map(key => [key, vals[key]])
+  )
+}
+
+/**
+ * a file just picked: nothing known about the last one holds. its pause would
+ * keep browser changes from ever reaching this one, its text is no base for this
+ * one's, and Cancel on its question would unlink this one. the prompt window
+ * stays, for this one's question.
+ */
+export function pickFile(
+  vals: Readonly<StoredValues>,
+  handle: FileSystemFileHandle | undefined
+): StoredValues {
+  return {
+    ...forgetLink(vals),
+    handle,
+    pick: (vals.pick ?? 0) + 1,
+    promptWinID: vals.promptWinID,
+    firstApplyPending: true
+  }
+}
+
+/** the keys whose value next replaces, not one it kept from prev. */
+export function readChangedKeys(
+  prev: Readonly<StoredValues>,
+  next: Readonly<StoredValues>
+): (keyof StoredValues)[] {
+  return storedKeys.filter(key => key !== 'picked' && prev[key] !== next[key])
+}
+
+export function storeName(key: keyof StoredValues): 'local' | 'session' {
+  return storedKinds[key] === 'Session' ? 'session' : 'local'
 }
 
 /**

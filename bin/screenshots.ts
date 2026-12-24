@@ -92,7 +92,7 @@ await browserChange(
 await browserChange(`open('${shopURL}')`, text => text.includes(shopURL))
 // no later write re-renders the table and closes the Diff between the light
 // and dark shots.
-await settle()
+await chromium.waitForQuiet()
 await chromium.reload(chromium.page)
 await waitFor(
   async () =>
@@ -120,7 +120,7 @@ await browserChange(`close('${shopURL}')`, text => !text.includes(shopURL))
 
 // an edit closing most of the reading group asks first. the tabs the last
 // edit opened settle first: a browser change newer than the edit would win.
-await settle()
+await chromium.waitForQuiet()
 await chromium.writeFile(`${tabs.slice(0, 6).join('\n')}\n`)
 await chromium.resume()
 confirm = await attachPrompt()
@@ -237,7 +237,7 @@ async function browserChange(
   change: string,
   written: (text: string) => boolean
 ): Promise<void> {
-  await settle()
+  await chromium.waitForQuiet()
   await chromium.evalWorker(`(async () => {
     const [win] = (await chrome.windows.getAll({windowTypes: ['normal']})).slice(-1)
     const open = url => chrome.tabs.create({url, windowId: win.id, active: false})
@@ -247,18 +247,6 @@ async function browserChange(
   await waitFor(
     async () => written(await chromium.readFile()) || undefined,
     'the browser change to be written'
-  )
-}
-
-/** waits out the browser's last changes and their write. */
-async function settle(): Promise<void> {
-  await Bun.sleep(1500)
-  await waitFor(
-    async () =>
-      (await chromium.evalWorker(
-        `(async () => { const req = indexedDB.open('linear-tabs'); await new Promise(resolve => req.onsuccess = resolve); return await new Promise(resolve => { const get = req.result.transaction('session').objectStore('session').get('dirty'); get.onsuccess = () => resolve(!get.result) }) })()`
-      )) || undefined,
-    'the browser to settle'
   )
 }
 

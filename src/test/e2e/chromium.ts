@@ -5,6 +5,12 @@ import {rmSync} from 'node:fs'
 import {chmod, mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {merge, readSession} from '../../core/merge.ts'
+import type {Snap} from '../../core/model.ts'
+import {parse} from '../../core/parse.ts'
+import {serialize} from '../../core/serialize.ts'
+import {readTitle} from '../../core/url.ts'
+import {winCloseHoldMillis} from '../../worker/throttle.ts'
 import {installPacked} from './packed.ts'
 
 type CDPResponse = {
@@ -32,6 +38,8 @@ type TargetInfo = {
 }
 
 const pollMillis: number = 100
+/** past the longest a browser change waits, after a window closes, and a write. */
+const quietMillis: number = winCloseHoldMillis + 500
 const prefsPath: string = 'Default/Preferences'
 /** in the profile, first on Chromium's path, so its programs do nothing. */
 const stubDir: string = 'stubs'
@@ -750,25 +758,22 @@ export class Chromium {
   }
 
   /**
-   * waits until the worker has no sync running and no browser change waiting
-   * to be written, on two polls in a row, since queued work clears `syncing`
-   * for a moment between runs. a file write landing mid-sync, between its
-   * check and its write, is replaced by the sync's write.
+   * waits until the worker has no browser change left to write, which only its
+   * memory says: the file has them all, on two polls in a row, or nothing has
+   * synced for as long as one can wait, eg when a question or manual sync holds
+   * them. a file write landing sooner would merge with the change.
    */
   async waitForQuiet(): Promise<void> {
-    let quietPolls = 0
+    let last: string | undefined
+    let since = performance.now()
     await waitFor(async () => {
-      const busy = await this.evalPage(`new Promise(resolve => {
-        const req = indexedDB.open('linear-tabs')
-        req.onsuccess = () => {
-          const store = req.result.transaction('session').objectStore('session')
-          const syncing = store.get('syncing')
-          const dirty = store.get('dirty')
-          dirty.onsuccess = () => resolve(syncing.result === true || dirty.result === true)
-        }
-      })`)
-      quietPolls = busy ? 0 : quietPolls + 1
-      return quietPolls >= 2 || undefined
+      const isWritten = await this.#isWritten()
+      // each sync says when it was, or what's wrong.
+      const next = JSON.stringify([isWritten, await this.status()])
+      if (next !== last) since = performance.now()
+      last = next
+      const stillMillis = performance.now() - since
+      return stillMillis >= (isWritten ? pollMillis : quietMillis) || undefined
     }, 'the worker to go quiet')
   }
 
@@ -833,6 +838,41 @@ export class Chromium {
       responseHeaders: [{name: 'Content-Type', value: 'text/html'}],
       body: new TextEncoder().encode(html).toBase64()
     })
+  }
+
+  /**
+   * whether a sync now would write nothing. asks the page, since the worker may
+   * be stopped.
+   */
+  async #isWritten(): Promise<boolean> {
+    const {text, snap} = (await this.evalPage(`(async () => {
+      const root = await navigator.storage.getDirectory()
+      const handle = await root.getFileHandle(${JSON.stringify(this.filename)}, {create: true})
+      const text = await (await handle.getFile()).text()
+      const wins = await chrome.windows.getAll({populate: true, windowTypes: ['normal']})
+      // throws with only an incognito window open.
+      const groups = wins.length ? await chrome.tabGroups.query({}) : []
+      const newTab = tab => ({
+        id: tab.id,
+        url: tab.url || tab.pendingUrl,
+        title: tab.title,
+        pinned: tab.pinned,
+        groupID: tab.groupId
+      })
+      return {
+        text,
+        snap: {
+          wins: wins.map(win => ({id: win.id, tabs: win.tabs.map(newTab)})),
+          groups: groups.map(group => ({id: group.id, winID: group.windowId, title: group.title}))
+        }
+      }
+    })()`)) as {text: string; snap: Snap}
+    const doc = parse(text)
+    if (doc.type === 'Failed') return false
+    for (const {tabs} of snap.wins)
+      for (const tab of tabs) tab.title = readTitle(tab.url, tab.title)
+    const {commentsByTabID, gapsByWinID} = readSession(doc, snap, new Map())
+    return serialize(merge(doc, snap, commentsByTabID, gapsByWinID)) === text
   }
 
   /** the profile's stored files, the synced one among them. */

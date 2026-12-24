@@ -1,5 +1,7 @@
 import {expect, test} from 'bun:test'
+import {FakeIDB} from '../test/fake-idb.ts'
 import {rejection} from '../test/rejection.ts'
+import type {StoredValues} from './store.ts'
 import {
   type Closable,
   committed,
@@ -68,35 +70,115 @@ test(
   }
 )
 
+const stored: Readonly<StoredValues> = {
+  stamp: {lastModified: 1, size: 2, hash: 'h'},
+  rawBase: 'https://a/ A\n',
+  syncedHash: 'h',
+  paused: true,
+  disableBackups: true,
+  promptWinID: 3,
+  urlsByTabID: new Map([[4, 'https://a/']])
+}
+
+/** a store holding vals. */
+async function newStore(): Promise<{db: FakeIDB; store: Store}> {
+  const db = new FakeIDB()
+  const store = new Store(
+    new Connection(async () => await Promise.resolve(db.api))
+  )
+  await store.update(() => ({state: stored}))
+  db.transactions.splice(0)
+  return {db, store}
+}
+
+/** every value stored, by key. */
+function readStored(db: Readonly<FakeIDB>): {[key: string]: unknown} {
+  return Object.fromEntries(
+    [...db.stores.values()].flatMap(store => [...store])
+  )
+}
+
 test('store: a picked file is linked and marked as just loaded in one transaction', async () => {
-  const steps: string[] = []
-  const tx = Object.assign(new EventTarget(), {
-    error: null,
-    objectStore: () => ({
-      transaction: tx,
-      put: (val: string | boolean, key: string) =>
-        void steps.push(`${key}=${val}`),
-      delete: (key: string) => void steps.push(`delete ${key}`)
-    })
-  }) as unknown as IDBTransaction
-  const db = Object.assign(new FakeConnDB(), {
-    transaction: (name: string) => {
-      steps.push(`begin ${name}`)
-      return tx
-    }
-  }) as unknown as IDBDatabase
-  const store = new Store(new Connection(async () => await Promise.resolve(db)))
-  const linked = store.linkFile('b.tabs' as unknown as FileSystemFileHandle)
-  await Bun.sleep(0)
-  tx.dispatchEvent(new Event('complete'))
-  await linked
-  expect(steps).toStrictEqual([
-    'begin local',
-    'handle=b.tabs',
-    'firstApplyPending=true',
-    'delete paused'
-  ])
+  const {db, store} = await newStore()
+  await store.linkFile('b.tabs' as unknown as FileSystemFileHandle)
+  expect(db.transactions).toStrictEqual(['readwrite local session'])
+  // nothing of the last file's stays, eg its pause.
+  expect(readStored(db)).toStrictEqual({
+    handle: 'b.tabs',
+    pick: 1,
+    firstApplyPending: true,
+    disableBackups: true,
+    promptWinID: 3
+  })
 })
+
+test('store: an update reads every value and stores what changed in one transaction', async () => {
+  const {db, store} = await newStore()
+  let read: StoredValues | undefined
+  const {changed, effect} = await store.update(vals => {
+    read = vals
+    const state = {
+      ...vals,
+      rawBase: 'new',
+      syncedHash: undefined,
+      promptWinID: 5
+    }
+    return {state, effect: 'Write'}
+  })
+  // toEqual(), since a value not stored is undefined.
+  expect(read).toEqual(stored)
+  expect(db.transactions).toStrictEqual(['readwrite local session'])
+  expect(changed).toStrictEqual(['rawBase', 'syncedHash', 'promptWinID'])
+  expect(effect).toBe('Write')
+  const {syncedHash: _, ...rest} = stored
+  expect(readStored(db)).toStrictEqual({
+    ...rest,
+    rawBase: 'new',
+    promptWinID: 5
+  })
+})
+
+for (const row of [
+  {name: 'whose step throws', fails: false},
+  {name: 'that fails, eg with the disk full,', fails: true}
+])
+  test(`store: an update ${row.name} stores nothing`, async () => {
+    const {db, store} = await newStore()
+    db.failsNext = row.fails
+    const updated = store.update(vals => {
+      if (!row.fails) throw Error('step')
+      return {state: {...vals, rawBase: 'new', promptWinID: 5}}
+    })
+    expect(await rejection(updated)).toBeInstanceOf(
+      row.fails ? DOMException : Error
+    )
+    expect(readStored(db)).toStrictEqual({...stored})
+  })
+
+test("store: an update leaves a page's picked handle alone, unread, so it isn't held", async () => {
+  const {db, store} = await newStore()
+  await store.setSession('picked', 'a.tabs' as unknown as FileSystemFileHandle)
+  const {state} = await store.update(vals => ({state: vals}))
+  expect(state).not.toHaveProperty('picked')
+  expect(readStored(db)).toHaveProperty('picked', 'a.tabs')
+})
+
+for (const row of [
+  // the last browser's base would make this one's missing tabs closed ones.
+  {kind: 'Startup', want: ['syncedHash', 'paused', 'disableBackups']},
+  {
+    kind: 'Reload',
+    want: ['stamp', 'rawBase', 'syncedHash', 'paused', 'disableBackups']
+  }
+] as const)
+  test(`store: a ${row.kind} clears the session, with what its browser agreed on, in one transaction`, async () => {
+    const {db, store} = await newStore()
+    await store.clearSession(row.kind)
+    expect(db.transactions).toStrictEqual(['readwrite local session'])
+    expect(Object.keys(readStored(db)).toSorted()).toStrictEqual(
+      row.want.toSorted()
+    )
+  })
 
 /** a database that only records its listeners and whether it's closed. */
 class FakeConnDB implements Closable {

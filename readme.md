@@ -100,7 +100,7 @@ Linear Tabs requires two permissions, plus access to the one file you pick. A th
 
 Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
-- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. The exception is a closed window, whose lines leave the file two seconds later, even if you switch: quitting closes windows one at a time, and Chromium doesn't say it's quitting, so an earlier write would drop the windows closed first. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Only a save during the write itself is lost, since an extension can't lock the file. Write File… and Restore… don't check again, so they replace a save landing as they write. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
+- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. The exception is a closed window, whose lines leave the file two seconds later, even if you switch: quitting closes windows one at a time, and Chromium doesn't say it's quitting, so an earlier write would drop the windows closed first. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Only a save during the write itself is lost, since an extension can't lock the file. Write File… and Restore… check too: if you saved since, Write File… asks again, and Restore… backs up that save first. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: an extension's worker has no file watcher, since Chromium's `FileSystemObserver` runs only in pages. Instead, Linear Tabs checks the file's modified time and size when Chromium gains focus, and every second while it keeps focus, and reads the file only if either changed. It never reads while you're in another app, so an edit your editor saves halfway, eg by autosave, waits until you return. A change from elsewhere, eg a sync tool, applies within a second while you browse.
 - Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless you choose Allow on every visit when you open or create the file. A one-time grant lasts only while one of the extension's pages is open, such as the options page: Chromium drops it once the last one closes, and the worker isn't a page, even while it polls focus. Granting it again needs a click, so syncing waits for Open File…. Picking the same file there resumes its sync, and Chromium usually offers Allow on every visit again.
 - Asking for every visit: Chromium offers it only for a handle loaded from storage, never for one fresh from a picker. So a hidden frame shows the picker, the handle is stored, the frame is dropped along with its copy, and the page asks with the stored one. Open File… gets a second prompt, to save changes, since picking a file to open gives only read access. After Don't Allow, or in a session where you chose Allow this time, Chromium may show only a plain one-time prompt until Linear Tabs' pages have closed. The linked file gets only that prompt even once they've closed, since Linear Tabs still holds its handle, after Don't Allow, or if the options page closed since a restart, eg by another restart, without picking the file. To get the offer back, choose Save Changes, close the options page, and pick the file again.
@@ -214,6 +214,26 @@ flowchart LR
 From the file to the browser, the [diff](src/core/diff.ts) turns the pairing into ops: create, pin, move, group, rename, and close. Matched tabs are moved rather than reopened, so their pages never reload. The [executor](src/core/execute.ts) runs the ops, placing each tab relative to its neighbors in the live browser, so no tab lands inside another group. A failed op is retried on the next pass, after rereading the browser, up to three passes, then reported. A tab whose URL changes meanwhile, eg by a redirect, still pairs with its line, so it opens once, and the file then takes the URL it landed on. For a confirm, the tabs and windows an edit would [close and open](src/core/diff.ts) are counted, and the [listing](src/core/listing.ts) shows the change as a unified diff in `.tabs` form, or as a [line diff](src/core/text-diff.ts) for a write to the file.
 
 From the browser to the file, the [merge](src/core/merge.ts) builds a new document from the snapshot, keeping the file's lines wherever they still match: a line is rewritten only when its tab's URL or title changed. A group name that wouldn't read back exactly is escaped, eg `Todo\:later`, `\pin`, and `a\nb` for a line feed.
+
+### Sync Loop
+
+Every sync runs the same loop, whatever starts it. It never resumes halfway, only looks again:
+
+```mermaid
+flowchart LR
+  look["<b>Look</b><br>the file and the browser now."]
+  state["<b>State</b><br>what's stored, eg the last synced text."]
+  next["<b>Next</b><br>the new state and one effect."]
+  outcome["<b>Outcome</b><br>applied · written · refused · failed"]
+  look -- decide --> next
+  state -- decide --> next
+  next -- "store, then act" --> outcome
+  outcome -- "look again, if anything's left" --> look
+```
+
+- [Decide](src/worker/decide.ts) has every rule and nothing to wait for, so nothing can change under it.
+- A tab or the file can still change before the [act](src/worker/sync.ts), so each act checks once more right before it changes anything. If it's too late, it does nothing, and the loop looks again.
+- The new state is stored whole before the act, so Chromium can stop the worker anywhere. The next one only has to look.
 
 ## Contributing
 

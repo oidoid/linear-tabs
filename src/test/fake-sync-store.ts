@@ -1,4 +1,10 @@
-import type {Backup, LocalValues, SessionValues} from '../worker/store.ts'
+import type {
+  Backup,
+  LocalValues,
+  SessionValues,
+  StoredValues
+} from '../worker/store.ts'
+import {pickFile, readChangedKeys, storeName} from '../worker/store.ts'
 import type {SyncStore} from '../worker/sync.ts'
 
 /** the extension's IndexedDB, as the sync loop uses it, in memory. */
@@ -11,11 +17,6 @@ export class FakeSyncStore implements SyncStore {
   readonly backups: string[] = []
   /** how many times a value was read, local or session. */
   gets: number = 0
-  /**
-   * the next read of this key returns its value as it was, but only once
-   * `until` settles, as a slow IndexedDB read would, eg so a write lands first.
-   */
-  holdNextGet: {key: keyof LocalValues; until: Promise<void>} | undefined
   /** how many times a value was set, local or session. */
   sets: number = 0
 
@@ -23,17 +24,13 @@ export class FakeSyncStore implements SyncStore {
     this.local = new Map(local)
   }
 
+  // fakes an async API.
+  // eslint-disable-next-line @typescript-eslint/require-await
   async getLocal<K extends keyof LocalValues>(
     key: K
   ): Promise<LocalValues[K] | undefined> {
     this.gets++
-    const val = this.local.get(key) as LocalValues[K] | undefined
-    const hold = this.holdNextGet
-    if (hold?.key === key) {
-      this.holdNextGet = undefined
-      await hold.until
-    }
-    return val
+    return this.local.get(key) as LocalValues[K] | undefined
   }
 
   // fakes an async API.
@@ -47,13 +44,33 @@ export class FakeSyncStore implements SyncStore {
     else this.local.set(key, val)
   }
 
-  /** as `Store.linkFile()`; a test may stand in a string for the handle. */
+  /** as `Store.update()`: a read, and a set if anything changed. */
   // fakes an async API.
   // eslint-disable-next-line @typescript-eslint/require-await
+  async update<Ret extends {state: StoredValues}>(
+    step: (vals: StoredValues) => Ret
+  ): Promise<Ret & {changed: (keyof StoredValues)[]}> {
+    this.gets++
+    const vals: StoredValues = Object.fromEntries([
+      ...this.local,
+      ...this.session
+    ])
+    const ret = step(vals)
+    const changed = readChangedKeys(vals, ret.state)
+    if (changed.length) this.sets++
+    for (const key of changed) {
+      const val = ret.state[key]
+      if (val === undefined) this[storeName(key)].delete(key)
+      else this[storeName(key)].set(key, val)
+    }
+    return {...ret, changed}
+  }
+
+  /** as `Store.linkFile()`; a test may stand in a string for the handle. */
   async linkFile(handle: unknown): Promise<void> {
-    this.local.set('handle', handle)
-    this.local.set('firstApplyPending', true)
-    this.local.delete('paused')
+    await this.update(vals => ({
+      state: pickFile(vals, handle as FileSystemFileHandle)
+    }))
   }
 
   // fakes an async API.
@@ -80,12 +97,6 @@ export class FakeSyncStore implements SyncStore {
   // eslint-disable-next-line @typescript-eslint/require-await
   async addBackup(_filename: string, text: string): Promise<void> {
     this.backups.push(text)
-  }
-
-  // fakes an async API.
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async getBackup(backupID: number): Promise<Backup | undefined> {
-    return this.#backup(backupID)
   }
 
   // fakes an async API.

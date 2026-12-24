@@ -46,9 +46,51 @@ test("writeFileText(): a failed write reports its own error, not close's, and sa
         close: async () => await stream.close()
       })
   } as unknown as FileSystemFileHandle
-  expect(await rejection(writeFileText(handle, 'a\n'))).toBe(full)
+  const over = {lastModified: 0, size: 0, hash: ''}
+  expect(await rejection(writeFileText(handle, 'a\n', over))).toBe(full)
   expect(saved).toBe(false)
 })
+
+for (const row of [
+  {name: 'replaces the version it was decided on', saved: 'a\n', want: 'b\n'},
+  {name: 'leaves a save since alone', saved: 'mine\n', want: 'mine\n'},
+  // eg by an editor that deletes it to save it anew.
+  {name: 'leaves a file gone since alone', saved: undefined, want: undefined}
+])
+  test(`writeFileText(): ${row.name}`, async () => {
+    const gone = new DOMException('Not found.', 'NotFoundError')
+    let file = row.saved
+    let swap: string | undefined
+    const handle = {
+      getFile: async () =>
+        file == null
+          ? await Promise.reject(gone)
+          : await Promise.resolve(fakeFile(file, 5)),
+      createWritable: async () =>
+        await Promise.resolve({
+          write: async (text: string) => {
+            await Promise.resolve()
+            swap = text
+          },
+          close: async () => {
+            await Promise.resolve()
+            file = swap!
+            swap = undefined
+          },
+          abort: async () => {
+            await Promise.resolve()
+            swap = undefined
+          }
+        })
+    } as unknown as FileSystemFileHandle
+    const over = await writtenStamp('a\n', fakeFile('a\n', 5))
+    const writing = writeFileText(handle, 'b\n', over)
+    if (row.saved == null) expect(await rejection(writing)).toBe(gone)
+    else expect((await writing)?.size).toBe(row.want === 'b\n' ? 2 : undefined)
+    expect(file).toBe(row.want)
+    // no swap file is left beside it.
+    expect(swap).toBeUndefined()
+  })
 
 test(
   "readUsableName(): a handle can sync only when granted and its file's " +

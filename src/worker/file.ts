@@ -54,15 +54,29 @@ export async function readFileText(
   }
 }
 
-/** writes atomically through a swap file, and returns the new stamp. */
+/**
+ * writes atomically through a swap file, and returns the new stamp, or undefined
+ * for a file saved since `over`, the version to replace, which is left alone.
+ * nothing can lock a file, so the check is the last thing before the swap, to
+ * give a save the least time to land unseen.
+ */
 export async function writeFileText(
   handle: FileSystemFileHandle,
-  text: string
-): Promise<Stamp> {
+  text: string,
+  over: Readonly<Stamp>
+): Promise<Stamp | undefined> {
   const writable = await handle.createWritable()
   // not closed when this fails: that already discards the swap file, and
   // closing would throw its own error over the reason, eg a full disk.
   await writable.write(text)
+  let isPast = true
+  try {
+    isPast = await readFileChanged(handle, over)
+  } finally {
+    // even if the file's gone, or the swap file could stay beside it.
+    if (isPast) await writable.abort()
+  }
+  if (isPast) return
   await writable.close()
   return await writtenStamp(text, await handle.getFile())
 }

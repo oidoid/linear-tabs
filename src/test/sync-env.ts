@@ -4,10 +4,11 @@ import {expect} from 'bun:test'
 import type {TabStrip} from '../core/model.ts'
 import {ChromeStrip} from '../worker/browser-state.ts'
 import {confirmScope} from '../worker/confirm-scope.ts'
+import type {Reask} from '../worker/decide.ts'
 import {hash} from '../worker/file.ts'
 import {FocusPoll} from '../worker/focus-poll.ts'
 import type {Change, Confirmation, Stamp, Status} from '../worker/store.ts'
-import type {Reask, SyncFile} from '../worker/sync.ts'
+import type {SyncFile} from '../worker/sync.ts'
 import {noWinID, Sync} from '../worker/sync.ts'
 import {tabs} from './examples.ts'
 import type {FakeWin} from './fake-browser.ts'
@@ -167,11 +168,7 @@ export class FakeFile implements SyncFile {
   // fakes an async API.
   // eslint-disable-next-line @typescript-eslint/require-await
   async readChanged(stamp: Readonly<Stamp> | undefined): Promise<boolean> {
-    this.#throwIfGone()
-    return (
-      stamp?.lastModified !== this.lastModified ||
-      stamp.size !== this.text.length
-    )
+    return this.#isChanged(stamp)
   }
 
   async readText(): Promise<{text: string; stamp: Stamp}> {
@@ -183,11 +180,22 @@ export class FakeFile implements SyncFile {
     return read
   }
 
-  async writeText(text: string): Promise<Stamp> {
-    this.#throwIfGone()
+  async writeText(
+    text: string,
+    over: Readonly<Stamp>
+  ): Promise<Stamp | undefined> {
+    if (this.#isChanged(over)) return
     this.writes++
     this.edit(text)
     return await this.#stamp()
+  }
+
+  #isChanged(stamp: Readonly<Stamp> | undefined): boolean {
+    this.#throwIfGone()
+    return (
+      stamp?.lastModified !== this.lastModified ||
+      stamp.size !== this.text.length
+    )
   }
 
   /** as `getFile()` throws for a handle whose file is gone. */
@@ -417,6 +425,8 @@ export class Env {
         // eslint-disable-next-line @typescript-eslint/require-await
         refreshPages: async () => {
           this.pagesWait = this.session.has('pendingConfirm')
+          // the prompt page closes its window.
+          if (!this.pagesWait) this.#promptOpen = false
         }
       },
       // fakes an async API.

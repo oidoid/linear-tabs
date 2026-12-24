@@ -1,10 +1,11 @@
 // one change to the browser or the file at every moment of a sync: just before
 // each call the sync makes to the browser, the file, or the store. however it
 // lands, both sides end up the same, and nothing opened, closed, or saved is
-// lost, but for the moments an edit lists as lost.
+// lost. only a save within `writeFileText()`, between its last check and its
+// swap, could be, since nothing can lock a file.
 import {expect, test} from 'bun:test'
 import {tabs} from '../test/examples.ts'
-import {Env} from '../test/sync-env.ts'
+import {Env, newRestoreEnv} from '../test/sync-env.ts'
 import {noWinID} from './sync.ts'
 
 type Edit = {
@@ -13,8 +14,6 @@ type Edit = {
   make: (env: Env) => (() => Promise<unknown>) | undefined
   /** the URLs once settled, given what they'd be without the change. */
   want: (urls: readonly string[]) => string[]
-  /** whether a change just before calls[i] is known to be lost. */
-  isLost?: (calls: readonly string[], i: number) => boolean
 }
 
 /** when Chromium's event for a change arrives. */
@@ -23,7 +22,7 @@ type Report = 'AtOnce' | 'AfterSync'
 type Work = {
   name: string
   /** makes what there is to sync. */
-  setUp: (env: Env) => Promise<void>
+  setUp: () => Promise<Env>
   sync: (env: Env) => Promise<void>
   want: readonly string[]
 }
@@ -45,25 +44,26 @@ const fileEdit: string = tabs`
 const works: readonly Work[] = [
   {
     name: 'reading a file that opens one tab and closes another',
-    setUp: async env => await Promise.resolve(save(env, fileEdit)),
+    setUp: async () => {
+      const env = await newSyncedEnv()
+      save(env, fileEdit)
+      return env
+    },
     sync: async env => await env.sync.onFocusChanged(winID(env)),
     want: ['https://a/', 'https://b/', 'https://c/']
   },
   {
     name: 'writing an opened tab',
-    setUp: async env => {
-      await env.browser.createTab(winID(env), 'https://x/')
-      await env.sync.onBrowserEvent()
-    },
+    setUp: async () => await openX(await newSyncedEnv()),
     sync: async env => await env.sync.flush(),
     want: ['https://a/', 'https://b/', 'https://d/', 'https://x/']
   },
   {
     name: 'merging a file edit and an opened tab',
-    setUp: async env => {
-      await env.browser.createTab(winID(env), 'https://x/')
-      await env.sync.onBrowserEvent()
+    setUp: async () => {
+      const env = await openX(await newSyncedEnv())
       save(env, fileEdit)
+      return env
     },
     sync: async env => await env.sync.onFocusChanged(winID(env)),
     want: ['https://a/', 'https://b/', 'https://c/', 'https://x/']
@@ -85,17 +85,7 @@ const edits: readonly Edit[] = [
       void env.browser.closeTabs([tabB(env).id])
       return async () => await env.sync.onBrowserEvent()
     },
-    want: urls => urls.filter(url => url !== 'https://b/'),
-    // while a file is being applied, a tab you close looks like one that didn't
-    // open, so the next pass opens it again.
-    isLost: (calls, i) => {
-      const start = calls.indexOf('browser.createTab()')
-      return (
-        start >= 0 &&
-        i >= start &&
-        i <= calls.indexOf('browser.querySnap()', start)
-      )
-    }
+    want: urls => urls.filter(url => url !== 'https://b/')
   },
   {
     name: 'a tab going to another page',
@@ -117,10 +107,7 @@ const edits: readonly Edit[] = [
       save(env, `${env.file.text}https://saved/ Saved\n`)
       return undefined
     },
-    want: urls => [...urls, 'https://saved/'],
-    // nothing can lock the file, so a save between the last check and the write
-    // is overwritten.
-    isLost: (calls, i) => calls[i] === 'file.writeText()'
+    want: urls => [...urls, 'https://saved/']
   }
 ]
 
@@ -131,7 +118,6 @@ for (const work of works)
       const want = edit.want(work.want).toSorted()
       const wrong = []
       for (const [i, call] of calls.entries()) {
-        if (edit.isLost?.(calls, i)) continue
         for (const report of ['AtOnce', 'AfterSync'] as const) {
           const {env} = await run(work, edit, i, report)
           const urls = env.urls()
@@ -155,6 +141,54 @@ for (const work of works)
       expect(wrong).toStrictEqual([])
     })
 
+for (const work of [
+  ...works,
+  {
+    name: 'filling a blank file',
+    setUp: async () => {
+      const env = await newSyncedEnv()
+      await env.pick('')
+      return env
+    },
+    sync: async env => await env.sync.switchFile(),
+    want: []
+  },
+  {
+    name: 'restoring a backup',
+    setUp: newRestoreEnv,
+    sync: async env => await env.answer(-1, true),
+    want: []
+  }
+] satisfies Work[])
+  test(`sync: another file picked at any moment of ${work.name} is asked about, not changed`, async () => {
+    const picked = 'https://picked/ P\n'
+    const wrong = []
+    // the page stores it, then tells the worker, unless it closed first.
+    for (const isTold of [true, false]) {
+      const pick: Edit = {
+        name: 'picking another file',
+        make: env => {
+          void env.pick(picked)
+          return isTold ? async () => await env.sync.switchFile() : undefined
+        },
+        want: urls => [...urls]
+      }
+      const {calls} = await run(work, pick, undefined, 'AtOnce')
+      for (const [i, call] of calls.entries()) {
+        const {env} = await run(work, pick, i, 'AtOnce')
+        const got = {
+          asked: env.asked.at(-1)?.origin.type,
+          text: env.file.text,
+          isOpen: env.urls().includes('https://picked/')
+        }
+        const want = {asked: 'FirstApply', text: picked, isOpen: false}
+        if (!Bun.deepEquals(got, want))
+          wrong.push({moment: `${i}: ${call}`, isTold, ...got})
+      }
+    }
+    expect(wrong).toStrictEqual([])
+  })
+
 /**
  * syncs once, making the edit just before the call at index `at`, or never when
  * undefined, then lets both sides settle. returns every call the sync made.
@@ -165,9 +199,7 @@ async function run(
   at: number | undefined,
   report: Report
 ): Promise<{env: Env; calls: string[]}> {
-  const env = new Env(text, text)
-  await env.sync.readFromFile('Force')
-  await work.setUp(env)
+  const env = await work.setUp()
   const calls: string[] = []
   let syncing = true
   let onEvent: (() => Promise<unknown>) | undefined
@@ -220,10 +252,8 @@ function onCalls(env: Env, before: (call: string) => void): void {
     }
   }
   wrap(env.store, 'store', [
-    'getLocal',
-    'setLocal',
+    'update',
     'getSession',
-    'setSession',
     'newestBackup',
     'addBackup'
   ])
@@ -236,6 +266,18 @@ function onCalls(env: Env, before: (call: string) => void): void {
     'moveTab',
     'closeTabs'
   ])
+}
+
+async function newSyncedEnv(): Promise<Env> {
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  return env
+}
+
+async function openX(env: Env): Promise<Env> {
+  await env.browser.createTab(winID(env), 'https://x/')
+  await env.sync.onBrowserEvent()
+  return env
 }
 
 function save(env: Env, saved: string): void {
