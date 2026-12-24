@@ -1,15 +1,8 @@
 import {expect, test} from 'bun:test'
-import {lstat, mkdtemp, rm, symlink} from 'node:fs/promises'
+import {mkdtemp, rm, symlink} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {
-  licensePath,
-  publicDir,
-  readReleaseFiles,
-  releaseDir,
-  writeReleaseDir,
-  zip
-} from './release-zip.ts'
+import {licensePath, publicDir, readReleaseFiles, zip} from './release-zip.ts'
 
 test(
   'release: the zip carries the license at its top, beside the built ' +
@@ -40,36 +33,26 @@ test('release: the same files zip to the same bytes, so a zip reproduces', () =>
   })
 })
 
-test(
-  'release: the zip and release folder hold the built files public/ links ' +
-    'to, as real files',
-  async () => {
-    const dir = `${await mkdtemp(join(tmpdir(), 'linear-tabs-release-'))}/`
-    try {
-      // public/'s shape: links into a build beside it.
-      await Bun.write(`${dir}dist/js/worker/index.js`, 'w\n')
-      await Bun.write(`${dir}dist/manifest.json`, '{}\n')
-      await Bun.write(`${dir}public/opts.html`, 'o\n')
-      await symlink('../dist/js', `${dir}public/js`)
-      await symlink('../dist/manifest.json', `${dir}public/manifest.json`)
-      const files = await readReleaseFiles(`${dir}public/`)
-      expect(readZip(new Uint8Array(zip(files)))).toStrictEqual({
-        'js/worker/index.js': 'w\n',
-        'license.text': await Bun.file(licensePath).text(),
-        'manifest.json': '{}\n',
-        'opts.html': 'o\n'
-      })
-      await writeReleaseDir(files, `${dir}release/`)
-      for (const name of ['js/worker/index.js', 'manifest.json'])
-        expect([
-          name,
-          (await lstat(`${dir}release/${name}`)).isFile()
-        ]).toStrictEqual([name, true])
-    } finally {
-      await rm(dir, {recursive: true, force: true})
-    }
+test('release: the zip holds the built files public/ links to, as real files', async () => {
+  const dir = `${await mkdtemp(join(tmpdir(), 'linear-tabs-release-'))}/`
+  try {
+    // public/'s shape: links into a build beside it.
+    await Bun.write(`${dir}dist/js/worker/index.js`, 'w\n')
+    await Bun.write(`${dir}dist/manifest.json`, '{}\n')
+    await Bun.write(`${dir}public/opts.html`, 'o\n')
+    await symlink('../dist/js', `${dir}public/js`)
+    await symlink('../dist/manifest.json', `${dir}public/manifest.json`)
+    const files = await readReleaseFiles(`${dir}public/`)
+    expect(readZip(new Uint8Array(zip(files)))).toStrictEqual({
+      'js/worker/index.js': 'w\n',
+      'license.text': await Bun.file(licensePath).text(),
+      'manifest.json': '{}\n',
+      'opts.html': 'o\n'
+    })
+  } finally {
+    await rm(dir, {recursive: true, force: true})
   }
-)
+})
 
 test('release: the zip holds only public/ and the license, sorted', async () => {
   const names = (await readReleaseFiles()).map(file => file.name)
@@ -102,34 +85,3 @@ function readZip(bin: Uint8Array<ArrayBuffer>): {[name: string]: string} {
   }
   return files
 }
-
-test('release: the release folder holds exactly the files, nothing stale', async () => {
-  const dir = `${await mkdtemp(join(tmpdir(), 'linear-tabs-release-'))}/`
-  try {
-    await Bun.write(`${dir}js/old.js`, 'stale\n')
-    await writeReleaseDir(
-      [
-        {name: 'license.text', bin: new TextEncoder().encode('l\n')},
-        {name: 'js/worker/index.js', bin: new TextEncoder().encode('w\n')}
-      ],
-      dir
-    )
-    const names = [...new Bun.Glob('**').scanSync({cwd: dir})].sort()
-    expect(names).toStrictEqual(['js/worker/index.js', 'license.text'])
-    expect(await Bun.file(`${dir}js/worker/index.js`).text()).toBe('w\n')
-  } finally {
-    await rm(dir, {recursive: true, force: true})
-  }
-})
-
-test('release: git keeps the release folder, built files and all', async () => {
-  const paths = [
-    `${releaseDir}manifest.json`,
-    `${releaseDir}js/worker/index.js`,
-    `${releaseDir}license.text`
-  ]
-  const ignored = await Bun.$`git check-ignore --no-index ${paths}`
-    .nothrow()
-    .quiet()
-  expect(ignored.stdout.toString()).toBe('')
-})

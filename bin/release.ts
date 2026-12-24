@@ -1,20 +1,14 @@
 #!/usr/bin/env bun
 // everything before a Chrome Web Store upload: checks the version is newer
 // than every earlier release tag, runs every test, builds, zips public/ and the
-// license into dist/zips/linear-tabs-<version>.zip, copies the same files into
-// release/ and commits them, then tags and pushes that commit and makes a
-// draft GitHub release with the zip. `bun run release 0.2.0`
-// sets the version in package.json and commits it first. it uploads nothing to
-// the store (readme: Publish).
+// license into dist/zips/linear-tabs-<version>.zip, then tags and pushes the
+// commit it built and makes a draft GitHub release with the zip.
+// `bun run release 0.2.0` sets the version in package.json and commits it
+// before the build. it uploads nothing to the store (readme: Publish).
 import {mkdir} from 'node:fs/promises'
 import {releaseCmds, tagName} from './release-git.ts'
 import {checkReleaseVersion, parseVersion} from './release-version.ts'
-import {
-  readReleaseFiles,
-  releaseDir,
-  writeReleaseDir,
-  zip
-} from './release-zip.ts'
+import {readReleaseFiles, zip} from './release-zip.ts'
 
 const pkgPath: string = 'package.json'
 const pkg = (await Bun.file(pkgPath).json()) as {version: string}
@@ -44,16 +38,7 @@ await Bun.$`./bin/build.ts`
 await mkdir('dist/zips/', {recursive: true})
 
 const out: string = `dist/zips/linear-tabs-${version}.zip`
-const files = await readReleaseFiles()
-await Bun.write(out, zip(files))
-// a commit of its own, after the build: the version name names the commit
-// the build came from, which can't also hold the build.
-await writeReleaseDir(files)
-await Bun.$`git add --all -- ${releaseDir}`
-if (
-  (await Bun.$`git diff --cached --quiet -- ${releaseDir}`.nothrow()).exitCode
-)
-  await Bun.$`git commit --message=${`Release ${version}`} -- ${releaseDir}`
+await Bun.write(out, zip(await readReleaseFiles()))
 for (const cmd of releaseCmds(version, out)) await Bun.$`${cmd}`
 
 console.info(`
