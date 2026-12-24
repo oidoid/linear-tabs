@@ -2,7 +2,7 @@ import type {Anchor, GroupRef, NewRef, Op, TabRef, WinRef} from './diff.ts'
 import {diff} from './diff.ts'
 import {match, tabsOf, withURLs} from './match.ts'
 import type {Doc, Snap, Tab, TabStrip} from './model.ts'
-import {isNewTab, sameTabURL} from './url.ts'
+import {isNewTab} from './url.ts'
 
 export type OpFailure = {op: Op; msg: string}
 
@@ -36,8 +36,9 @@ const retryDelayMillis: number = 200
  * none, each op still left once the passes are spent, so a browser that
  * never matches is never taken for synced. a tab whose URL changes meanwhile,
  * eg by a redirect, still counts as the one it was, so it isn't opened again.
- * start is the browser the doc was made for: a tab opened, closed, or sent to
- * another page by hand since stays so, and the next write tells the file.
+ * start is the browser the doc was made for: a tab opened or closed by hand
+ * since stays so, as does one sent to another page unless the doc closes it,
+ * and the next write tells the file.
  */
 export async function apply(
   doc: Readonly<Doc>,
@@ -69,11 +70,6 @@ export async function apply(
       await new Promise(resolve => setTimeout(resolve, retryDelayMillis))
     snap = await strip.querySnap()
     const urls = new Map(readURLs(snap))
-    for (const tabID of closable) {
-      const url = urls.get(tabID)
-      if (url != null && !sameTabURL(url, urlsByTabID.get(tabID)!))
-        closable.delete(tabID)
-    }
     const others = [
       // you may have meant the one the edit closes, so only one goes.
       ...[...closable].map(tabID => urlsByTabID.get(tabID)!),
@@ -205,14 +201,13 @@ async function runOp(
     case 'SetGroupTitle':
       return await strip.setGroupTitle(id(op.group), op.title)
     case 'CloseTabs': {
-      // a tab sent to another page since is new, so it stays.
+      // one closed by hand since would fail the rest, so it's left out. one
+      // sent to another page since still closes: a page changing its own URL
+      // looks the same, and the file has no line for either.
       const {wins} = await strip.querySnap()
-      const tabs = wins.flatMap(win => win.tabs)
+      const open = new Set(wins.flatMap(win => win.tabs.map(tab => tab.id)))
       return await strip.closeTabs(
-        op.tabs.map(id).filter(tabID => {
-          const url = tabs.find(tab => tab.id === tabID)?.url
-          return url != null && sameTabURL(url, urlsByTabID.get(tabID) ?? url)
-        })
+        op.tabs.map(id).filter(tabID => open.has(tabID))
       )
     }
   }

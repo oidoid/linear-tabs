@@ -327,6 +327,19 @@ test("decide(): once nothing waits, the prompt window closing itself can't cance
   expect(undone.promptWinID).toBeUndefined()
 })
 
+test('decide(): nor can it once Clear Backups… is answered, though deleting them leaves nothing to decide on', () => {
+  const backup = {id: 1, savedAt: 1, filename: 'linear.tabs', text}
+  const look = {...newLook(text, text), backups: [backup]}
+  const asked = decide(newSynced(text), looked({type: 'ClearBackups'}, look))
+  const shown = decide(asked.state, {type: 'Opened', winID: 7}).state
+  const key = confirmScope(shown.pendingConfirm!)
+  const {state, effect} = decide(shown, {type: 'Answer', key, ok: true})
+  if (effect?.type !== 'Look') throw Error('no look')
+  const next = decide(state, {type: 'Looked', effect, look})
+  expect(fmtEffect(next)).toBe('ClearBackups')
+  expect(next.state.promptWinID).toBeUndefined()
+})
+
 test("decide(): a picked file is new only until it's asked about, or each poll would bring its question forward", () => {
   const look = newLook(text, 'https://z/ Z\n', {isStill: true})
   const picked = decide(newSynced(text), {type: 'Pick'}).state
@@ -428,7 +441,8 @@ test('decide(): an edit refused, as a tab changed first, looks again with all as
   expect(next.effect).toMatchObject({
     type: 'Look',
     job: effect.job,
-    last: effect.look
+    // the file's looks start over, as it may be saved in pieces meanwhile.
+    last: {...effect.look, num: 0, refusals: 1}
   })
   expect(next.state).toEqual(given)
 })
@@ -559,6 +573,20 @@ test("decide(): a window closed as an edit applied isn't written yet, as Chromiu
   // had the edit, so the window is the browser's change since.
   expect(fmtEffect(next)).toStartWith('Write')
   expect(next.state.rawBase).toBe(effect.look.file.text)
+})
+
+test('decide(): an applied edit starts its counts over, as a save that lands on its write-back is another edit', () => {
+  const {state, effect} = newApply(`https://z/ Z\n\n${text}`)
+  const {snap} = newLook('https://z/ Z\n', '')
+  const next = decide(state, {
+    type: 'Applied',
+    // refused twice, on its third look at the file.
+    effect: {...effect, look: {...effect.look, num: 3, refusals: 2}},
+    applied: {doc: effect.doc, snap, failures: [], urlsByTabID: new Map()},
+    at: 6
+  })
+  if (next.effect?.type !== 'Write') throw Error('no write')
+  expect(next.effect.look).toMatchObject({num: 0, refusals: 0})
 })
 
 test('decide(): an edit that partly fails pauses and says why in one state, still due', () => {
@@ -706,6 +734,27 @@ test("decide(): a save right after Restore… wrote the file asks before it clos
   expect(fmtEffect(next)).toBe('Prompt Edit')
 })
 
+test("decide(): a paused edit isn't tried again on your return with no base, or the file would win whole and close a tab opened since", () => {
+  const file = `${text}file:///x X\n`
+  const started = decide(newSynced(text), {type: 'Startup'}).state
+  const unopened = {...newLook(text, file), opensFileURLs: false}
+  const paused = decide(started, looked({type: 'Start'}, unopened)).state
+  expect(paused.paused).toBe(true)
+  // you open the line's tab yourself, and another.
+  const look = newLook(`${file}https://c/ C\n`, file, {isStill: true})
+  const next = decide(paused, looked({type: 'Return'}, look))
+  expect(fmtEffect(next)).toBe('Nothing')
+  expect(next.state).toStrictEqual(paused)
+})
+
+test("decide(): a tab's URL isn't saved while no tab is known, or the next sync wouldn't wait for Chromium to restore the rest", () => {
+  const started = decide(newSynced(text), {type: 'Startup'}).state
+  const {state} = decide(started, {type: 'TabURL', tabID: 7, url: 'https://a/'})
+  expect(state.urlsByTabID).toBeUndefined()
+  const {effect} = decide(state, {type: 'Begin', job: {type: 'Change'}})
+  expect(effect).toMatchObject({type: 'Look', settles: true})
+})
+
 test('decide(): a file that never holds still is taken as it is after a few looks', () => {
   const state = newSynced(many)
   const look = newLook(many, 'https://t0/ T\n')
@@ -809,6 +858,7 @@ function newLook(
   return {
     at: 5,
     num: 1,
+    refusals: 0,
     snap: {
       // no text is no window, not one of a new tab, as it parses.
       wins: browser ? wins.map(win => ({...win, activeTabID: undefined})) : [],

@@ -4579,6 +4579,16 @@ test('startup: an approved edit backs up the browser it closes', async () => {
   expect(env.backups).toStrictEqual([toText(12)])
 })
 
+test('startup: with backups disabled, an edit keeps no backup of the browser it closes', async () => {
+  const env = new Env(toText(3), toText(3))
+  env.local.set('disableBackups', true)
+  await env.sync.readFromFile('Force')
+  env.file.edit(toText(1), Date.now() + 1_000)
+  await env.startBrowser()
+  expect(env.urls()).toStrictEqual(toURLs(1))
+  expect(env.backups).toStrictEqual([])
+})
+
 test("startup: undoing the edit a start's question asks about writes the browser", async () => {
   const {env, text} = await newRestartEnv(12, 'Unchanged')
   env.file.edit(toText(13), Date.now() + 1_000)
@@ -7230,6 +7240,46 @@ test(
       `)
   }
 )
+
+test('sync: an edit closes a page that keeps changing its URL, or its line would come back', async () => {
+  const text = tabs`
+    https://a/ A
+    https://b/ B
+    `
+  const env = new Env(text, text)
+  await env.sync.readFromFile('Force')
+  const tab = env.browser.wins[0]!.tabs[1]!
+  env.file.edit('https://a/ A\n', Date.now() + 1_000)
+  let count = 0
+  beforeApply(
+    env,
+    async () => {
+      tab.url = `https://b/${++count}`
+      await Promise.resolve()
+    },
+    'Always'
+  )
+  await env.sync.readFromFile('IfChanged')
+  expect(env.browser.closed).toStrictEqual([tab.id])
+  expect(env.file.text).toBe('https://a/ A\n')
+})
+
+test('sync: a save in pieces is read until it holds still, though a tab changes as one piece is about to apply', async () => {
+  const env = new Env(toText(6), toText(6))
+  await env.sync.readFromFile('Force')
+  const [first, , , , , last] = env.browser.wins[0]!.tabs
+  // an editor writes a save that drops only the last line, a piece at a time.
+  env.file.edit(toText(2), Date.now() + 1_000)
+  for (const count of [3, 3, 4, 5]) env.file.editAfterRead(toText(count))
+  // the piece that held still for a moment.
+  beforeApply(env, async () => {
+    first!.url = 'https://t0/2'
+    await Promise.resolve()
+  })
+  await env.sync.readFromFile('IfChanged')
+  expect(env.browser.closed).toStrictEqual([last!.id])
+  expect(env.urls()).toStrictEqual(['https://t0/2', ...toURLs(5).slice(1)])
+})
 
 test("sync: a conflict's backup is made once, with a tab opened since", async () => {
   const text = tabs`

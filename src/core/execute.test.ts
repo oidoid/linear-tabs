@@ -224,28 +224,39 @@ test("execute: a tab opened since the doc was made isn't closed", async () => {
   expect(await urls(browser)).toStrictEqual(['https://a/', 'https://user/'])
 })
 
-test('execute: a tab sent to another page while the edit that closes it applies stays', async () => {
-  const browser = FakeBrowser.of(tabs`
-    https://a/
-    https://b/
-    `)
-  const createTab = browser.createTab.bind(browser)
-  browser.createTab = async (winID, url) => {
-    browser.wins[0]!.tabs[0]!.url = 'https://user/'
-    return await createTab(winID, url)
-  }
-  const {failures} = await apply(
-    read(tabs`
+for (const refusal of ['', ', though Chromium refuses at first'])
+  test(`execute: a tab sent to another page while the edit that closes it applies closes${refusal}, as a page that changes its own URL would`, async () => {
+    const browser = FakeBrowser.of(tabs`
+      https://a/
+      https://b/
+      `)
+    const tab = browser.wins[0]!.tabs[0]!
+    const createTab = browser.createTab.bind(browser)
+    browser.createTab = async (winID, url) => {
+      tab.url = 'https://user/'
+      return await createTab(winID, url)
+    }
+    // so a later pass sees it elsewhere too.
+    const closeTabs = browser.closeTabs.bind(browser)
+    if (refusal)
+      browser.closeTabs = async () => {
+        browser.closeTabs = closeTabs
+        await Promise.reject(Error('Tabs cannot be edited right now.'))
+      }
+    const edit = tabs`
       https://b/
       https://c/
-      `),
-    browser,
-    await browser.querySnap()
-  )
-  expect(failures).toStrictEqual([])
-  expect(browser.closed).toStrictEqual([])
-  expect(await urls(browser)).toContain('https://user/')
-})
+      `
+    const {doc, failures} = await apply(
+      read(edit),
+      browser,
+      await browser.querySnap()
+    )
+    expect(failures).toStrictEqual([])
+    expect(browser.closed).toStrictEqual([tab.id])
+    expect(await urls(browser)).toStrictEqual(['https://b/', 'https://c/'])
+    expect(serialize(doc)).toBe(edit)
+  })
 
 test('execute: a tab closed by hand while an edit applies stays closed', async () => {
   const browser = FakeBrowser.of(tabs`
@@ -382,7 +393,7 @@ test('execute: of two tabs with the same URL, one closed by hand as an edit clos
   expect(serialize(doc)).toBe(edit)
 })
 
-test('execute: a new tab page that loads while the edit that closes it applies closes, since nobody sent it elsewhere', async () => {
+test('execute: a new tab page that loads while the edit that closes it applies closes', async () => {
   const browser = FakeBrowser.of(tabs`
     https://a/
     chrome://newtab/

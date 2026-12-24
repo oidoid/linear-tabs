@@ -18,7 +18,7 @@ import {
   isNewBrowser,
   isNewPick,
   manualReadOrigin,
-  maxLooks
+  maxRefusals
 } from './decide.ts'
 import type {FileText} from './file.ts'
 import type {StartKind} from './start.ts'
@@ -349,14 +349,15 @@ export class Sync {
   /**
    * the last check before changing the browser, with nothing between it and the
    * change: whether the tabs differ from those the edit was decided on, or may be
-   * closing. at the limit, applies anyway, since `apply()` leaves alone what you
-   * changed since.
+   * closing. at the limit, applies anyway, since `apply()` closes only the tabs
+   * the edit was decided to close, and leaves alone any opened or closed since.
    */
   async #isPast(effect: Readonly<Apply>): Promise<boolean> {
     const {job, look} = effect
     const snap = await this.#strip.querySnap()
     return (
-      this.#waits(job) || (look.num < maxLooks && !isSameTabs(look.snap, snap))
+      this.#waits(job) ||
+      (look.refusals < maxRefusals && !isSameTabs(look.snap, snap))
     )
   }
 
@@ -392,6 +393,7 @@ export class Sync {
       ...file,
       at: Date.now(),
       num: (last?.num ?? 0) + 1,
+      refusals: last?.refusals ?? 0,
       snap,
       opensFileURLs,
       backups: isAuto(job) ? [] : await this.#store.queryBackups()

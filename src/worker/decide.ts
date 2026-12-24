@@ -45,8 +45,13 @@ export type FileLook = FileText & {
 export type Look = {
   /** epoch millis. */
   at: number
-  /** how many a run has taken since it last changed either side. */
+  /**
+   * how many a run has taken since it last changed either side, or since its
+   * edit was last refused.
+   */
   num: number
+  /** how many times a run's edit was refused since it last changed either side. */
+  refusals: number
   snap: Snap
   /** whether Chromium opens `file:` tabs. */
   opensFileURLs: boolean
@@ -179,10 +184,16 @@ type Changes = Pick<
 >
 
 /**
- * looks a run takes at a side that keeps changing, eg a page rewriting its URL
- * on a timer or a file saved in pieces, before it goes ahead anyway.
+ * looks a run takes at a file that keeps changing, eg saved in pieces, before
+ * it goes ahead anyway.
  */
 export const maxLooks: number = 4
+/**
+ * times a run decides its edit again as tabs keep changing under it, eg a page
+ * rewriting its URL on a timer, before it applies anyway. counted apart, or
+ * they'd use up the looks, and a save in pieces would apply unfinished.
+ */
+export const maxRefusals: number = 3
 
 const autoJobs: ReadonlySet<Job['type']> = new Set([
   'Change',
@@ -511,6 +522,9 @@ function clearBackups(
       state: {
         ...state,
         approval: undefined,
+        // nothing comes of the effect to decide on, so the window that closes
+        // now, as nothing waits, is forgotten here (see `decide()`).
+        promptWinID: undefined,
         closedComments: new ClosedComments()
       },
       effect: {type: 'ClearBackups'}
@@ -706,7 +720,7 @@ function onApplied(
   since: {readonly applied: Readonly<Applied>; readonly at: number}
 ): Next {
   const {doc, failures, snap, urlsByTabID} = since.applied
-  const look = {...effect.look, at: since.at, num: 0, snap}
+  const look = {...effect.look, at: since.at, num: 0, refusals: 0, snap}
   const {file} = look
   const state = {...given, ...readSession(doc, snap, urlsByTabID)}
   if (!failures.length) {
@@ -809,8 +823,12 @@ function onRefused(
     const next: Job = isMerged ? {type: 'Check'} : job
     return {state, effect: {type: 'Look', job: next, last: look}}
   }
-  if (effect.type === 'Apply')
-    return {state, effect: {type: 'Look', job: effect.job, last: effect.look}}
+  if (effect.type === 'Apply') {
+    const {job, look} = effect
+    // the file's looks start over, since it may have been saved again meanwhile.
+    const last = {...look, num: 0, refusals: look.refusals + 1}
+    return {state, effect: {type: 'Look', job, last}}
+  }
   const {job} = effect
   const closed: State = {...state, promptWinID: undefined}
   if (!job) return {state: closed, effect: show(closed)}
