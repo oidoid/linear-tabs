@@ -297,15 +297,15 @@ test('closed comments: forgotten when Chromium starts, even by a worker that liv
 
 test('closed comments: of two tabs closed at one address, the latest wins', async () => {
   const closed = new ClosedComments()
-  closed.onWrite(read('https://b/\n  old\n'), read(''))
-  closed.onWrite(read('https://b/\n  new\n'), read(''))
+    .onWrite(read('https://b/\n  old\n'), read(''))
+    .onWrite(read('https://b/\n  new\n'), read(''))
   expect(await reopen(closed, 'https://b/')).toBe('https://b/\n  new\n')
 })
 
 test('closed comments: only the newest closed tabs are kept', async () => {
-  const closed = new ClosedComments()
+  let closed = new ClosedComments()
   for (let i = 0; i <= maxClosedTabs; i++)
-    closed.onWrite(read(`https://t${i}/\n  note\n`), read(''))
+    closed = closed.onWrite(read(`https://t${i}/\n  note\n`), read(''))
   expect(await reopen(closed, 'https://t0/')).toBe('https://t0/\n')
   expect(await reopen(closed, 'https://t1/')).toBe('https://t1/\n  note\n')
 })

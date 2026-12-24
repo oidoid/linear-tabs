@@ -34,6 +34,7 @@ import type {
   Status,
   Store
 } from './store.ts'
+import {storedKinds} from './store.ts'
 import {Throttle} from './throttle.ts'
 
 /** the synced file, over a `FileSystemFileHandle` at runtime. */
@@ -100,15 +101,6 @@ type ReadBy =
  */
 type Sides = 'Merge' | 'FileWins'
 
-/**
- * what Unlink File does with a stored value: keeps a setting, and deletes a
- * value about the linked file, local or session. a session value is never a
- * setting.
- */
-type StoredKind<Key> = Key extends keyof SessionValues
-  ? 'Session'
-  : 'Setting' | 'Link'
-
 /** how long after restore's last new tab to sync; ten times that at most. */
 export const settleMillis: number = 1_000
 /**
@@ -134,34 +126,6 @@ const fileSideOrigins: ReadonlySet<ConfirmOrigin['type']> = new Set([
 
 export const noWinID: typeof chrome.windows.WINDOW_ID_NONE = -1
 
-/** every stored value's kind. a new key won't compile until it's here. */
-const storedKinds: {
-  readonly [key in keyof LocalValues | keyof SessionValues]-?: StoredKind<key>
-} = {
-  handle: 'Link',
-  stamp: 'Link',
-  rawBase: 'Link',
-  syncedHash: 'Link',
-  dontAskBigApplies: 'Setting',
-  firstApplyPending: 'Link',
-  disableBackups: 'Setting',
-  manualSyncOnly: 'Setting',
-  status: 'Link',
-  paused: 'Link',
-  approval: 'Link',
-  syncing: 'Session',
-  applying: 'Session',
-  dirty: 'Session',
-  lastEventAt: 'Session',
-  lastWriteAt: 'Session',
-  pendingConfirm: 'Session',
-  picked: 'Session',
-  promptWinID: 'Session',
-  commentsByTabID: 'Session',
-  gapsByWinID: 'Session',
-  urlsByTabID: 'Session'
-}
-
 /** the local values Unlink File deletes: all but the settings. */
 const linkLocalKeys = Object.keys(storedKinds).filter(
   key => storedKinds[key as keyof typeof storedKinds] === 'Link'
@@ -184,7 +148,7 @@ export class Sync {
   /** when browser changes are written. */
   readonly #throttle: Throttle
   /** in memory only, never stored. */
-  readonly #closedComments: ClosedComments = new ClosedComments()
+  #closedComments: ClosedComments = new ClosedComments()
   /** the focused window, or -1 for none; undefined until an event says. */
   #focusedWinID: number | undefined
   /**
@@ -317,7 +281,7 @@ export class Sync {
 
   /** `switchFile()`, for a caller holding the lock. */
   async #switchFile(): Promise<void> {
-    this.#closedComments.clear()
+    this.#closedComments = new ClosedComments()
     // the last file's pause and question don't carry over: a pause would
     // keep browser changes from ever reaching the new file, and Cancel on
     // the old question would unlink the new one.
@@ -477,7 +441,7 @@ export class Sync {
 
   /** deletes every backup, and forgets closed tabs' comments with them. */
   async #clearBackups(): Promise<void> {
-    this.#closedComments.clear()
+    this.#closedComments = new ClosedComments()
     await this.#store.clearBackups()
   }
 
@@ -1157,7 +1121,7 @@ export class Sync {
     else {
       await this.#backup(file.name, current.text)
       await this.#synced(await file.writeText(text), text)
-      if (prev) this.#closedComments.onWrite(prev, doc)
+      if (prev) this.#closedComments = this.#closedComments.onWrite(prev, doc)
       await this.#throttle.onWrite()
     }
     await this.#store.setLocal('paused', undefined)
@@ -1232,7 +1196,8 @@ export class Sync {
         }))
       )
     }
-    this.#closedComments.onRead(await this.#readBase(), result)
+    const base = await this.#readBase()
+    this.#closedComments = this.#closedComments.onRead(base, result)
     const snap = await this.#strip.querySnap()
     const firstApply =
       (await this.#store.getLocal('firstApplyPending')) === true
@@ -1474,7 +1439,8 @@ export class Sync {
         return await this.#fromFile(file, await file.readText(), 'Focus', by)
       await this.#synced(await file.writeText(text), text)
       const replaced = parse(read.text)
-      if (replaced.type === 'Doc') this.#closedComments.onWrite(replaced, doc)
+      if (replaced.type === 'Doc')
+        this.#closedComments = this.#closedComments.onWrite(replaced, doc)
       await this.#throttle.onWrite()
     }
     await this.#wrote(doc, snap, changes, new Map())
@@ -1639,7 +1605,7 @@ export class Sync {
    * mean nothing now.
    */
   async #forgetBrowser(): Promise<void> {
-    this.#closedComments.clear()
+    this.#closedComments = new ClosedComments()
     await this.#store.setLocal('rawBase', undefined)
     await this.#store.setLocal('paused', undefined)
     await this.#store.setLocal('approval', undefined)
@@ -1647,7 +1613,7 @@ export class Sync {
 
   /** forgets the file and its state; the options page shows no file. */
   async #unlink(): Promise<void> {
-    this.#closedComments.clear()
+    this.#closedComments = new ClosedComments()
     for (const key of linkLocalKeys) await this.#store.setLocal(key, undefined)
     for (const key of sessionKeys) await this.#store.setSession(key, undefined)
     // clears the badge; the status isn't stored, as at

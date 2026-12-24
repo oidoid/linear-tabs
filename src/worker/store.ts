@@ -122,6 +122,21 @@ export type SessionValues = {
   urlsByTabID: ReadonlyMap<number, string>
 }
 
+/** whatever is stored of the local and session values. */
+export type StoredValues = {
+  [key in keyof LocalValues | keyof SessionValues]?:
+    (LocalValues & SessionValues)[key] | undefined
+}
+
+/**
+ * what Unlink File does with a stored value: keeps a setting, and deletes a
+ * value about the linked file, local or session. a session value is never a
+ * setting.
+ */
+type StoredKind<Key> = Key extends keyof SessionValues
+  ? 'Session'
+  : 'Setting' | 'Link'
+
 /** tabs and windows a file edit would open or close, as counts and a list. */
 export type Change = {tabs: number; wins: number}
 
@@ -208,6 +223,36 @@ export const maxBackups: number = 50
 const dbName: string = 'linear-tabs'
 const dbVersion: number = 1
 
+/** every stored value's kind. a new key won't compile until it's here. */
+export const storedKinds: {
+  readonly [key in keyof StoredValues]-?: StoredKind<key>
+} = {
+  handle: 'Link',
+  stamp: 'Link',
+  rawBase: 'Link',
+  syncedHash: 'Link',
+  dontAskBigApplies: 'Setting',
+  firstApplyPending: 'Link',
+  disableBackups: 'Setting',
+  manualSyncOnly: 'Setting',
+  status: 'Link',
+  paused: 'Link',
+  approval: 'Link',
+  syncing: 'Session',
+  applying: 'Session',
+  dirty: 'Session',
+  lastEventAt: 'Session',
+  lastWriteAt: 'Session',
+  pendingConfirm: 'Session',
+  picked: 'Session',
+  promptWinID: 'Session',
+  commentsByTabID: 'Session',
+  gapsByWinID: 'Session',
+  urlsByTabID: 'Session'
+}
+
+const storedKeys = Object.keys(storedKinds) as (keyof StoredValues)[]
+
 /** the part of `IDBDatabase` an upgrade uses, so tests can fake it. */
 export type UpgradingDB = {
   createObjectStore(
@@ -256,6 +301,47 @@ export class Store {
     const store = await this.#tx('local', 'readwrite')
     if (val === undefined) await done(store.delete(key))
     else await done(store.put(val, key))
+  }
+
+  /**
+   * takes a step from what's stored, and stores what it changed, in one
+   * transaction: nothing it decided on can be old, and a worker stopped meanwhile
+   * leaves all of the change or none. returns the step, and the keys it changed.
+   * `picked` is left out of both, since reading it would hold the picked file
+   * (see `pickStored()`).
+   */
+  async update<Ret extends {state: StoredValues}>(
+    step: (vals: StoredValues) => Ret
+  ): Promise<Ret & {changed: (keyof StoredValues)[]}> {
+    const tx = (await this.#db.get()).transaction(
+      ['local', 'session'],
+      'readwrite'
+    )
+    const entries = await Promise.all(
+      storedKeys
+        .filter(key => key !== 'picked')
+        .map(async (key): Promise<[key: string, val: unknown]> => [
+          key,
+          await done(tx.objectStore(storeName(key)).get(key))
+        ])
+    )
+    const vals = Object.fromEntries(entries) as StoredValues
+    let ret: Ret & {changed: (keyof StoredValues)[]}
+    try {
+      const next = step(vals)
+      ret = {...next, changed: readChangedKeys(vals, next.state)}
+      for (const key of ret.changed) {
+        const store = tx.objectStore(storeName(key))
+        const val = ret.state[key]
+        if (val === undefined) store.delete(key)
+        else store.put(val, key)
+      }
+    } catch (err) {
+      tx.abort()
+      throw err
+    }
+    await committed(tx)
+    return ret
   }
 
   /**
@@ -329,6 +415,18 @@ export class Store {
   ): Promise<IDBObjectStore> {
     return (await this.#db.get()).transaction(name, mode).objectStore(name)
   }
+}
+
+/** the keys whose value next replaces, not one it kept from prev. */
+function readChangedKeys(
+  prev: Readonly<StoredValues>,
+  next: Readonly<StoredValues>
+): (keyof StoredValues)[] {
+  return storedKeys.filter(key => key !== 'picked' && prev[key] !== next[key])
+}
+
+function storeName(key: keyof StoredValues): 'local' | 'session' {
+  return storedKinds[key] === 'Session' ? 'session' : 'local'
 }
 
 /**
