@@ -29,6 +29,9 @@ const licenseURL: string = new URL('../../../license.text', import.meta.url)
 /** code testing for a window Linear Tabs ignores, but for the options page's. */
 const isOther: string = `win => (win.incognito || win.type !== 'normal') && !win.tabs?.some(tab => tab.url.endsWith('/opts.html'))`
 
+/** in the URLs and titles of the windows Linear Tabs ignores. */
+const ignoredMarker: RegExp = /secret|devtools:/i
+
 const start: Strip = 'a G:b G:c d | w'
 const written: readonly Readonly<Change>[] = [
   {
@@ -311,6 +314,61 @@ test(
 )
 
 test(
+  'windows: nothing of a private window, popup, or DevTools is stored, and ' +
+    'an update clears what an older version stored',
+  async () => {
+    await chromium.allowPrivate()
+    await closeOtherWins()
+    await sync('a b')
+    try {
+      await change(
+        `chrome.windows.create({incognito: true, url: ['https://secret.test/', 'https://secret.test/grouped']}).then(async win => {
+          const groupId = await chrome.tabs.group({tabIds: win.tabs[1].id, createProperties: {windowId: win.id}})
+          await chrome.tabGroups.update(groupId, {title: 'secret group'})
+        })`
+      )
+      await change(
+        `chrome.windows.create({type: 'popup', url: 'https://secret-popup.test/'})`
+      )
+      await chromium.openDevTools('https://a.test/')
+      await waitForOtherWins(['devtools', 'popup', 'private normal'])
+      await chromium.evalPage(`(async () => {
+        for (const tab of await chrome.tabs.query({}))
+          if (/secret/.test(tab.url)) await chrome.tabs.update(tab.id, {url: tab.url + 'next'})
+      })()`)
+      await Bun.sleep(settleMillis)
+      // before a sync, which would replace the tabs stored.
+      expect(await stored()).not.toMatch(ignoredMarker)
+      await change(`chrome.tabs.move(id('a'), {index: 1})`)
+      await waitForFile(toFile('b a'))
+      expect(await stored()).not.toMatch(ignoredMarker)
+    } finally {
+      await closeOtherWins()
+    }
+    await Bun.sleep(settleMillis)
+    expect(await stored()).not.toMatch(ignoredMarker)
+    // as 0.1.6 did.
+    await chromium.evalPage(`new Promise(resolve => {
+      const req = indexedDB.open('linear-tabs')
+      req.onsuccess = () => {
+        const tx = req.result.transaction('session', 'readwrite')
+        tx.objectStore('session').put(new Map([[1, 'https://secret.test/']]), 'urlsByTabID')
+        tx.oncomplete = () => resolve()
+      }
+    })`)
+    expect(await stored()).toMatch(ignoredMarker)
+    await chromium.reloadExtension()
+    await waitFor(
+      async () => !ignoredMarker.test(await stored()) || undefined,
+      'the old tabs to go'
+    )
+    await chromium.waitForQuiet()
+    expect(await stored()).toContain('https://a.test/')
+  },
+  testTimeoutMillis
+)
+
+test(
   'stops: a worker stopped as an edit starts to apply finishes it once',
   async () => {
     await sync('a b')
@@ -521,6 +579,23 @@ async function fileSavedAt(): Promise<number> {
   return (await chromium.evalPage(
     `navigator.storage.getDirectory().then(async root => (await (await root.getFileHandle('${chromium.filename}')).getFile()).lastModified)`
   )) as number
+}
+
+/** everything in the extension's database, as text. */
+async function stored(): Promise<string> {
+  return (await chromium.evalPage(`new Promise(resolve => {
+    const req = indexedDB.open('linear-tabs')
+    req.onsuccess = async () => {
+      const {result: db} = req
+      const names = [...db.objectStoreNames]
+      const tx = db.transaction(names)
+      const vals = await Promise.all(names.map(name => new Promise(resolve => {
+        const get = tx.objectStore(name).getAll()
+        get.onsuccess = () => resolve(get.result)
+      })))
+      resolve(JSON.stringify(vals, (_, val) => val instanceof Map ? [...val] : val))
+    }
+  })`)) as string
 }
 
 /** the saved backups' texts, oldest first. */

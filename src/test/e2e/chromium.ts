@@ -275,9 +275,11 @@ export class Chromium {
 
   /**
    * turns on "Allow in Incognito", without which the extension never hears of
-   * a private window. Chromium reloads it for that.
+   * a private window. Chromium reloads it for that, unless it's on already.
    */
   async allowPrivate(): Promise<void> {
+    if (await this.evalPage('chrome.extension.isAllowedIncognitoAccess()'))
+      return
     await this.#reloadBy(
       `chrome.developerPrivate.updateExtensionConfiguration({extensionId: '${this.#extensionID}', incognitoAccess: true})`
     )

@@ -18,6 +18,10 @@ function newWatch(opts: {open: WinInfo[]; promptWinID: number | undefined}): {
       await Promise.resolve()
     },
     onTabCreated: () => calls.push('TabCreated'),
+    onTabURL: async (tabID, url) => {
+      calls.push(`TabURL ${tabID} ${url}`)
+      await Promise.resolve()
+    },
     onWinClosing: () => calls.push('WinClosing'),
     onWinRemoved: async winID => {
       await Promise.resolve()
@@ -144,6 +148,21 @@ test(
     expect(calls).toStrictEqual(['TabCreated', 'Change'])
   }
 )
+
+test("windows: a tab's new URL is stored, unless it's in an ignored window or a private one not known yet", async () => {
+  const {watch, calls} = newWatch({
+    open: [normal, popup, incognito],
+    promptWinID: undefined
+  })
+  for (const [i, win] of [popup, incognito, {...incognito, id: 9}].entries())
+    await watch.onTabURL(i, 'https://secret.test/', {
+      windowId: win.id,
+      incognito: win.incognito
+    })
+  expect(calls).toStrictEqual([])
+  await watch.onTabURL(4, 'https://a/', {windowId: normal.id, incognito: false})
+  expect(calls).toStrictEqual(['TabURL 4 https://a/'])
+})
 
 test(
   "windows: a window closing is marked, then counts as a change, unless it's " +
