@@ -46,9 +46,44 @@ test("writeFileText(): a failed write reports its own error, not close's, and sa
         close: async () => await stream.close()
       })
   } as unknown as FileSystemFileHandle
-  expect(await rejection(writeFileText(handle, 'a\n'))).toBe(full)
+  const over = {lastModified: 0, size: 0, hash: ''}
+  expect(await rejection(writeFileText(handle, 'a\n', over))).toBe(full)
   expect(saved).toBe(false)
 })
+
+for (const row of [
+  {name: 'replaces the version it was decided on', saved: 'a\n', want: 'b\n'},
+  {name: 'leaves a save since alone', saved: 'mine\n', want: 'mine\n'}
+])
+  test(`writeFileText(): ${row.name}`, async () => {
+    let file = row.saved
+    let swap: string | undefined
+    const handle = {
+      getFile: async () => await Promise.resolve(fakeFile(file, 5)),
+      createWritable: async () =>
+        await Promise.resolve({
+          write: async (text: string) => {
+            await Promise.resolve()
+            swap = text
+          },
+          close: async () => {
+            await Promise.resolve()
+            file = swap!
+            swap = undefined
+          },
+          abort: async () => {
+            await Promise.resolve()
+            swap = undefined
+          }
+        })
+    } as unknown as FileSystemFileHandle
+    const over = await writtenStamp('a\n', fakeFile('a\n', 5))
+    const stamp = await writeFileText(handle, 'b\n', over)
+    expect(file).toBe(row.want)
+    expect(stamp?.size).toBe(row.want === 'b\n' ? 2 : undefined)
+    // no swap file is left beside it.
+    expect(swap).toBeUndefined()
+  })
 
 test(
   "readUsableName(): a handle can sync only when granted and its file's " +

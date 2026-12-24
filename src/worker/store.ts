@@ -1,5 +1,6 @@
 import type {ListLine} from '../core/listing.ts'
 import type {Comment, Line} from '../core/model.ts'
+import type {StartKind} from './start.ts'
 
 /** what the options page shows about the last sync (readme: Use). */
 export type Problem =
@@ -51,6 +52,10 @@ export type LocalValues = {
    * isn't taken for this one's.
    */
   pick: number
+  /**
+   * the file version last synced, paused on, or asked about: only a save since
+   * is read. none when the file is to be read whatever it is.
+   */
   stamp: Stamp
   /**
    * the raw text Linear Tabs last wrote or read, which the file and browser
@@ -58,8 +63,8 @@ export type LocalValues = {
    */
   rawBase: string
   /**
-   * `rawBase`'s hash, kept past the browser that agreed on it, so a start can
-   * tell whether the file changed while Chromium was closed.
+   * the text's both sides last had whole, kept past the browser that had it, so
+   * a start can tell whether the file changed while Chromium was closed.
    */
   syncedHash: string
   /**
@@ -67,10 +72,7 @@ export type LocalValues = {
    * 10 tabs or a window; off unless true.
    */
   dontAskBigApplies: boolean
-  /**
-   * a file was just loaded, so its first change to the browser asks. stored
-   * with its handle, by `linkFile()`.
-   */
+  /** a file was just loaded, so its first change to the browser asks. */
   firstApplyPending: boolean
   /** the options page's Disable backups; off unless true. */
   disableBackups: boolean
@@ -99,16 +101,6 @@ export type Approval = {hash: string; closingTabIDs: number[]}
 
 /** valid for one browser session, since tab IDs are; cleared at startup. */
 export type SessionValues = {
-  /** a sync was running; set across a worker restart. */
-  syncing: boolean
-  /** a sync is changing the browser, so its own tab events aren't changes. */
-  applying: boolean
-  /** a browser change is waiting to be written to the file. */
-  dirty: boolean
-  /** last browser change, in epoch millis, for the 500 ms write delay. */
-  lastEventAt: number
-  /** last file write, in epoch millis, for the once-a-second write cap. */
-  lastWriteAt: number
   /** the big edit waiting on the prompt page. */
   pendingConfirm: Confirmation
   /**
@@ -229,7 +221,7 @@ const dbName: string = 'linear-tabs'
 const dbVersion: number = 1
 
 /** every stored value's kind. a new key won't compile until it's here. */
-export const storedKinds: {
+const storedKinds: {
   readonly [key in keyof StoredValues]-?: StoredKind<key>
 } = {
   handle: 'Link',
@@ -244,11 +236,6 @@ export const storedKinds: {
   status: 'Link',
   paused: 'Link',
   approval: 'Link',
-  syncing: 'Session',
-  applying: 'Session',
-  dirty: 'Session',
-  lastEventAt: 'Session',
-  lastWriteAt: 'Session',
   pendingConfirm: 'Session',
   picked: 'Session',
   promptWinID: 'Session',
@@ -351,16 +338,11 @@ export class Store {
   }
 
   /**
-   * links a newly picked file, marked as just loaded in the same transaction, so
-   * a sync before the worker hears of it never takes it for an edit to the last
-   * file, whose pause ends too.
+   * links a newly picked file, so a sync before the worker hears of it never
+   * takes it for an edit to the last one.
    */
   async linkFile(handle: FileSystemFileHandle): Promise<void> {
-    const store = await this.#tx('local', 'readwrite')
-    store.put(handle, 'handle')
-    store.put(true, 'firstApplyPending')
-    store.delete('paused')
-    await committed(store.transaction)
+    await this.update(vals => ({state: pickFile(vals, handle)}))
   }
 
   async getSession<K extends keyof SessionValues>(
@@ -378,8 +360,21 @@ export class Store {
     else await done(store.put(val, key))
   }
 
-  async clearSession(): Promise<void> {
-    await done((await this.#tx('session', 'readwrite')).clear())
+  /**
+   * tab IDs are valid for one browser session, so the session store is too. a
+   * browser start also forgets what the last browser agreed on, in the same
+   * transaction, or a worker stopped here would leave tabs that look closed.
+   */
+  async clearSession(kind: StartKind): Promise<void> {
+    const tx = (await this.#db.get()).transaction(
+      ['local', 'session'],
+      'readwrite'
+    )
+    tx.objectStore('session').clear()
+    if (kind === 'Startup')
+      for (const key of ['stamp', 'rawBase'] satisfies (keyof LocalValues)[])
+        tx.objectStore('local').delete(key)
+    await committed(tx)
   }
 
   async addBackup(filename: string, text: string): Promise<void> {
@@ -409,10 +404,6 @@ export class Store {
       (await this.#tx('backups', 'readonly')).openCursor(null, 'prev')
     )
     return (cursor?.value as Backup | undefined) ?? undefined
-  }
-
-  async getBackup(backupID: number): Promise<Backup | undefined> {
-    return await done((await this.#tx('backups', 'readonly')).get(backupID))
   }
 
   async #tx(
@@ -452,14 +443,14 @@ export function pickFile(
 }
 
 /** the keys whose value next replaces, not one it kept from prev. */
-function readChangedKeys(
+export function readChangedKeys(
   prev: Readonly<StoredValues>,
   next: Readonly<StoredValues>
 ): (keyof StoredValues)[] {
   return storedKeys.filter(key => key !== 'picked' && prev[key] !== next[key])
 }
 
-function storeName(key: keyof StoredValues): 'local' | 'session' {
+export function storeName(key: keyof StoredValues): 'local' | 'session' {
   return storedKinds[key] === 'Session' ? 'session' : 'local'
 }
 

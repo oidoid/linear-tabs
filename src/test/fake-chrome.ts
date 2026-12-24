@@ -11,12 +11,16 @@ export class FakeChrome {
   readonly windows: FakeWindows
   readonly tabGroups: FakeTabGroups
   readonly tabs: FakeTabs
+  readonly extension: {isAllowedFileSchemeAccess: () => Promise<boolean>}
 
   constructor(fake: FakeBrowser) {
     const calls = new Calls(fake, this.touched)
     this.windows = new FakeWindows(calls)
     this.tabGroups = new FakeTabGroups(calls)
     this.tabs = new FakeTabs(calls)
+    this.extension = {
+      isAllowedFileSchemeAccess: async () => await fake.opensFileURLs()
+    }
   }
 
   /** this, as the `browser` global ChromeStrip reads. */

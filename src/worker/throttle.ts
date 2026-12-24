@@ -1,5 +1,3 @@
-import type {Store} from './store.ts'
-
 /**
  * quiet time after the last change before a write, so a burst makes one write.
  */
@@ -24,44 +22,31 @@ export const winCloseHoldMillis: number = 2_000
 
 /**
  * decides when browser changes are written to the file: told of each change,
- * flush, and write, it calls flush when one is due. it owns the write timer
- * and the stored `dirty`, `lastEventAt`, and `lastWriteAt`, which outlive a
- * stopped worker.
+ * flush, and write, it calls flush when one is due. all in memory, since a new
+ * worker looks for a change a stopped one left (see `Sync.resume()`).
  */
 export class Throttle {
-  /**
-   * browser changes seen. read before a snapshot and passed to `onSynced()`,
-   * so a change landing after the snapshot stays pending. in memory, since a
-   * snapshot and its write share a worker.
-   */
-  changes: number = 0
-  readonly #store: Pick<Store, 'getSession' | 'setSession'>
   readonly #flush: () => Promise<void>
   #timer: ReturnType<typeof setTimeout> | undefined
   /**
-   * the first change since the last flush, in epoch millis, even a flush that
-   * wrote nothing, eg while a question waits: otherwise every later change
-   * would flush at once. in memory, since a restarted worker's pending change
-   * is already past its quiet time.
+   * the first and last changes since the last flush began, in epoch millis,
+   * whether or not that wrote, eg while a question waits: otherwise every later
+   * change would flush at once.
    */
   #firstEventAt: number | undefined
-  /**
-   * when writes may go on after a window closed, in epoch millis. in memory,
-   * since the worker outlives the wait.
-   */
+  #lastEventAt: number | undefined
+  /** when the next write may come after the last, in epoch millis. */
+  #nextWriteAt: number = 0
+  /** when writes may go on after a window closed, in epoch millis. */
   #heldUntil: number = 0
 
-  constructor(
-    store: Pick<Store, 'getSession' | 'setSession'>,
-    flush: () => Promise<void>
-  ) {
-    this.#store = store
+  constructor(flush: () => Promise<void>) {
     this.#flush = flush
   }
 
-  /** whether a browser change waits to be written. */
-  async isDirty(): Promise<boolean> {
-    return (await this.#store.getSession('dirty')) === true
+  /** whether a browser change waits for a flush. */
+  isDirty(): boolean {
+    return this.#lastEventAt != null
   }
 
   /** a window is closing, perhaps the first of a quit: holds every write. */
@@ -76,10 +61,8 @@ export class Throttle {
 
   /** a browser change to write. */
   async onChange(): Promise<void> {
-    this.changes++
-    this.#firstEventAt ??= Date.now()
-    await this.#store.setSession('dirty', true)
-    await this.#store.setSession('lastEventAt', Date.now())
+    this.#lastEventAt = Date.now()
+    this.#firstEventAt ??= this.#lastEventAt
     await this.schedule()
   }
 
@@ -90,47 +73,34 @@ export class Throttle {
    */
   async onFocusLost(): Promise<void> {
     if (this.isHeld()) return await this.schedule()
-    if ((await this.#readLastEventAt()) != null) await this.#flush()
+    if (this.isDirty()) await this.#flush()
   }
 
-  /** a flush began, whether or not it writes. */
+  /** a flush began, which any change from now on may have missed. */
   onFlush(): void {
     clearTimeout(this.#timer)
-    this.#timer = undefined
     this.#firstEventAt = undefined
+    this.#lastEventAt = undefined
   }
 
   /** the file was just written. */
-  async onWrite(): Promise<void> {
-    await this.#store.setSession('lastWriteAt', Date.now())
+  onWrite(): void {
+    this.#nextWriteAt = Date.now() + minWriteGapMillis
   }
 
   /**
-   * the file and browser agree as of a snapshot, changes being the count read
-   * before it. a later change stays pending, and its scheduled flush writes it.
-   */
-  async onSynced(changes: number): Promise<void> {
-    if (changes !== this.changes) return
-    this.#firstEventAt = undefined
-    await this.#store.setSession('dirty', false)
-    await this.#store.setSession('lastEventAt', undefined)
-  }
-
-  /**
-   * flushes a pending change, eg one a stopped worker left, now if it's due,
-   * or on a timer that replaces any earlier one.
+   * flushes a pending change now if it's due, or on a timer that replaces any
+   * earlier one.
    */
   async schedule(): Promise<void> {
+    if (this.#lastEventAt == null) return
     const now = Date.now()
-    const lastWriteAt = await this.#store.getSession('lastWriteAt')
-    const lastEventAt = await this.#readLastEventAt()
-    if (lastEventAt == null) return
     const at = Math.max(
       Math.min(
-        lastEventAt + debounceMillis,
-        (this.#firstEventAt ?? lastEventAt) + maxWaitMillis
+        this.#lastEventAt + debounceMillis,
+        (this.#firstEventAt ?? this.#lastEventAt) + maxWaitMillis
       ),
-      (lastWriteAt ?? -Infinity) + minWriteGapMillis,
+      this.#nextWriteAt,
       this.#heldUntil
     )
     if (at <= now) return await this.#flush()
@@ -138,12 +108,5 @@ export class Throttle {
     // scheduled again rather than flushed, since a write finishing meanwhile
     // moves the time.
     this.#timer = setTimeout(() => void this.schedule(), at - now)
-  }
-
-  /** the last change still to write, if any. */
-  async #readLastEventAt(): Promise<number | undefined> {
-    return (await this.isDirty())
-      ? await this.#store.getSession('lastEventAt')
-      : undefined
   }
 }

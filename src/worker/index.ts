@@ -1,6 +1,7 @@
 // the worker's entrypoint: every listener is registered here, synchronously,
 // so Chromium can wake the worker for them.
 import {ChromeStrip} from './browser-state.ts'
+import type {Reask} from './decide.ts'
 import {
   hasAccess,
   readFileChanged,
@@ -12,10 +13,11 @@ import {FocusPoll, readFocusedWinID} from './focus-poll.ts'
 import type {Msg} from './msgs.ts'
 import {isMsg, sendMsg} from './msgs.ts'
 import {badgeText} from './notify.ts'
+import type {StartKind} from './start.ts'
 import {startKind} from './start.ts'
 import {Store} from './store.ts'
 import type {Status} from './store.ts'
-import type {Reask, SyncFile} from './sync.ts'
+import type {SyncFile} from './sync.ts'
 import {Sync} from './sync.ts'
 import {findLostTab, winTypes, WinWatch} from './windows.ts'
 
@@ -52,16 +54,12 @@ const winWatch: WinWatch = new WinWatch({
   onWinRemoved: async winID => await sync.onWinRemoved(winID)
 })
 
-// tab IDs are valid for one browser session, so the session store is too.
-browser.runtime.onStartup.addListener(
-  fire(async () => await sync.start('Startup', store.clearSession()))
-)
+browser.runtime.onStartup.addListener(fire(async () => await start('Startup')))
 // a reload, by Update in chrome://extensions or Chromium updating the
 // extension, is an onInstalled 'update'; a browser update reports at startup.
 browser.runtime.onInstalled.addListener(
   fire(
-    async (details: {reason: string}) =>
-      await sync.start(startKind(details.reason), store.clearSession())
+    async (details: {reason: string}) => await start(startKind(details.reason))
   )
 )
 
@@ -165,6 +163,11 @@ setTimeout(
   resumeDelayMillis
 )
 
+/** tab IDs are valid for one browser session, so the session store is too. */
+async function start(kind: StartKind): Promise<void> {
+  await sync.start(kind, store.clearSession(kind))
+}
+
 async function onMsg(msg: Readonly<Msg>): Promise<void> {
   switch (msg.type) {
     case 'Picked':
@@ -172,15 +175,13 @@ async function onMsg(msg: Readonly<Msg>): Promise<void> {
     case 'Regranted':
       return await sync.regranted()
     case 'Unlink':
-      await sync.unlinkFile()
-      return await refreshPages()
+      return await sync.unlinkFile()
     case 'Read':
       return await sync.read()
     case 'Write':
       return await sync.write()
     case 'EndManualSync':
-      await sync.endManualSync()
-      return await refreshPages()
+      return await sync.endManualSync()
     case 'Restore':
       return await sync.restore(msg.backupID)
     case 'ClearBackups':
@@ -189,6 +190,7 @@ async function onMsg(msg: Readonly<Msg>): Promise<void> {
       return await sync.showQuestion()
     case 'ConfirmAnswer':
       await sync.answer(msg.key, msg.ok)
+      // one ignored stores nothing, so its page wouldn't hear otherwise.
       return await refreshPages()
     case 'Status':
       return
@@ -203,14 +205,13 @@ async function openFile(): Promise<SyncFile | undefined> {
     hasAccess: async () => await hasAccess(handle),
     readChanged: async stamp => await readFileChanged(handle, stamp),
     readText: async () => await readFileText(handle),
-    writeText: async text => await writeFileText(handle, text)
+    writeText: async (text, over) => await writeFileText(handle, text, over)
   }
 }
 
 async function showStatus(stat: Readonly<Status>): Promise<void> {
   await browser.action.setBadgeText({text: badgeText(stat)})
   await browser.action.setBadgeBackgroundColor({color: '#c5221f'})
-  await sendMsg({type: 'Status', status: stat})
 }
 
 /**
@@ -236,7 +237,6 @@ async function openPrompt(): Promise<number | undefined> {
     width: 520,
     height: 560
   })
-  await refreshPages()
   return win?.id
 }
 
@@ -251,6 +251,5 @@ async function showPrompt(winID: number, reask: Reask): Promise<boolean> {
     // no window with this ID: closed.
     return false
   }
-  await refreshPages()
   return true
 }
