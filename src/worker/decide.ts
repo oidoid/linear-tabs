@@ -18,6 +18,7 @@ import {isNewTab} from '../core/url.ts'
 import {ClosedComments} from './closed-comments.ts'
 import {confirmScope} from './confirm-scope.ts'
 import type {FileText} from './file.ts'
+import {fingerprint} from './file.ts'
 import type {
   Approval,
   Backup,
@@ -357,6 +358,7 @@ function agree(state: Readonly<State>, version: Readonly<FileText>): State {
     ...state,
     stamp: version.stamp,
     rawBase: version.text,
+    writing: undefined,
     firstApplyPending: undefined,
     paused: undefined,
     // used up: the same text later, eg by undo, is a new edit, so it asks.
@@ -779,13 +781,13 @@ function onLooked(
     return {state: {...state, status: lost}}
   }
   const read: ReadLook = {...look, file}
-  if (isNewPick(given)) return pick(given, read)
-  let state = given
+  let state = recallWrite(given, file)
+  if (isNewPick(state)) return pick(state, read)
   if (status?.filename == null) {
     // access is back, so its error goes.
     const problems = withoutLostAccess(file.name, status?.problems ?? [])
     const known = {...notSynced(given, problems), filename: file.name}
-    state = {...given, status: known}
+    state = {...state, status: known}
   }
   switch (job.type) {
     case 'Change':
@@ -895,7 +897,13 @@ function pick(given: Readonly<State>, look: Readonly<ReadLook>): Next {
     if (next.effect?.type !== 'Write') return next
     // if it changes first, it's looked at again as just picked.
     const {firstApplyPending, stamp, status, syncedHash} = given
-    const undo = {firstApplyPending, stamp, status, syncedHash}
+    const undo = {
+      ...next.effect.undo,
+      firstApplyPending,
+      stamp,
+      status,
+      syncedHash
+    }
     return {...next, effect: {...next.effect, undo}}
   }
   // nothing syncs until Read File… or Write File… (readme: Manual Sync).
@@ -1102,6 +1110,24 @@ function readRefusedURLs(ops: readonly Op[], look: Readonly<Look>): string[] {
     .filter(url => url.startsWith('file:'))
 }
 
+/**
+ * settles a write a stopped worker began, or one that failed: if the file holds
+ * its text, both sides had that, so it's no edit of yours. if not, it never
+ * landed, or you saved since, and the file counts as it would have. with no
+ * base, eg at a browser start, there's still none (see `toFile()`).
+ */
+function recallWrite(state: Readonly<State>, file: Readonly<FileLook>): State {
+  const {rawBase, writing} = state
+  if (writing == null) return state
+  const settled = {...state, writing: undefined}
+  if (fingerprint(file.text) !== writing) return settled
+  return {
+    ...settled,
+    rawBase: rawBase == null ? undefined : file.text,
+    syncedHash: file.stamp.hash
+  }
+}
+
 /** asks to make the file and browser a backup's, whatever they hold now. */
 function restore(
   state: Readonly<State>,
@@ -1166,8 +1192,8 @@ function resume(given: Readonly<State>, look: Readonly<Look>): Next {
     !!status?.problems.some(problem => problem.type === 'FileURL')
   const state: State = {
     ...given,
-    // no start event clears the session when the extension is re-enabled, even
-    // past a browser restart, so tab IDs may now be other tabs'.
+    // no start event clears the session when the extension is re-enabled, so
+    // tabs may have changed pages, or their IDs may be other tabs' after a crash.
     ...(urlsByTabID &&
       forgetStaleTabs(
         {commentsByTabID: commentsByTabID ?? new Map(), urlsByTabID},
@@ -1329,7 +1355,12 @@ function toFile(
   return {
     // nor is this version until it's written, so if that fails after a read, the
     // next poll tries again.
-    state: {...state, rawBase: given.rawBase, stamp: given.stamp},
+    state: {
+      ...state,
+      rawBase: given.rawBase,
+      stamp: given.stamp,
+      writing: fingerprint(text)
+    },
     effect: {
       type: 'Write',
       job,
@@ -1340,6 +1371,7 @@ function toFile(
       undo: {
         // or it'd ask the same again, in a window whose buttons are off.
         approval: given.approval,
+        writing: undefined,
         ...(job.type === 'EndManualSync' && {manualSyncOnly: true})
       }
     }

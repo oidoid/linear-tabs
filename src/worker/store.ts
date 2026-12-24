@@ -68,6 +68,12 @@ export type LocalValues = {
    */
   syncedHash: string
   /**
+   * `fingerprint()` of the text being written to the file, stored before the
+   * write begins and until the file is next looked at. a worker stopped before
+   * storing that it wrote leaves it, so the next knows the text isn't your edit.
+   */
+  writing: number
+  /**
    * the options page's don't ask before a file edit opens or closes more than
    * 10 tabs or a window; off unless true.
    */
@@ -229,6 +235,7 @@ const storedKinds: {
   stamp: 'Link',
   rawBase: 'Link',
   syncedHash: 'Link',
+  writing: 'Link',
   dontAskBigApplies: 'Setting',
   firstApplyPending: 'Link',
   disableBackups: 'Setting',
