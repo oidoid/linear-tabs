@@ -1,12 +1,16 @@
 import type {Anchor, GroupRef, NewRef, Op, TabRef, WinRef} from './diff.ts'
 import {diff} from './diff.ts'
 import {withURLs} from './match.ts'
-import type {Doc, Snap, TabStrip} from './model.ts'
+import type {Doc, Snap, Tab, TabStrip} from './model.ts'
 import {isNewTab} from './url.ts'
 
 export type OpFailure = {op: Op; msg: string}
 
 export type Applied = {
+  /** the doc, less any tab closed by hand meanwhile, which stays closed. */
+  doc: Doc
+  /** the browser after the last pass, which failures and doc are judged by. */
+  snap: Snap
   failures: OpFailure[]
   /**
    * the URL each tab stands for, by tab ID: the file's for one this opened,
@@ -32,20 +36,17 @@ const retryDelayMillis: number = 200
  * none, each op still left once the passes are spent, so a browser that
  * never matches is never taken for synced. a tab whose URL changes meanwhile,
  * eg by a redirect, still counts as the one it was, so it isn't opened again.
- * start is the browser the doc was made for, so a tab opened since is spared.
+ * start is the browser the doc was made for: a tab opened, closed, or sent to
+ * another page by hand since stays so, and the next write tells the file.
  */
 export async function apply(
   doc: Readonly<Doc>,
   strip: Readonly<TabStrip>,
   start: Readonly<Snap>
 ): Promise<Applied> {
-  const urlsByTabID = new Map(
-    start.wins.flatMap(win => win.tabs.map(tab => [tab.id, tab.url] as const))
-  )
+  const urlsByTabID = new Map(readURLs(start))
   let ops = diff(start, doc)
-  // later passes close only tabs the first meant to: a tab the user opens
-  // meanwhile, eg by Ctrl+T, was never asked about, so it stays, and the
-  // next write adds it to the file.
+  // the tabs the first pass means to close: only those were asked about.
   const closable = new Set(
     ops.flatMap(op =>
       op.type === 'CloseTabs'
@@ -53,9 +54,29 @@ export async function apply(
         : []
     )
   )
-  const plan = async (): Promise<Op[]> => {
-    const snap = withURLs(await strip.querySnap(), urlsByTabID)
-    return diff(snap, doc).flatMap((op): Op[] => {
+  let kept: Doc = doc
+  let snap: Snap = start
+  let failures: OpFailure[] = []
+  for (let pass = 1; ops.length; pass++) {
+    if (pass > maxPasses) {
+      if (failures.length) break
+      const msg = `still doesn't match the file after ${maxPasses} tries`
+      failures = ops.map(op => ({op, msg}))
+      break
+    }
+    failures = await execute(ops, strip, urlsByTabID)
+    if (failures.length && pass < maxPasses)
+      await new Promise(resolve => setTimeout(resolve, retryDelayMillis))
+    snap = await strip.querySnap()
+    const urls = new Map(readURLs(snap))
+    for (const tabID of closable)
+      if (urls.has(tabID) && urls.get(tabID) !== urlsByTabID.get(tabID))
+        closable.delete(tabID)
+    const closed = [...urlsByTabID]
+      .filter(([tabID]) => !urls.has(tabID) && !closable.has(tabID))
+      .map(([, url]) => url)
+    kept = withoutTabs(doc, closed)
+    ops = diff(withURLs(snap, urlsByTabID), kept).flatMap((op): Op[] => {
       if (op.type !== 'CloseTabs') return [op]
       const tabs = op.tabs.filter(
         tab => typeof tab !== 'number' || closable.has(tab)
@@ -63,22 +84,12 @@ export async function apply(
       return tabs.length ? [{...op, tabs}] : []
     })
   }
-  let failures: OpFailure[] = []
-  for (let pass = 0; pass < maxPasses; pass++) {
-    if (pass) {
-      if (failures.length)
-        await new Promise(resolve => setTimeout(resolve, retryDelayMillis))
-      ops = await plan()
-    }
-    if (!ops.length) return {failures: [], urlsByTabID}
-    failures = await execute(ops, strip, urlsByTabID)
+  return {
+    doc: kept,
+    snap,
+    failures: ops.length ? failures : [],
+    urlsByTabID
   }
-  if (!failures.length)
-    failures = (await plan()).map(op => ({
-      op,
-      msg: `still doesn't match the file after ${maxPasses} tries`
-    }))
-  return {failures, urlsByTabID}
 }
 
 /**
@@ -182,8 +193,17 @@ async function runOp(
     }
     case 'SetGroupTitle':
       return await strip.setGroupTitle(id(op.group), op.title)
-    case 'CloseTabs':
-      return await strip.closeTabs(op.tabs.map(id))
+    case 'CloseTabs': {
+      // a tab sent to another page since is new, so it stays.
+      const {wins} = await strip.querySnap()
+      const tabs = wins.flatMap(win => win.tabs)
+      return await strip.closeTabs(
+        op.tabs.map(id).filter(tabID => {
+          const url = tabs.find(tab => tab.id === tabID)?.url
+          return url != null && url === (urlsByTabID.get(tabID) ?? url)
+        })
+      )
+    }
   }
 }
 
@@ -211,4 +231,35 @@ async function readAnchorIndex(
  */
 function openURL(url: string): string | undefined {
   return isNewTab(url) ? undefined : url
+}
+
+function readURLs(snap: Readonly<Snap>): [tabID: number, url: string][] {
+  return snap.wins.flatMap(win => win.tabs.map(tab => [tab.id, tab.url]))
+}
+
+/** the doc less one tab for each URL. */
+function withoutTabs(doc: Readonly<Doc>, urls: readonly string[]): Doc {
+  const left = [...urls]
+  const keeps = (tab: Readonly<Tab>): boolean => {
+    const at = left.indexOf(tab.url)
+    if (at >= 0) left.splice(at, 1)
+    return at < 0
+  }
+  return {
+    ...doc,
+    wins: doc.wins
+      .map(win => ({
+        ...win,
+        nodes: win.nodes
+          .map(node =>
+            node.type === 'Tab'
+              ? node
+              : {...node, tabs: node.tabs.filter(tab => keeps(tab))}
+          )
+          .filter(node =>
+            node.type === 'Tab' ? keeps(node) : node.tabs.length
+          )
+      }))
+      .filter(win => win.nodes.length)
+  }
 }

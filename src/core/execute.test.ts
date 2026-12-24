@@ -4,6 +4,7 @@ import {FakeBrowser} from '../test/fake-browser.ts'
 import {apply} from './execute.ts'
 import type {Doc} from './model.ts'
 import {parse} from './parse.ts'
+import {serialize} from './serialize.ts'
 
 /** what Chromium says while the user drags a tab. */
 const dragging: string =
@@ -221,4 +222,56 @@ test("execute: a tab opened since the doc was made isn't closed", async () => {
   await browser.createTab(browser.wins[0]!.id, 'https://user/')
   await apply(read('https://a/\n'), browser, start)
   expect(await urls(browser)).toStrictEqual(['https://a/', 'https://user/'])
+})
+
+test('execute: a tab sent to another page while the edit that closes it applies stays', async () => {
+  const browser = FakeBrowser.of(tabs`
+    https://a/
+    https://b/
+    `)
+  const createTab = browser.createTab.bind(browser)
+  browser.createTab = async (winID, url) => {
+    browser.wins[0]!.tabs[0]!.url = 'https://user/'
+    return await createTab(winID, url)
+  }
+  const {failures} = await apply(
+    read(tabs`
+      https://b/
+      https://c/
+      `),
+    browser,
+    await browser.querySnap()
+  )
+  expect(failures).toStrictEqual([])
+  expect(browser.closed).toStrictEqual([])
+  expect(await urls(browser)).toContain('https://user/')
+})
+
+test('execute: a tab closed by hand while an edit applies stays closed', async () => {
+  const browser = FakeBrowser.of(tabs`
+    https://a/
+    https://b/
+    `)
+  const createTab = browser.createTab.bind(browser)
+  browser.createTab = async (winID, url) => {
+    browser.createTab = createTab
+    await browser.closeTabs([browser.wins[0]!.tabs[0]!.id])
+    return await createTab(winID, url)
+  }
+  const {doc, failures} = await apply(
+    read(tabs`
+      https://a/
+      https://b/
+      https://c/
+      `),
+    browser,
+    await browser.querySnap()
+  )
+  expect(failures).toStrictEqual([])
+  expect(await urls(browser)).toStrictEqual(['https://b/', 'https://c/'])
+  // or the next write would leave its line in the file.
+  expect(serialize(doc)).toBe(tabs`
+    https://b/
+    https://c/
+    `)
 })
