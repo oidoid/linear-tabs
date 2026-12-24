@@ -110,10 +110,6 @@ export class FocusPoll {
         this.#last = undefined
         while (await this.tick()) await this.#deps.sleep(focusPollMillis)
       }
-    } catch (err) {
-      // from autoSyncFile(): whether to poll is unknown, so polling stops
-      // until the next run(), at the latest when the worker starts again.
-      this.#deps.reportError(err)
     } finally {
       this.#running = false
     }
@@ -122,11 +118,17 @@ export class FocusPoll {
   /**
    * one poll, while sync runs on its own: a focus change works as the event
    * does; otherwise, with Chromium focused, the file is checked. returns
-   * whether sync runs on its own, so polling goes on. a failed focus query or
-   * check is reported, and polling goes on.
+   * whether sync runs on its own, so polling goes on. a failed find, focus query,
+   * or check is reported, and polling goes on, since the error may pass.
    */
   async tick(): Promise<boolean> {
-    const file = await this.#findFile()
+    let file: SyncFile | undefined
+    try {
+      file = await this.#findFile()
+    } catch (err) {
+      this.#deps.reportError(err)
+      return true
+    }
     if (!file) return false
     await this.#lock.run(async () => {
       try {

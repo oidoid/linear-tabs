@@ -14,6 +14,11 @@ export class FakeIDB {
   readonly transactions: string[] = []
   /** the next transaction aborts, as when the disk is full. */
   failsNext: boolean = false
+  /**
+   * the error reading a value fails with, by key or backup ID, until it's
+   * stored again or deleted: `NotReadableError` for one Chromium lost.
+   */
+  readonly unreadable: Map<string | number, string> = new Map()
   #nextBackupID: number = 1
 
   constructor() {
@@ -35,6 +40,7 @@ export class FakeIDB {
     const fails = this.failsNext
     this.failsNext = false
     let isOver = false
+    let hasFailed = false
     const end = (type: 'abort' | 'complete'): void => {
       if (isOver) return
       isOver = true
@@ -42,9 +48,26 @@ export class FakeIDB {
         for (const [name, vals] of before) this.stores.set(name, vals)
       tx.dispatchEvent(new Event(type))
     }
-    const request = (result: unknown): EventTarget => {
+    const request = (result: unknown, error?: DOMException): EventTarget => {
       if (isOver) throw new DOMException('over', 'TransactionInactiveError')
-      return succeed(result)
+      const req = Object.assign(new EventTarget(), {result, error})
+      // after its caller listens.
+      queueMicrotask(() => {
+        if (isOver) req.error = new DOMException('aborted', 'AbortError')
+        if (!req.error) return void req.dispatchEvent(new Event('success'))
+        hasFailed = true
+        // aborts the rest unless it's handled.
+        const ev = new Event('error', {cancelable: true})
+        if (req.dispatchEvent(ev)) end('abort')
+      })
+      return req
+    }
+    const read = (key: string | number, result: unknown): EventTarget => {
+      const name = this.unreadable.get(key)
+      return request(
+        result,
+        name == null ? undefined : new DOMException(`can't read ${key}`, name)
+      )
     }
     const tx = Object.assign(new EventTarget(), {
       error: fails ? new DOMException('full', 'QuotaExceededError') : null,
@@ -53,29 +76,33 @@ export class FakeIDB {
         const store = this.stores.get(name)!
         const put = (val: unknown, key: string | number): EventTarget => {
           this.puts.push(clone(val))
+          this.unreadable.delete(key)
           return request(void store.set(key, clone(val)))
         }
         return {
           transaction: tx,
-          get: (key: string) => request(clone(store.get(key))),
+          get: (key: string | number) => read(key, clone(store.get(key))),
           put,
           add: (val: object) => {
             const id = this.#nextBackupID++
             return put({...val, id}, id)
           },
-          getAll: () => request([...store.values()].map(clone)),
           getAllKeys: () => request([...store.keys()]),
           openCursor: () => {
-            const last = [...store.values()].at(-1)
-            return request(last == null ? null : {value: clone(last)})
+            const [key, val] = [...store].at(-1) ?? []
+            return key == null ? request(null) : read(key, {value: clone(val)})
           },
-          delete: (key: string | number) => request(void store.delete(key)),
+          delete: (key: string | number) => {
+            this.unreadable.delete(key)
+            return request(void store.delete(key))
+          },
           clear: () => request(void store.clear())
         }
       }
     })
-    // once its requests, and any made as they succeed, have.
-    setTimeout(() => end(fails ? 'abort' : 'complete'))
+    // once its requests, and any made as they succeed, have. Chromium never
+    // commits one with a failed read, even a handled one.
+    setTimeout(() => end(fails || hasFailed ? 'abort' : 'complete'))
     return tx
   }
 }
@@ -83,11 +110,4 @@ export class FakeIDB {
 /** a copy, as IndexedDB stores, but for a file handle, which stays itself. */
 function clone(val: unknown): unknown {
   return val instanceof FakeHandle ? val : structuredClone(val)
-}
-
-/** a request that succeeds with the result after its caller listens. */
-function succeed(result: unknown): EventTarget {
-  const req = Object.assign(new EventTarget(), {result})
-  queueMicrotask(() => req.dispatchEvent(new Event('success')))
-  return req
 }

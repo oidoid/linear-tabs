@@ -355,6 +355,36 @@ test('sync: a read caught mid-save, eg a truncated file, closes nothing; the fin
   expect(env.urls()).toStrictEqual(['https://a/', 'https://b/', 'https://c/'])
 })
 
+test("sync: an error that can't be stored shows on the badge until a sync works", async () => {
+  const env = await newSyncedEnv(strip`a`)
+  const update = env.store.update.bind(env.store)
+  env.store.update = async () => await Promise.reject(Error('disk full'))
+  await env.open('https://b/')
+  await rejection(env.sync.flush())
+  expect(badgeText(env.status())).toBe('!')
+  // shown once, though it still fails.
+  const {length} = env.reported
+  await rejection(env.sync.flush())
+  await rejection(env.sync.autoSyncFile())
+  expect(env.reported).toHaveLength(length)
+  env.store.update = update
+  // checking the file isn't enough, with the tab still to write.
+  await env.sync.readFromFile('IfChanged')
+  expect(badgeText(env.status())).toBe('!')
+  // a poll tries the change that failed again.
+  await env.sync.autoSyncFile()
+  expect(badgeText(env.status())).toBe('')
+  expect(env.file.text).toBe(strip`a +b`)
+})
+
+test("sync: a new worker clears the last one's error", async () => {
+  // where nothing else would, since a new worker stores nothing.
+  const env = await newManualSyncEnv(strip`a`)
+  const {length} = env.reported
+  await env.restartWorker().resume()
+  expect(env.reported.slice(length).map(badgeText)).toStrictEqual([''])
+})
+
 test('sync: a failed status report never stops later syncs', async () => {
   const env = await newSyncedEnv(strip`a`)
   // eg an IndexedDB quota error saving the status.
@@ -467,7 +497,7 @@ test('sync: a save caught half-written is re-read, and never pauses or reports',
     `)
   env.file.editAfterRead(strip`a work:b`)
   await env.sync.readFromFile('Force')
-  expect(env.reported.flatMap(stat => stat.problems)).toStrictEqual([])
+  expect(env.reported.flatMap(stat => stat?.problems)).toStrictEqual([])
   expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
 })
 
@@ -545,7 +575,7 @@ test('sync: a tab that fails to open is an error on the badge, and its line stay
   expect(env.problems()).toStrictEqual([
     'Failure CreateTab https://bad/: blocked'
   ])
-  expect(badgeText(env.status()!)).toBe('1')
+  expect(badgeText(env.status())).toBe('1')
   expect(env.file.text).toBe(tabs`
     https://a/ A
     https://bad/ Bad
@@ -561,7 +591,7 @@ test("sync: a browser that never matches the file is an error on the badge, and 
   expect(env.problems()).toStrictEqual([
     "Failure SetGroupTitle: still doesn't match the file after 3 tries"
   ])
-  expect(badgeText(env.status()!)).toBe('1')
+  expect(badgeText(env.status())).toBe('1')
   expect(env.file.text).toBe(strip`a Work:b`)
   expect(env.file.writes).toBe(0)
 })
@@ -1206,7 +1236,7 @@ test('sync: lost file access shows no file, badges the problem, and touches noth
   // the handle stays, so Open File… can ask to allow it again.
   expect(env.isLinked()).toBe(true)
   expect(env.status()?.filename).toBeUndefined()
-  expect(badgeText(env.status()!)).toBe('1')
+  expect(badgeText(env.status())).toBe('1')
   expect(env.urls()).toStrictEqual(['https://a/'])
   expect(env.file.text).toBe(strip`b`)
   expect(env.file.writes).toBe(0)
@@ -1214,7 +1244,7 @@ test('sync: lost file access shows no file, badges the problem, and touches noth
   await env.sync.readFromFile('Force')
   expect(env.urls()).toStrictEqual(['https://b/'])
   expect(env.status()?.filename).toBe('linear.tabs')
-  expect(badgeText(env.status()!)).toBe('')
+  expect(badgeText(env.status())).toBe('')
 })
 
 test('sync: Clear Backups… with none saved asks nothing', async () => {
@@ -2171,7 +2201,7 @@ test('manual sync: Open File… allowing access again after a restart clears the
   const {writes} = env.file
   env.file.access = false
   await env.startBrowser()
-  expect(badgeText(env.status()!)).toBe('1')
+  expect(badgeText(env.status())).toBe('1')
   // refused again: the error still applies.
   await env.sync.regranted()
   expect(env.problems()).toStrictEqual([lostAccess])
@@ -4561,7 +4591,7 @@ test('unlinkFile(): Unlink File forgets the file with no badge, keeping the file
       `
   )
   await env.sync.readFromFile('Force')
-  expect(badgeText(env.status()!)).toBe('1') // a parse error.
+  expect(badgeText(env.status())).toBe('1') // a parse error.
   env.backups.push('https://old/ Old\n')
   env.local.set('manualSyncOnly', false)
   await env.sync.unlinkFile()
@@ -4571,7 +4601,7 @@ test('unlinkFile(): Unlink File forgets the file with no badge, keeping the file
     lastSyncAt: undefined,
     problems: []
   })
-  expect(badgeText(env.status()!)).toBe('')
+  expect(badgeText(env.status())).toBe('')
   expect(env.backups).toStrictEqual(['https://old/ Old\n'])
   expect(env.local.get('dontAskBigApplies')).toBe(true)
   expect(env.local.has('manualSyncOnly')).toBe(true)
@@ -4608,7 +4638,7 @@ test("unlinkFile(): storage after Unlink File is a fresh install's, plus backups
   expect(env.session).toStrictEqual(new Map())
   expect(env.backups).toStrictEqual(backups)
   // the badge clears.
-  expect(badgeText(env.status()!)).toBe('')
+  expect(badgeText(env.status())).toBe('')
 })
 
 test("merge: a tab closed in the browser but commented in the file reopens, and the browser's side goes to a backup", async () => {

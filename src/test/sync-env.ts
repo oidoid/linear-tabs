@@ -305,7 +305,7 @@ export class Env {
   /** each `browser.*` call that reached a private window, tab, or tab group. */
   readonly touched: string[] = []
   /** every status reported, oldest first. */
-  readonly reported: Status[] = []
+  readonly reported: (Status | undefined)[] = []
   /**
    * the window `getLastFocused()` reports focused, or -1 for another app:
    * what the poll sees, whatever Chromium reports.

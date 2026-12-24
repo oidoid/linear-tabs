@@ -5,7 +5,8 @@ import {readUsableName} from '../../worker/file.ts'
 import {fire} from '../../worker/fire.ts'
 import type {Msg} from '../../worker/msgs.ts'
 import {isMsg, sendMsg} from '../../worker/msgs.ts'
-import type {Backup, Problem, Status} from '../../worker/store.ts'
+import {unstoredBadge} from '../../worker/notify.ts'
+import type {Backup, Problem} from '../../worker/store.ts'
 import {Store} from '../../worker/store.ts'
 import {
   buttonTitles,
@@ -17,7 +18,8 @@ import {
   formatFileStatus,
   formatRestoreButton,
   formatSize,
-  statusNodes
+  statusNodes,
+  unstoredMsg
 } from '../format.ts'
 import {backupDiffLines} from './backup-diff.ts'
 import {unlessCancelled} from './cancel.ts'
@@ -156,7 +158,7 @@ byID('show-question').addEventListener(
 browser.runtime.onMessage.addListener((msg: unknown) => {
   if (!isMsg(msg) || msg.type !== 'Status') return
   void renderWaiting()
-  void render()
+  fire(render)()
 })
 try {
   await Promise.all([renderWaiting(), render()])
@@ -245,6 +247,15 @@ async function renderWaiting(): Promise<void> {
 }
 
 async function render(): Promise<void> {
+  try {
+    await renderStored()
+  } catch (err) {
+    renderErrors([{type: 'Failure', msg: unstoredMsg}])
+    throw err
+  }
+}
+
+async function renderStored(): Promise<void> {
   const [
     handle,
     stat,
@@ -254,7 +265,8 @@ async function render(): Promise<void> {
     backupsDisabled,
     manualSyncSetting,
     opensFileURLs,
-    paused
+    paused,
+    badge
   ] = await Promise.all([
     held.read(),
     store.getLocal('status'),
@@ -264,8 +276,15 @@ async function render(): Promise<void> {
     store.getLocal('disableBackups'),
     store.getLocal('manualSyncOnly'),
     browser.extension.isAllowedFileSchemeAccess(),
-    store.getLocal('paused')
+    store.getLocal('paused'),
+    browser.action.getBadgeText({})
   ])
+  const problems: Problem[] = [
+    ...(badge === unstoredBadge
+      ? [{type: 'Failure' as const, msg: unstoredMsg}]
+      : []),
+    ...(stat?.problems ?? [])
+  ]
   const manualSync = manualSyncSetting === true
   // without the grant, nothing syncs until Open File… asks again, so the
   // buttons that need the file disable, but the status still names it, since
@@ -274,7 +293,7 @@ async function render(): Promise<void> {
   const fileStatus = formatFileStatus({
     filename: handle?.name,
     lostAccess: handle != null && filename == null,
-    problems: stat?.problems ?? [],
+    problems,
     paused: paused === true,
     confirming: pendingConfirm != null,
     manualSync,
@@ -293,7 +312,7 @@ async function render(): Promise<void> {
     dontAskBigApplies === true
   byID<HTMLInputElement>('disable-backups').checked = backupsDisabled === true
   byID<HTMLInputElement>('manual-sync-only').checked = manualSync
-  renderErrors(stat)
+  renderErrors(problems)
   const mark = byID('file-urls')
   mark.textContent = opensFileURLs ? '✓' : '✗'
   mark.ariaLabel = opensFileURLs ? 'On' : 'Off'
@@ -454,8 +473,7 @@ function backupDiff(lines: readonly DiffLine[]): HTMLElement {
   return list
 }
 
-function renderErrors(stat: Readonly<Status> | undefined): void {
-  const problems = stat?.problems ?? []
+function renderErrors(problems: readonly Problem[]): void {
   byID('no-errors').hidden = problems.length > 0
   const list = byID('errors')
   list.replaceChildren(

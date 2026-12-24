@@ -48,8 +48,8 @@ export type SyncStore = Pick<
 
 /** badge, open pages, and the prompt window, which shows the pending question. */
 export type SyncUI = {
-  /** on the badge. */
-  showStatus(stat: Status): Promise<void>
+  /** on the badge. none for an error that can't be stored. */
+  showStatus(stat: Status | undefined): Promise<void>
   /** opens a prompt window, and returns its ID. */
   openPrompt(): Promise<number | undefined>
   /**
@@ -104,6 +104,11 @@ export class Sync {
   #hasMetBrowser: boolean = false
   /** the job to run once no window is closing, if it's more than a Change. */
   #heldJob: Job | undefined
+  /**
+   * whether the badge shows an error that couldn't be stored. undefined until
+   * this worker's first sync, since the last one may have left it.
+   */
+  #isUnstored: boolean | undefined
   /**
    * a start waits for Chromium to restore its tabs, then syncs. until then,
    * nothing syncs on its own, so a half-restored browser never overwrites the
@@ -271,8 +276,16 @@ export class Sync {
    * File….
    */
   async autoSyncFile(): Promise<SyncFile | undefined> {
-    const {state} = await this.#store.update(vals => ({state: vals}))
+    let state
+    try {
+      state = (await this.#store.update(vals => ({state: vals}))).state
+    } catch (err) {
+      await this.#showUnstored()
+      throw err
+    }
     this.#stamp = {val: state.stamp}
+    // the store works again, so this tries what failed.
+    if (this.#isUnstored) await this.flush()
     if (state.manualSyncOnly && !manualReadOrigin(state) && !isNewPick(state))
       return
     const file = await this.#openFile()
@@ -459,27 +472,47 @@ export class Sync {
     await this.#lock.run(async () => {
       let ev: SyncEvent | undefined = first
       let isStale = false
+      let stat: Status | undefined
       while (ev) {
         const {type} = ev
         let effect: Effect | undefined
         try {
           const step = await this.#step(ev)
           isStale ||= step.changed.some(key => !tabKeys.has(key))
+          stat = step.stat
           effect = step.effect
           ev = effect && (await this.#perform(effect))
         } catch (err) {
           if (first.type === 'Begin' && isAuto(first.job))
             this.#throttle.onFail()
           // even the error can't be stored.
-          if (type === 'Failed' && !effect) throw err
+          if (type === 'Failed' && !effect) {
+            await this.#showUnstored()
+            throw err
+          }
           const msg = err instanceof Error ? err.message : String(err)
           ev = {type: 'Failed', effect, msg}
         }
+      }
+      // nor while a change that failed waits, though a look at the file works.
+      const isCaughtUp = this.#isUnstored !== false && !this.#throttle.isDirty()
+      if (stat && isCaughtUp) {
+        isStale ||= this.#isUnstored === true
+        this.#isUnstored = false
+        await this.#ui.showStatus(stat)
       }
       // not before, since the prompt page closes once no question waits, as
       // between an answer and asking again.
       if (isStale) await this.#ui.refreshPages()
     })
+  }
+
+  /** shows that something couldn't be read or stored, until a sync works. */
+  async #showUnstored(): Promise<void> {
+    if (this.#isUnstored) return
+    this.#isUnstored = true
+    await this.#ui.showStatus(undefined)
+    await this.#ui.refreshPages()
   }
 
   /**
@@ -499,9 +532,11 @@ export class Sync {
   }
 
   /** decides on an event, stores the decision, and shows its status. */
-  async #step(
-    ev: Readonly<SyncEvent>
-  ): Promise<{changed: (keyof StoredValues)[]; effect?: Effect | undefined}> {
+  async #step(ev: Readonly<SyncEvent>): Promise<{
+    changed: (keyof StoredValues)[]
+    effect: Effect | undefined
+    stat: Status
+  }> {
     // Chromium may have restarted since the last worker with no start event.
     const snap =
       this.#hasMetBrowser || ev.type === 'Failed'
@@ -517,15 +552,13 @@ export class Sync {
     if (snap) this.#hasMetBrowser = true
     this.#closedComments = state.closedComments
     this.#stamp = {val: state.stamp}
-    if (changed.includes('status'))
-      await this.#ui.showStatus(
-        state.status ?? {
-          filename: undefined,
-          lastSyncAt: undefined,
-          problems: []
-        }
-      )
-    return {changed, effect}
+    const stat = state.status ?? {
+      filename: undefined,
+      lastSyncAt: undefined,
+      problems: []
+    }
+    if (changed.includes('status')) await this.#ui.showStatus(stat)
+    return {changed, effect, stat}
   }
 
   /**

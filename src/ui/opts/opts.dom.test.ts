@@ -5,6 +5,7 @@ import {afterEach, expect, test} from 'bun:test'
 import {DOMPage, FakeHandle, PageStore} from '../../test/dom-page.ts'
 import {tabs} from '../../test/examples.ts'
 import type {Status} from '../../worker/store.ts'
+import {unstoredMsg} from '../format.ts'
 
 let page: DOMPage | undefined
 afterEach(() => {
@@ -116,6 +117,26 @@ test('options: a mark says whether file: tabs can open', async () => {
   page.allowsFileURLs = true
   await page.receive({type: 'Status', status: synced()})
   expect([mark.textContent, mark.ariaLabel]).toStrictEqual(['✓', 'On'])
+})
+
+test("options: an error that couldn't be stored shows until the badge clears", async () => {
+  const page = await open({handle: linked().api, status: synced()})
+  page.badge = '!'
+  await page.receive({type: 'Status', status: synced()})
+  expect(page.text('file')).toMatch(/, with the errors below\.$/)
+  expect(page.text('errors')).toBe(unstoredMsg)
+  page.badge = ''
+  await page.receive({type: 'Status', status: synced()})
+  expect(page.text('errors')).toBe('')
+  expect(page.byID('no-errors').hidden).toBe(false)
+})
+
+test("options: an error shows if the page can't read what's stored", async () => {
+  const page = await open({handle: linked().api, status: synced()})
+  page.store.queryBackups = async () => await Promise.reject(Error('failed'))
+  await page.receive({type: 'Status', status: synced()})
+  expect(page.errors.splice(0)).toStrictEqual([Error('failed')])
+  expect(page.text('errors')).toBe(unstoredMsg)
 })
 
 test('options: the status line follows each status the worker sends', async () => {

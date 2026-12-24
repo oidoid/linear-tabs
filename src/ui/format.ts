@@ -64,6 +64,11 @@ export const fileButtonIDs = [
   'unlink'
 ] as const
 
+/** the options page's error for what couldn't be stored, or read. */
+export const unstoredMsg: string =
+  "Chromium can't read or save what Linear Tabs stores, so nothing syncs " +
+  'until it can. The reason is in Open Extension Details, under Errors.'
+
 /** the tip of a button that needs a file. */
 export const noFileTip: string = 'Open or create a file first.'
 

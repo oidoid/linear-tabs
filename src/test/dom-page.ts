@@ -28,6 +28,8 @@ export class DOMPage implements Disposable {
   readonly gone: Set<string> = new Set()
   /** the "Allow access to file URLs" setting. */
   allowsFileURLs: boolean = false
+  /** the toolbar badge, as the worker set it. */
+  badge: string = ''
   /** whether the page closed its own window. */
   closed: boolean = false
   readonly #listeners: ((msg: unknown) => void)[] = []
@@ -59,6 +61,11 @@ export class DOMPage implements Disposable {
     this.store = store
     spyOn(Store, 'open').mockReturnValue(store as unknown as Store)
     const fakeBrowser = {
+      action: {
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        getBadgeText: async () => this.badge
+      },
       extension: {
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await

@@ -1,7 +1,7 @@
 import {expect, test} from 'bun:test'
 import {FakeIDB} from '../test/fake-idb.ts'
 import {rejection} from '../test/rejection.ts'
-import type {StoredValues} from './store.ts'
+import type {Confirmation, StoredValues} from './store.ts'
 import {
   type Closable,
   committed,
@@ -162,6 +162,90 @@ test("store: an update leaves a page's picked handle alone, unread, so it isn't 
   const {state} = await store.update(vals => ({state: vals}))
   expect(state).not.toHaveProperty('picked')
   expect(readStored(db)).toHaveProperty('picked', 'a.tabs')
+})
+
+for (const row of [
+  {key: 'urlsByTabID', want: {}},
+  // so a changed file asks before it closes a tab.
+  {key: 'rawBase', want: {firstApplyPending: true}},
+  // so the file is read, and asks, again.
+  {key: 'pendingConfirm', want: {stamp: undefined}}
+] as const)
+  test(`store: an update goes on without a lost ${row.key}, and deletes it`, async () => {
+    const {db, store} = await newStore()
+    await store.setSession('pendingConfirm', {} as Confirmation)
+    db.unreadable.set(row.key, 'NotReadableError')
+    const {state} = await store.update(vals => ({
+      state: {...vals, promptWinID: 5}
+    }))
+    const want: {[key: string]: unknown} = {
+      ...stored,
+      pendingConfirm: {},
+      ...row.want,
+      [row.key]: undefined,
+      promptWinID: 5
+    }
+    // toEqual(), since a value not stored is undefined.
+    expect<object>(state).toEqual(want)
+    expect(readStored(db)).toEqual(want)
+  })
+
+for (const row of [
+  {name: 'before a lost value is deleted', transactions: 1},
+  {name: 'once a lost value is deleted', transactions: 2}
+])
+  test(`store: stopped ${row.name}, the next worker still asks first`, async () => {
+    const {db, store} = await newStore()
+    const transaction = db.transaction.bind(db)
+    let left = row.transactions
+    db.transaction = (...args) => {
+      if (!left--) throw Error('stopped')
+      return transaction(...args)
+    }
+    db.unreadable.set('rawBase', 'NotReadableError')
+    const update = store.update(vals => ({state: vals}))
+    expect(await rejection(update)).toStrictEqual(Error('stopped'))
+    db.transaction = transaction
+    const next = new Store(
+      new Connection(async () => await Promise.resolve(db.api))
+    )
+    const {state} = await next.update(vals => ({state: vals}))
+    expect(state.rawBase).toBeUndefined()
+    expect(state.firstApplyPending).toBe(true)
+  })
+
+test('store: a value that fails to read for now is kept, and nothing is stored', async () => {
+  const {db, store} = await newStore()
+  db.unreadable.set('rawBase', 'UnknownError')
+  // even with another lost.
+  db.unreadable.set('urlsByTabID', 'NotReadableError')
+  const update = store.update(vals => ({state: {...vals, promptWinID: 5}}))
+  expect(await rejection(update)).toHaveProperty('name', 'UnknownError')
+  expect(readStored(db)).toStrictEqual({...stored})
+  db.unreadable.clear()
+  const {state} = await store.update(vals => ({state: vals}))
+  expect(state).toEqual(stored)
+})
+
+test('store: a lost value reads as none', async () => {
+  const {db, store} = await newStore()
+  db.unreadable.set('rawBase', 'NotReadableError')
+  db.unreadable.set('urlsByTabID', 'NotReadableError')
+  expect(await store.getLocal('rawBase')).toBeUndefined()
+  expect(await store.getSession('urlsByTabID')).toBeUndefined()
+})
+
+test('store: a lost backup hides none of the others', async () => {
+  const {db, store} = await newStore()
+  for (const text of ['a', 'b', 'c']) await store.addBackup('a.tabs', text)
+  db.unreadable.set(2, 'NotReadableError')
+  const texts = async (): Promise<string[]> =>
+    (await store.queryBackups()).map(backup => backup.text)
+  expect(await texts()).toStrictEqual(['c', 'a'])
+  expect(await store.newestBackup()).toHaveProperty('text', 'c')
+  db.unreadable.set(3, 'NotReadableError')
+  expect(await texts()).toStrictEqual(['a'])
+  expect(await store.newestBackup()).toBeUndefined()
 })
 
 for (const row of [

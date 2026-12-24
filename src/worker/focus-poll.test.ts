@@ -256,18 +256,16 @@ test('focus poll: a failed poll is reported, and polling goes on', async () => {
 })
 
 test(
-  'focus poll: a failed autoSyncFile() is reported and stops polling, until ' +
-    'the next run()',
+  'focus poll: a failed autoSyncFile() is reported, and polling goes on, ' +
+    'since the error may pass',
   async () => {
     const world = new World()
     world.autoSyncFileThrows = true
+    world.steps.push(() => (world.autoSyncFileThrows = false))
     await world.poll.run()
     expect(world.errors.map(String)).toStrictEqual([
       'Error: autoSyncFile() failed'
     ])
-    expect(world.calls).toStrictEqual([])
-    world.autoSyncFileThrows = false
-    await world.poll.run()
     expect(world.calls).toStrictEqual(['Check'])
   }
 )

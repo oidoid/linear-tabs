@@ -210,7 +210,7 @@ async function openFile(): Promise<SyncFile | undefined> {
   }
 }
 
-async function showStatus(stat: Readonly<Status>): Promise<void> {
+async function showStatus(stat: Readonly<Status> | undefined): Promise<void> {
   await browser.action.setBadgeText({text: badgeText(stat)})
   await browser.action.setBadgeBackgroundColor({color: '#c5221f'})
 }
