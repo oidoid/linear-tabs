@@ -1,7 +1,5 @@
-// what a release holds, as a zip for the store and as the committed release/
-// folder, apart from release.ts so a test can check them without running a
-// release.
-import {rm} from 'node:fs/promises'
+// what a release holds, as a zip for the store, apart from release.ts so a test
+// can check it without running a release.
 
 export type ZipFile = {
   name: string
@@ -28,21 +26,6 @@ export async function readReleaseFiles(
   for await (const name of glob.scan({cwd: dir, followSymlinks: true}))
     files.push({name, bin: await Bun.file(`${dir}${name}`).bytes()})
   return files.sort((l, r) => l.name.localeCompare(r.name))
-}
-
-/** the committed copy of each release's files, so git history holds what shipped. */
-export const releaseDir: string = 'release/'
-
-/**
- * replaces dir's contents with exactly the files, so a file a release drops
- * leaves the copy too.
- */
-export async function writeReleaseDir(
-  files: readonly ZipFile[],
-  dir: string = releaseDir
-): Promise<void> {
-  await rm(dir, {recursive: true, force: true})
-  for (const file of files) await Bun.write(`${dir}${file.name}`, file.bin)
 }
 
 /** a zip of deflated files: no folders, comments, or timestamps. */
