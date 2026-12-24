@@ -23,6 +23,8 @@ export type FakeWin = {
   tabs: FakeTab[]
   /** an incognito window, which only FakeChrome reports. */
   incognito?: boolean
+  /** normal unless given; only FakeChrome reports another type, eg a popup. */
+  type?: string
 }
 
 /**

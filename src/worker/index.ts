@@ -50,6 +50,7 @@ const winWatch: WinWatch = new WinWatch({
   getAll: async () => await browser.windows.getAll({windowTypes: winTypes}),
   onBrowserEvent: async () => await sync.onBrowserEvent(),
   onTabCreated: () => sync.onTabCreated(),
+  onTabURL: async (tabID, url) => await sync.onTabURL(tabID, url),
   onWinClosing: () => sync.onWinClosing(),
   onWinRemoved: async winID => await sync.onWinRemoved(winID)
 })
@@ -103,9 +104,9 @@ browser.tabs.onUpdated.addListener((_tabID, change, tab) =>
   })()
 )
 // saved at once, so a later worker's resume() knows the tab navigated.
-browser.tabs.onUpdated.addListener((tabID, change) =>
+browser.tabs.onUpdated.addListener((tabID, change, tab) =>
   fire(async () => {
-    if (change.url != null) await sync.onTabURL(tabID, change.url)
+    if (change.url != null) await winWatch.onTabURL(tabID, change.url, tab)
   })()
 )
 browser.tabs.onRemoved.addListener((_tabID, info) =>

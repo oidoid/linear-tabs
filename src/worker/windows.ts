@@ -9,6 +9,9 @@ export type WinInfo = {
   incognito: boolean
 }
 
+/** where a tab that went to another URL is. */
+export type TabPlace = {windowId: number; incognito: boolean}
+
 /** what the worker reads of the prompt window's tab. */
 export type TabInfo = {
   id?: number | undefined
@@ -35,6 +38,8 @@ export type WinWatchDeps = {
   onBrowserEvent(): Promise<void>
   /** a tab opened, before its browser change, so a later sync can tell. */
   onTabCreated(): void
+  /** a tab went to another URL, which is stored. */
+  onTabURL(tabID: number, url: string): Promise<void>
   /** a window is closing, before its browser change, so its write waits. */
   onWinClosing(): void
   /**
@@ -76,6 +81,20 @@ export class WinWatch {
     if (kind === 'TabCreated') this.#deps.onTabCreated()
     if (kind === 'WinClosing') this.#deps.onWinClosing()
     await this.#deps.onBrowserEvent()
+  }
+
+  /**
+   * a tab's new URL, unless its window is ignored: nothing of a private tab is
+   * ever stored (readme: Incognito).
+   */
+  async onTabURL(
+    tabID: number,
+    url: string,
+    tab: Readonly<TabPlace>
+  ): Promise<void> {
+    // the tab itself says it's private, even if its window isn't known yet.
+    if (tab.incognito || (await this.#isIgnored(tab.windowId))) return
+    await this.#deps.onTabURL(tabID, url)
   }
 
   async onCreated(win: Readonly<WinInfo>): Promise<void> {

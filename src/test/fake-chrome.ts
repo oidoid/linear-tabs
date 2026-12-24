@@ -70,7 +70,7 @@ class Calls {
   winInfo(win: Readonly<FakeWin>): browser.windows.Window {
     return {
       id: win.id,
-      type: 'normal',
+      type: win.type ?? 'normal',
       incognito: win.incognito ?? false,
       tabs: win.tabs.map((_, i) => this.tabInfo(win, i))
     } as browser.windows.Window
@@ -84,14 +84,21 @@ class FakeWindows {
     this.#calls = calls
   }
 
-  async getAll(): Promise<browser.windows.Window[]> {
+  async getAll(opts: {
+    windowTypes: string[]
+  }): Promise<browser.windows.Window[]> {
     const {fake} = this.#calls
-    return await Promise.resolve(fake.wins.map(win => this.#calls.winInfo(win)))
+    return await Promise.resolve(
+      fake.wins
+        .filter(win => opts.windowTypes.includes(win.type ?? 'normal'))
+        .map(win => this.#calls.winInfo(win))
+    )
   }
 
   async create(opts: {
     tabId?: number
     url?: string
+    type?: string
   }): Promise<browser.windows.Window> {
     const calls = this.#calls
     calls.check('windows.create', [
@@ -100,7 +107,9 @@ class FakeWindows {
     const {winID} = await calls.fake.createWin(
       opts.tabId != null ? {tabID: opts.tabId} : {url: opts.url}
     )
-    return calls.winInfo(calls.fake.wins.find(win => win.id === winID)!)
+    const win = calls.fake.wins.find(win => win.id === winID)!
+    if (opts.type) win.type = opts.type
+    return calls.winInfo(win)
   }
 }
 
