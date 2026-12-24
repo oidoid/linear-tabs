@@ -102,6 +102,8 @@ export class Sync {
   #focusedWinID: number | undefined
   /** whether this worker has asked if it's another browser than the last's. */
   #hasMetBrowser: boolean = false
+  /** the job to run once no window is closing, if it's more than a Change. */
+  #heldJob: Job | undefined
   /**
    * a start waits for Chromium to restore its tabs, then syncs. until then,
    * nothing syncs on its own, so a half-restored browser never overwrites the
@@ -327,7 +329,9 @@ export class Sync {
   /** browser to file, if the browser changed. */
   async flush(): Promise<void> {
     this.#throttle.onFlush()
-    await this.#begin({type: 'Change'})
+    const job = this.#heldJob ?? {type: 'Change'}
+    this.#heldJob = undefined
+    await this.#begin(job)
   }
 
   /**
@@ -345,8 +349,8 @@ export class Sync {
   /**
    * the last check before changing the browser, with nothing between it and the
    * change: whether the tabs differ from those the edit was decided on, or may be
-   * closing. at the limit, applies anyway: tabs opened or sent elsewhere since
-   * are kept, and only one closed since opens again.
+   * closing. at the limit, applies anyway, since `apply()` leaves alone what you
+   * changed since.
    */
   async #isPast(effect: Readonly<Apply>): Promise<boolean> {
     const {job, look} = effect
@@ -368,8 +372,12 @@ export class Sync {
     ])
     // after the snapshot, so no window can close unseen between them.
     if (this.#waits(job)) {
+      if (this.#isStarting) return
+      // nothing else begins these again, as focus and polls do a read. a Resume
+      // does what a Start since would.
+      if (job.type === 'Start' || job.type === 'Resume') this.#heldJob ??= job
       // not awaited, since its flush waits on this run.
-      if (!this.#isStarting) void this.#throttle.onChange()
+      void this.#throttle.onChange()
       return
     }
     // the last window closing counts even if the file can't be read.

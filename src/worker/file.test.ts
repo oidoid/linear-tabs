@@ -53,13 +53,19 @@ test("writeFileText(): a failed write reports its own error, not close's, and sa
 
 for (const row of [
   {name: 'replaces the version it was decided on', saved: 'a\n', want: 'b\n'},
-  {name: 'leaves a save since alone', saved: 'mine\n', want: 'mine\n'}
+  {name: 'leaves a save since alone', saved: 'mine\n', want: 'mine\n'},
+  // eg by an editor that deletes it to save it anew.
+  {name: 'leaves a file gone since alone', saved: undefined, want: undefined}
 ])
   test(`writeFileText(): ${row.name}`, async () => {
+    const gone = new DOMException('Not found.', 'NotFoundError')
     let file = row.saved
     let swap: string | undefined
     const handle = {
-      getFile: async () => await Promise.resolve(fakeFile(file, 5)),
+      getFile: async () =>
+        file == null
+          ? await Promise.reject(gone)
+          : await Promise.resolve(fakeFile(file, 5)),
       createWritable: async () =>
         await Promise.resolve({
           write: async (text: string) => {
@@ -78,9 +84,10 @@ for (const row of [
         })
     } as unknown as FileSystemFileHandle
     const over = await writtenStamp('a\n', fakeFile('a\n', 5))
-    const stamp = await writeFileText(handle, 'b\n', over)
+    const writing = writeFileText(handle, 'b\n', over)
+    if (row.saved == null) expect(await rejection(writing)).toBe(gone)
+    else expect((await writing)?.size).toBe(row.want === 'b\n' ? 2 : undefined)
     expect(file).toBe(row.want)
-    expect(stamp?.size).toBe(row.want === 'b\n' ? 2 : undefined)
     // no swap file is left beside it.
     expect(swap).toBeUndefined()
   })

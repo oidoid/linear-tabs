@@ -1,8 +1,8 @@
 import type {Anchor, GroupRef, NewRef, Op, TabRef, WinRef} from './diff.ts'
 import {diff} from './diff.ts'
-import {withURLs} from './match.ts'
+import {match, tabsOf, withURLs} from './match.ts'
 import type {Doc, Snap, Tab, TabStrip} from './model.ts'
-import {isNewTab} from './url.ts'
+import {isNewTab, sameTabURL} from './url.ts'
 
 export type OpFailure = {op: Op; msg: string}
 
@@ -69,13 +69,24 @@ export async function apply(
       await new Promise(resolve => setTimeout(resolve, retryDelayMillis))
     snap = await strip.querySnap()
     const urls = new Map(readURLs(snap))
-    for (const tabID of closable)
-      if (urls.has(tabID) && urls.get(tabID) !== urlsByTabID.get(tabID))
+    for (const tabID of closable) {
+      const url = urls.get(tabID)
+      if (url != null && !sameTabURL(url, urlsByTabID.get(tabID)!))
         closable.delete(tabID)
+    }
+    const others = [
+      // you may have meant the one the edit closes, so only one goes.
+      ...[...closable].map(tabID => urlsByTabID.get(tabID)!),
+      // or the same tab, as Chromium gives one another ID to free its memory.
+      ...[...urls]
+        .filter(([tabID]) => !urlsByTabID.has(tabID))
+        .map(([, url]) => url)
+    ]
     const closed = [...urlsByTabID]
       .filter(([tabID]) => !urls.has(tabID) && !closable.has(tabID))
-      .map(([, url]) => url)
-    kept = withoutTabs(doc, closed)
+      .filter(([, url]) => !take(others, url))
+      .map(([tabID]) => tabID)
+    kept = withoutTabs(doc, start, urlsByTabID, new Set(closed))
     ops = diff(withURLs(snap, urlsByTabID), kept).flatMap((op): Op[] => {
       if (op.type !== 'CloseTabs') return [op]
       const tabs = op.tabs.filter(
@@ -200,7 +211,7 @@ async function runOp(
       return await strip.closeTabs(
         op.tabs.map(id).filter(tabID => {
           const url = tabs.find(tab => tab.id === tabID)?.url
-          return url != null && url === (urlsByTabID.get(tabID) ?? url)
+          return url != null && sameTabURL(url, urlsByTabID.get(tabID) ?? url)
         })
       )
     }
@@ -237,13 +248,33 @@ function readURLs(snap: Readonly<Snap>): [tabID: number, url: string][] {
   return snap.wins.flatMap(win => win.tabs.map(tab => [tab.id, tab.url]))
 }
 
-/** the doc less one tab for each URL. */
-function withoutTabs(doc: Readonly<Doc>, urls: readonly string[]): Doc {
-  const left = [...urls]
-  const keeps = (tab: Readonly<Tab>): boolean => {
-    const at = left.indexOf(tab.url)
-    if (at >= 0) left.splice(at, 1)
-    return at < 0
+/** removes a value once, and returns whether it was there. */
+function take<T>(vals: T[], val: T): boolean {
+  const at = vals.indexOf(val)
+  if (at >= 0) vals.splice(at, 1)
+  return at >= 0
+}
+
+/**
+ * drops each closed tab's own line, the one it matched at the start or was
+ * opened for, since a tab you kept may have the same URL.
+ */
+function withoutTabs(
+  doc: Readonly<Doc>,
+  start: Readonly<Snap>,
+  urlsByTabID: ReadonlyMap<number, string>,
+  closed: ReadonlySet<number>
+): Doc {
+  const {tabs} = match(doc, start)
+  const matched = new Map([...tabs].map(([tab, {id}]) => [id, tab]))
+  const opened = Map.groupBy(
+    doc.wins.flatMap(tabsOf).filter(tab => !tabs.has(tab)),
+    tab => tab.url
+  )
+  const gone = new Set<Tab | undefined>()
+  for (const [tabID, url] of urlsByTabID) {
+    const tab = matched.get(tabID) ?? opened.get(url)?.shift()
+    if (closed.has(tabID)) gone.add(tab)
   }
   return {
     ...doc,
@@ -254,10 +285,10 @@ function withoutTabs(doc: Readonly<Doc>, urls: readonly string[]): Doc {
           .map(node =>
             node.type === 'Tab'
               ? node
-              : {...node, tabs: node.tabs.filter(tab => keeps(tab))}
+              : {...node, tabs: node.tabs.filter(tab => !gone.has(tab))}
           )
           .filter(node =>
-            node.type === 'Tab' ? keeps(node) : node.tabs.length
+            node.type === 'Tab' ? !gone.has(node) : node.tabs.length
           )
       }))
       .filter(win => win.nodes.length)

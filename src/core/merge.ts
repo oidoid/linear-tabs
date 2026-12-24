@@ -13,7 +13,7 @@ import type {
 } from './model.ts'
 import {noGroupID} from './model.ts'
 import {readIndent, startsWithURL, trimEnd} from './parse.ts'
-import {isNewTab, isScheme, isURL, newTabURL} from './url.ts'
+import {isNewTab, isScheme, isURL, newTabURL, sameTabURL} from './url.ts'
 
 /** what a session remembers about the file, by browser ID. */
 export type Session = {
@@ -184,14 +184,6 @@ export function forgetStaleTabs(
       [...session.urlsByTabID].filter(([tabID]) => isLive(tabID))
     )
   }
-}
-
-/**
- * Chromium reports chrome://newtab/ while a new tab loads, then its real new
- * tab page, so any two new-tab URLs are the same page.
- */
-function sameTabURL(l: string, r: string): boolean {
-  return l === r || (isNewTab(l) && isNewTab(r))
 }
 
 /**

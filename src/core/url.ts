@@ -25,6 +25,14 @@ export function isNewTab(url: string): boolean {
   return newTabURLs.has(url) || newTabURLs.has(`${url}/`)
 }
 
+/**
+ * Chromium reports chrome://newtab/ while a new tab loads, then its real new
+ * tab page, so any two new-tab URLs are the same page.
+ */
+export function sameTabURL(l: string, r: string): boolean {
+  return l === r || (isNewTab(l) && isNewTab(r))
+}
+
 /** whether text is a URL the format accepts: no whitespace, and parseable. */
 export function isURL(text: string): boolean {
   return !/\s/.test(text) && URL.canParse(text)

@@ -69,10 +69,14 @@ export async function writeFileText(
   // not closed when this fails: that already discards the swap file, and
   // closing would throw its own error over the reason, eg a full disk.
   await writable.write(text)
-  if (await readFileChanged(handle, over)) {
-    await writable.abort()
-    return
+  let isPast = true
+  try {
+    isPast = await readFileChanged(handle, over)
+  } finally {
+    // even if the file's gone, or the swap file could stay beside it.
+    if (isPast) await writable.abort()
   }
+  if (isPast) return
   await writable.close()
   return await writtenStamp(text, await handle.getFile())
 }

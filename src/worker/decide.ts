@@ -8,7 +8,7 @@ import type {Closing, Op, Opening} from '../core/diff.ts'
 import {countMoves, diff, readClosing, readOpening} from '../core/diff.ts'
 import type {Applied, OpFailure} from '../core/execute.ts'
 import {listChanges, listTextChanges} from '../core/listing.ts'
-import {withURLs} from '../core/match.ts'
+import {tabsOf, withURLs} from '../core/match.ts'
 import {forgetStaleTabs, merge, readSession} from '../core/merge.ts'
 import type {Doc, ParseResult, Snap} from '../core/model.ts'
 import {isBlank, parse} from '../core/parse.ts'
@@ -138,7 +138,7 @@ export type Write = ForFile & {
   doc: Doc | undefined
   /** the text replaced, unless backups are disabled. */
   backup: string | undefined
-  /** what's stored again if it's refused or fails. */
+  /** what's stored again if it's refused. */
   undo: StoredValues
 }
 
@@ -528,6 +528,10 @@ function countChange(change: Readonly<Closing> | Readonly<Opening>): Change {
   }
 }
 
+function countTabs(doc: Readonly<Doc>): number {
+  return doc.wins.flatMap(tabsOf).length
+}
+
 function describeFailure(failure: Readonly<OpFailure>): string {
   const op = failure.op
   const url = readOpenedURL(op)
@@ -703,11 +707,18 @@ function onApplied(
 ): Next {
   const {doc, failures, snap, urlsByTabID} = since.applied
   const look = {...effect.look, at: since.at, num: 0, snap}
-  const state = {...given, ...readSession(doc, snap, urlsByTabID)}
-  // what's left is to write what only the browser had. on its own, whatever the
-  // job, so it waits if a window just closed.
-  if (!failures.length) return toFile(state, {type: 'Check'}, look, doc)
   const {file} = look
+  const state = {...given, ...readSession(doc, snap, urlsByTabID)}
+  if (!failures.length) {
+    // what's left is to write what only the browser had. on its own, whatever
+    // the job, so it waits if a window just closed. in manual sync, nothing
+    // would write it later, so there it only waits if one of the edit's tabs
+    // closed too.
+    const isWhole = countTabs(doc) === countTabs(effect.doc)
+    const job: Job =
+      given.manualSyncOnly && isWhole ? effect.job : {type: 'Check'}
+    return toFile({...state, rawBase: file.text}, job, look, doc)
+  }
   const problems: Problem[] = failures.map(failure => ({
     type: 'Failure',
     msg: describeFailure(failure)
@@ -740,8 +751,12 @@ function onLooked(
   const {paused, status} = given
   const isManual = given.manualSyncOnly === true
   // even while the file can't be read, or its question waits.
-  if (job.type === 'Change' && !isManual && !snap.wins.length)
-    return {state: forgetWins(given)}
+  if (job.type === 'Change' && !isManual && !snap.wins.length) {
+    // an edit none of whose lines opened closed that window itself, and if the
+    // next one counted as a start, trying the edit again would close it too.
+    const isUnopened = paused && given.rawBase != null && isBlank(given.rawBase)
+    return {state: isUnopened ? given : forgetWins(given)}
+  }
   if (!file) {
     const state =
       job.type === 'EndManualSync' ? {...given, manualSyncOnly: false} : given
@@ -814,10 +829,12 @@ function onWritten(
 ): Next {
   const {doc, look, text} = effect
   if (doc) return {state: synced(state, {doc, look, text}, stamp)}
-  // already approved, so applying the backup doesn't ask again.
+  // a rollback: the browser's changes since go, as the question listed, so
+  // whoever reads the file next takes it whole. already approved, so that
+  // doesn't ask again.
   const closingTabIDs = state.approval?.closingTabIDs ?? []
   return {
-    state: {...state, approval: {hash: stamp.hash, closingTabIDs}},
+    state: {...forgetBase(state), approval: {hash: stamp.hash, closingTabIDs}},
     effect: {type: 'Look', job: {type: 'Restored'}}
   }
 }
@@ -854,13 +871,14 @@ function pick(given: Readonly<State>, look: Readonly<ReadLook>): Next {
   if (isBlank(file.text)) {
     // as Create File… makes, with nothing to lose, so it's filled even in manual
     // sync, or by the next browser change or start if that fails.
-    const {stamp} = file
-    const blank = {...state, stamp, syncedHash: stamp.hash}
+    const {hash} = file.stamp
+    const blank = {...state, stamp: file.stamp, syncedHash: hash}
     const next = toFile(blank, job, look, undefined)
-    // no base until then, or an edit first would merge with every tab.
-    return next.effect
-      ? {...next, state: {...next.state, rawBase: undefined}}
-      : next
+    if (next.effect?.type !== 'Write') return next
+    // if it changes first, it's looked at again as just picked.
+    const {firstApplyPending, stamp, status, syncedHash} = given
+    const undo = {firstApplyPending, stamp, status, syncedHash}
+    return {...next, effect: {...next.effect, undo}}
   }
   // nothing syncs until Read File… or Write File… (readme: Manual Sync).
   if (state.manualSyncOnly)
@@ -995,13 +1013,22 @@ function readFile(
           undo: {...readBase(state), ...(isEnding && {manualSyncOnly: true})}
         }
       }
-    : toFile({...next, ...readSession(doc, snap, new Map())}, job, look, doc)
+    : toFile(
+        {...next, ...readSession(doc, snap, new Map()), rawBase: file.text},
+        job,
+        look,
+        doc
+      )
   const closing = readClosing(snap, doc)
   const closingTabIDs = closing.tabs.map(tab => tab.id)
   // by the first list, not the last, or reading the file twice would close a tab
-  // opened since without an answer.
+  // opened since without an answer. so would a save just after a Restore….
   const firstTabIDs =
-    (isAsked ? waiting?.firstTabIDs : undefined) ?? closingTabIDs
+    (isAsked
+      ? waiting?.firstTabIDs
+      : job.type === 'Restored'
+        ? approval?.closingTabIDs
+        : undefined) ?? closingTabIDs
   const asks =
     // an answer that missed a tab asks again, however little is left to do.
     isAnswered ||
@@ -1097,9 +1124,7 @@ function restore(
     },
     closing: doc ? readClosing(snap, doc) : noClosing,
     act: {
-      // a rollback: the browser's changes since go, as the question listed, so
-      // whoever reads the file next takes it whole.
-      state: forgetBase(state),
+      state,
       effect: {
         type: 'Write',
         job,
@@ -1107,7 +1132,7 @@ function restore(
         text: backup.text,
         doc: undefined,
         backup: state.disableBackups ? undefined : file.text,
-        undo: readBase(state)
+        undo: {}
       }
     }
   })
@@ -1134,6 +1159,9 @@ function resume(given: Readonly<State>, look: Readonly<Look>): Next {
     ...(isAllowed &&
       manualSyncOnly && {paused: undefined, status: notSynced(given, [])})
   }
+  // in manual sync, a new worker needs no file, so it leaves lost access for a
+  // button or a start to say, or a one-time grant would show it over and over.
+  if (manualSyncOnly && urlsByTabID && !isAllowed && !look.file) return {state}
   const isStart = manualSyncOnly ? !urlsByTabID : isAllowed
   return onLooked(state, {type: isStart ? 'Start' : 'Change'}, look)
 }
@@ -1191,10 +1219,11 @@ function step(state: Readonly<State>, ev: Readonly<SyncEvent>): Next {
       return {state: {...state, promptWinID: ev.winID}}
     case 'Failed': {
       const {effect, msg} = ev
+      const isResume = effect?.type === 'Look' && effect.job.type === 'Resume'
+      // eg the file's gone, which a new worker leaves too (see `resume()`).
+      if (isResume && state.manualSyncOnly && state.urlsByTabID) return {state}
       const status = notSynced(state, [{type: 'Failure', msg}])
-      // a write is all or nothing, but part of an edit may have applied.
-      const undo = effect?.type === 'Write' ? effect.undo : undefined
-      return {state: {...state, ...undo, status}}
+      return {state: {...state, status}}
     }
   }
 }
@@ -1205,17 +1234,26 @@ function sync(
   job: Readonly<Job>,
   look: Readonly<ReadLook>
 ): Next {
-  const {paused, pendingConfirm, rawBase, stamp: seen, syncedHash} = state
+  const {approval, paused, pendingConfirm, rawBase, syncedHash} = state
+  const {stamp: seen} = state
   const {stamp, text} = look.file
   // a new browser agreed on nothing yet, but if the file is as last synced,
   // nobody asked for its tabs, and Chromium's setting chose what to open.
   const base = rawBase ?? (syncedHash === stamp.hash ? text : undefined)
-  if (base === text) return toFile(state, job, look, readDoc(text))
-  // a save waits for your return, as does one that paused or asks. one seen that
-  // did neither was cut short by the last window closing, so the next takes it.
-  const isCutShort =
-    seen?.hash === stamp.hash && !paused && fileAskHash(pendingConfirm) == null
-  if (job.type === 'Change' && seen && !isCutShort) return {state}
+  const isUnread = rawBase == null && !seen
+  if (base === text) {
+    // read now, even if the write fails, or a save after would count as unread.
+    const read = isUnread ? {...state, stamp} : state
+    return toFile(read, job, look, readDoc(text))
+  }
+  // a save waits for your return, as does one that paused or asks. but a stopped
+  // worker may have left one unread, half applied, or just approved, and one seen
+  // that did neither was cut short by the last window closing.
+  const isWaiting = paused || fileAskHash(pendingConfirm) != null
+  const isLeft =
+    isUnread ||
+    (!isWaiting && (approval?.hash === stamp.hash || seen?.hash === stamp.hash))
+  if (job.type === 'Change' && !isLeft) return {state}
   return readFile(state, job, look)
 }
 
@@ -1251,9 +1289,11 @@ function toChange(
 }
 
 /**
- * browser to file, which has nothing left the browser hasn't taken. that's
- * stored first, so if the write fails or is cut short, what's left is the
- * browser's change, never an edit that closes its tabs.
+ * browser to file, which has nothing left for the browser to take. an edit just
+ * applied is the base already, so if the write fails or is cut short, what's
+ * left is the browser's change, never an edit that closes its tabs. a start has
+ * no base until it's written, or each line Chromium didn't open would count as a
+ * tab you closed.
  */
 function toFile(
   given: Readonly<State>,
@@ -1271,7 +1311,7 @@ function toFile(
   return {
     // nor is this version until it's written, so if that fails after a read, the
     // next poll tries again.
-    state: {...state, stamp: given.stamp},
+    state: {...state, rawBase: given.rawBase, stamp: given.stamp},
     effect: {
       type: 'Write',
       job,
@@ -1279,7 +1319,11 @@ function toFile(
       text,
       doc,
       backup: state.disableBackups ? undefined : file.text,
-      undo: {}
+      undo: {
+        // or it'd ask the same again, in a window whose buttons are off.
+        approval: given.approval,
+        ...(job.type === 'EndManualSync' && {manualSyncOnly: true})
+      }
     }
   }
 }

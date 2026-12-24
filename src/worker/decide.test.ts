@@ -1,6 +1,8 @@
 // each decision from plain values: no store, file, or browser to fake, and
 // nothing to wait for. sync.test.ts covers what they add up to.
 import {expect, test} from 'bun:test'
+import type {Doc} from '../core/model.ts'
+import {parse} from '../core/parse.ts'
 import {serialize} from '../core/serialize.ts'
 import {tabs} from '../test/examples.ts'
 import {FakeBrowser} from '../test/fake-browser.ts'
@@ -10,6 +12,8 @@ import type {
   Apply,
   FileLook,
   Job,
+  Look,
+  LookAt,
   Next,
   ReadLook,
   State,
@@ -30,7 +34,7 @@ type Case = {
   /** what to do, and the text or question it's about. */
   want: string
   /** what's stored before doing it, when not as it was. */
-  stored?: {rawBase?: undefined; paused?: true; problems?: string[]}
+  stored?: {rawBase?: string | undefined; paused?: true; problems?: string[]}
 }
 
 const text: string = tabs`
@@ -81,6 +85,24 @@ const cases: readonly Case[] = [
     stored: {rawBase: undefined}
   },
   {
+    name: 'an edit since the last one applied but failed to write back, as you may still be typing',
+    job: 'Change',
+    file: `${text}https://exa\n`,
+    given: {stamp: undefined},
+    want: 'Nothing'
+  },
+  {
+    name: 'an edit you approved, which a stopped worker left',
+    job: 'Resume',
+    file: `${text}https://d/ D\n`,
+    given: {
+      approval: {hash: `${text}https://d/ D\n`, closingTabIDs: []},
+      stamp: undefined
+    },
+    want: `Apply\n${text}https://d/ D\n`,
+    stored: {rawBase: undefined}
+  },
+  {
     name: 'an edit made with no window left, once one opens, as you may still be typing',
     job: 'Change',
     browser: 'https://t/ T\n',
@@ -97,6 +119,34 @@ const cases: readonly Case[] = [
     given: {rawBase: undefined, stamp: undefined, syncedHash: undefined},
     want: `Apply\n${text}https://d/ D\nhttps://e/ E\n`,
     stored: {rawBase: undefined}
+  },
+  {
+    name: 'a browser start, with the file as last synced',
+    job: 'Start',
+    browser: 'https://t/ T\n',
+    given: {
+      commentsByTabID: undefined,
+      rawBase: undefined,
+      stamp: undefined,
+      urlsByTabID: undefined
+    },
+    want: 'Write\nhttps://t/ T\n',
+    stored: {rawBase: undefined}
+  },
+  {
+    name: 'a browser start with every line open, the file edited since the last sync',
+    job: 'Start',
+    browser: `${text}https://d/ D2\n`,
+    file: `${text}https://d/ D\n`,
+    given: {
+      commentsByTabID: undefined,
+      rawBase: undefined,
+      stamp: undefined,
+      urlsByTabID: undefined
+    },
+    want: `Write\n${text}https://d/ D2\n`,
+    // the browser took the edit, so a tab opened next counts as yours.
+    stored: {rawBase: `${text}https://d/ D\n`}
   },
   {
     name: 'both sides changed',
@@ -134,6 +184,39 @@ const cases: readonly Case[] = [
     name: 'the last window closed',
     job: 'Change',
     browser: '',
+    want: 'Nothing',
+    stored: {rawBase: undefined}
+  },
+  {
+    name: 'the last window closed, its tabs unknown since an update',
+    job: 'Change',
+    browser: '',
+    given: {urlsByTabID: undefined},
+    want: 'Nothing',
+    stored: {rawBase: undefined}
+  },
+  {
+    name: 'the last window closed, the file blank',
+    job: 'Change',
+    browser: '',
+    file: '',
+    given: {rawBase: ''},
+    want: 'Nothing',
+    stored: {rawBase: undefined}
+  },
+  {
+    name: 'the last window closed, the file paused since it was picked',
+    job: 'Change',
+    browser: '',
+    given: {paused: true, rawBase: undefined, urlsByTabID: undefined},
+    want: 'Nothing',
+    stored: {rawBase: undefined}
+  },
+  {
+    name: 'the last window closed while paused, with the worker stopped',
+    job: 'Resume',
+    browser: '',
+    given: {paused: true},
     want: 'Nothing',
     stored: {rawBase: undefined}
   },
@@ -199,6 +282,22 @@ for (const row of [
     expect(fmtEffect(next)).toBe(row.want)
   })
 
+test("decide(): an edit asked about again, as its answer missed a tab, isn't by each browser change, or its window would keep taking focus", () => {
+  const {state, look} = newAsked()
+  const key = confirmScope(state.pendingConfirm!)
+  const answered = decide(state, {type: 'Answer', key, ok: true})
+  if (answered.effect?.type !== 'Look') throw Error('no look')
+  const again = decide(answered.state, {
+    type: 'Looked',
+    effect: answered.effect,
+    look: {...look, snap: newLook(`${many}https://new/ N\n`, '').snap}
+  })
+  expect(fmtEffect(again)).toBe('Prompt Edit')
+  const {snap} = newLook(`${many}https://new/ N2\n`, '')
+  const next = decide(again.state, looked({type: 'Change'}, {...look, snap}))
+  expect(fmtEffect(next)).toBe('Nothing')
+})
+
 test('decide(): a Cancel for a question since changed, or answered, does nothing', () => {
   const {state} = newAsked()
   const key = confirmScope(state.pendingConfirm!)
@@ -228,6 +327,100 @@ test("decide(): once nothing waits, the prompt window closing itself can't cance
   expect(undone.promptWinID).toBeUndefined()
 })
 
+test("decide(): a picked file is new only until it's asked about, or each poll would bring its question forward", () => {
+  const look = newLook(text, 'https://z/ Z\n', {isStill: true})
+  const picked = decide(newSynced(text), {type: 'Pick'}).state
+  const asked = decide(picked, {
+    type: 'Looked',
+    effect: {type: 'Look', job: {type: 'Start'}, pick: picked.pick},
+    look
+  }).state
+  const {state} = decide(asked, {type: 'Opened', winID: 7})
+  const {effect} = decide(state, {
+    type: 'Looked',
+    effect: {type: 'Look', job: {type: 'Check'}, pick: picked.pick},
+    look
+  })
+  expect(effect).toMatchObject({type: 'Prompt', winID: 7, reask: 'Check'})
+})
+
+test("decide(): an edit after a browser start failed to write waits for your return, then wins whole, since a tab Chromium didn't open isn't one you closed", () => {
+  const blank = 'https://t/ T\n'
+  const {state, effect} = decide(
+    decide(newSynced(text), {type: 'Startup'}).state,
+    looked({type: 'Start'}, newLook(blank, text))
+  )
+  const failed = decide(state, {type: 'Failed', effect, msg: 'disk full'}).state
+  const file = `${text}https://d/ D\n`
+  const look = newLook(blank, file, {isStill: true})
+  const changed = decide(failed, looked({type: 'Change'}, look))
+  expect(fmtEffect(changed)).toBe('Nothing')
+  const returned = decide(changed.state, looked({type: 'Return'}, look))
+  expect(fmtEffect(returned)).toBe(`Apply\n${file}`)
+})
+
+test('decide(): in manual sync, a blank file picked is still filled if it changed just before its first write', () => {
+  const given: State = {...newSynced(text), manualSyncOnly: true}
+  const picked = decide(given, {type: 'Pick'}).state
+  const look = newLook(text, '')
+  const {state, effect} = decide(picked, {
+    type: 'Looked',
+    effect: {type: 'Look', job: {type: 'Start'}, pick: picked.pick},
+    look
+  })
+  if (effect?.type !== 'Write') throw Error('nothing to write')
+  const refused = decide(state, {type: 'Refused', effect})
+  expect(refused.state).toEqual(picked)
+  // a browser change may be the next to look, if a window closed just then.
+  for (const job of [{type: 'Start'}, {type: 'Change'}] as const) {
+    const begun = decide(refused.state, {type: 'Begin', job})
+    if (begun.effect?.type !== 'Look') throw Error('no look')
+    const next = decide(begun.state, {
+      type: 'Looked',
+      effect: begun.effect,
+      look
+    })
+    // the last file's comments don't carry over.
+    expect(fmtEffect(next)).toBe('Write\nhttps://a/ A\nhttps://b/ B\n')
+  }
+})
+
+for (const row of [
+  {
+    name: 'a new worker, in manual sync, which needs no file yet',
+    job: 'Resume',
+    given: {manualSyncOnly: true},
+    want: 'unsaid'
+  },
+  {
+    name: "a new worker, in manual sync, whose browser it hasn't met",
+    job: 'Resume',
+    given: {manualSyncOnly: true, urlsByTabID: undefined},
+    want: 'said'
+  },
+  {
+    name: 'a start, in manual sync',
+    job: 'Start',
+    given: {manualSyncOnly: true},
+    want: 'said'
+  },
+  {name: 'a new worker', job: 'Resume', given: {}, want: 'said'}
+] as const)
+  test(`decide(): a file gone, or access to it lost, is ${row.want} by ${row.name}`, () => {
+    const look = newLook(text, text)
+    const lost: Look = {...look, file: undefined, lostFilename: 'linear.tabs'}
+    const given: State = {...newSynced(text), ...row.given}
+    const num = row.want === 'said' ? 1 : 0
+    const {state} = decide(given, looked({type: row.job}, lost))
+    expect(state.status?.problems).toHaveLength(num)
+    // access is back.
+    const back = decide(state, looked({type: 'Resume'}, look)).state
+    expect(back.status).toMatchObject({filename: 'linear.tabs', problems: []})
+    const effect: LookAt = {type: 'Look', job: {type: row.job}}
+    const gone = decide(given, {type: 'Failed', effect, msg: 'gone'}).state
+    expect(gone.status?.problems).toHaveLength(num)
+  })
+
 test('decide(): an edit refused, as a tab changed first, looks again with all as it was', () => {
   const {given, state, effect} = newApply(text)
   expect(state.rawBase).toBeUndefined()
@@ -240,10 +433,85 @@ test('decide(): an edit refused, as a tab changed first, looks again with all as
   expect(next.state).toEqual(given)
 })
 
+test('decide(): turning off manual sync, refused as a tab changed first, leaves it on, since asking again may end in Cancel', () => {
+  const look = newLook(text, 'https://a/ A\n', {isStill: true})
+  const closingTabIDs = look.snap.wins[0]!.tabs.map(tab => tab.id)
+  const given: State = {
+    ...newSynced(text),
+    manualSyncOnly: true,
+    approval: {hash: look.file.stamp.hash, closingTabIDs}
+  }
+  const {state, effect} = decide(given, looked({type: 'EndManualSync'}, look))
+  if (effect?.type !== 'Apply') throw Error('nothing to apply')
+  expect(state.manualSyncOnly).toBe(false)
+  const next = decide(state, {type: 'Refused', effect})
+  expect(next.state).toEqual(given)
+  expect(fmtEffect(next)).toBe('Look EndManualSync')
+})
+
+test('decide(): turning off manual sync, its write refused as the file was saved first, leaves it on, since asking again may end in Cancel', () => {
+  // a title, so there's nothing to ask, only to write.
+  const look = newLook(text.replace('B', 'B2'), text)
+  const given: State = {...newSynced(text), manualSyncOnly: true}
+  const {state, effect} = decide(given, looked({type: 'EndManualSync'}, look))
+  if (effect?.type !== 'Write') throw Error('nothing to write')
+  expect(state.manualSyncOnly).toBe(false)
+  const next = decide(state, {type: 'Refused', effect})
+  expect(next.state.manualSyncOnly).toBe(true)
+  expect(fmtEffect(next)).toBe('Look EndManualSync')
+})
+
+test("decide(): an approved Write File… refused, as only the file's time changed, writes without asking the same again", () => {
+  const look = newLook(`${text}https://c/ C\n`, text)
+  const job: Job = {type: 'Write'}
+  const manual: State = {...newSynced(text), manualSyncOnly: true}
+  const asked = decide(manual, looked(job, look)).state
+  const key = confirmScope(asked.pendingConfirm!)
+  const answered = decide(asked, {type: 'Answer', key, ok: true}).state
+  const {state, effect} = decide(answered, looked(job, look))
+  if (effect?.type !== 'Write') throw Error('nothing to write')
+  const refused = decide(state, {type: 'Refused', effect})
+  expect(fmtEffect(refused)).toBe('Look Write')
+  const {file} = look
+  const touched = {...file, stamp: {...file.stamp, lastModified: 1}}
+  const next = decide(
+    refused.state,
+    looked(job, {...look, num: 2, file: touched})
+  )
+  expect(fmtEffect(next)).toBe(`Write\n${text}https://c/ C\n`)
+})
+
+test('decide(): a Restore… whose write failed asks again, though its answer is still in', () => {
+  const {effect, state} = newRestore()
+  const {job, look} = effect
+  const failed = decide(state, {type: 'Failed', effect, msg: 'disk full'}).state
+  const pressed = decide(failed, {type: 'Begin', job}).state
+  expect(fmtEffect(decide(pressed, looked(job, look)))).toBe('Prompt Restore')
+})
+
+test("decide(): in manual sync, a save only updates a question asked again, though the last answer covers what's left", () => {
+  const file = 'https://a/ A\nhttps://d/ D\n'
+  const given: State = {
+    ...newSynced(text),
+    manualSyncOnly: true,
+    // to a question that listed no tab closing.
+    approval: {hash: file, closingTabIDs: []}
+  }
+  const asked = decide(
+    given,
+    looked({type: 'Read'}, newLook(text, file, {isStill: true}))
+  ).state
+  const {state} = decide(asked, {type: 'Opened', winID: 7})
+  // the tab it asked about was closed by hand.
+  const look = newLook('https://a/ A\n', file)
+  const next = decide(state, looked({type: 'Check'}, look))
+  expect(fmtEffect(next)).toBe('Prompt Read')
+})
+
 test('decide(): a Restore whose write fails says why, with all else as it was', () => {
   const {effect, given, state} = newRestore()
-  // so if a worker is stopped meanwhile, the next takes the file whole.
-  expect(state.rawBase).toBeUndefined()
+  // so if a worker is stopped meanwhile, nothing changed for the next.
+  expect(state).toEqual(given)
   const next = decide(state, {type: 'Failed', effect, msg: 'disk full'})
   expect(next.state).toEqual({
     ...given,
@@ -296,7 +564,9 @@ test("decide(): a window closed as an edit applied isn't written yet, as Chromiu
 test('decide(): an edit that partly fails pauses and says why in one state, still due', () => {
   const {state: given, effect} = newApply(text)
   const {snap} = effect.look
-  const {state, effect: next} = decide(given, {
+  const approval = {hash: effect.look.file.stamp.hash, closingTabIDs: []}
+  const first = {...given, approval, firstApplyPending: true}
+  const {state, effect: next} = decide(first, {
     type: 'Applied',
     effect,
     applied: {
@@ -318,6 +588,122 @@ test('decide(): an edit that partly fails pauses and says why in one state, stil
     {type: 'Failure', msg: 'CreateTab https://d/: refused'}
   ])
   expect(state.rawBase).toBe(text)
+  // used up, so the next save is an edit like any other.
+  expect(state.approval).toBeUndefined()
+  expect(state.firstApplyPending).toBeUndefined()
+})
+
+test("decide(): an edit none of whose lines open, which closes the last window, leaves the next one open, since it's paused", () => {
+  const file = 'javascript:x X\n'
+  const look = newLook(text, file, {isStill: true})
+  const given = newSynced(text)
+  const {state, effect} = decide(given, looked({type: 'Return'}, look))
+  if (effect?.type !== 'Apply') throw Error('nothing to apply')
+  const op = {
+    type: 'CreateWin',
+    win: 'new-0',
+    seed: {type: 'Open', tab: 'new-1', url: 'javascript:x'}
+  } as const
+  const none = newLook('', file)
+  const paused = decide(state, {
+    type: 'Applied',
+    effect,
+    applied: {
+      doc: effect.doc,
+      snap: none.snap,
+      failures: [{op, msg: 'refused'}],
+      urlsByTabID: new Map()
+    },
+    at: 6
+  }).state
+  // the edit's own closing.
+  const closed = decide(paused, looked({type: 'Change'}, none)).state
+  expect(closed.paused).toBe(true)
+  const opened = newLook('https://mine/ M\n', file)
+  for (const job of [{type: 'Change'}, {type: 'Return'}] as const)
+    expect(fmtEffect(decide(closed, looked(job, opened)))).toBe('Nothing')
+})
+
+test("decide(): in manual sync, a save as Read File… applies is asked about once it's done", () => {
+  const {effect, state} = newManualRead()
+  const applied = decide(state, {
+    type: 'Applied',
+    effect,
+    applied: {
+      doc: effect.doc,
+      // retitled, so there's something to write.
+      snap: newLook(`${text.replace('B', 'B2')}https://d/ D\n`, '').snap,
+      failures: [],
+      urlsByTabID: new Map()
+    },
+    at: 6
+  })
+  if (applied.effect?.type !== 'Write') throw Error('nothing to write')
+  const refused = decide(applied.state, {
+    type: 'Refused',
+    effect: applied.effect
+  })
+  const saved = newLook(
+    `${text}https://d/ D\n`,
+    `${text}https://d/ D\nhttps://e/ E\n`
+  )
+  if (refused.effect?.type !== 'Look') throw Error('no look')
+  const next = decide(refused.state, looked(refused.effect.job, saved))
+  expect(fmtEffect(next)).toBe('Prompt Read')
+})
+
+test('decide(): turning off manual sync, once applied, writes back as any sync does, so a save since merges', () => {
+  const look = newLook(text, `${text}https://d/ D\n`, {isStill: true})
+  const approval = {hash: look.file.stamp.hash, closingTabIDs: []}
+  const given = {...newSynced(text), manualSyncOnly: true, approval}
+  const {state, effect} = decide(given, looked({type: 'EndManualSync'}, look))
+  if (effect?.type !== 'Apply') throw Error('nothing to apply')
+  const {effect: next} = decide(state, {
+    type: 'Applied',
+    effect,
+    applied: {
+      doc: effect.doc,
+      // retitled, so there's something to write.
+      snap: newLook(`${text.replace('B', 'B2')}https://d/ D\n`, '').snap,
+      failures: [],
+      urlsByTabID: new Map()
+    },
+    at: 6
+  })
+  expect(next).toMatchObject({type: 'Write', job: {type: 'Check'}})
+})
+
+test("decide(): in manual sync, a window closed as Read File… applied isn't written, as Chromium may be quitting", () => {
+  const {effect, state} = newManualRead()
+  const applied = decide(state, {
+    type: 'Applied',
+    effect,
+    applied: {
+      doc: newDoc('https://d/ D\n'),
+      snap: newLook('https://d/ D2\n', '').snap,
+      failures: [],
+      urlsByTabID: new Map()
+    },
+    at: 6
+  })
+  // which waits while a window may be closing (see `Sync`).
+  expect(applied.effect).toMatchObject({type: 'Write', job: {type: 'Check'}})
+})
+
+test("decide(): a save right after Restore… wrote the file asks before it closes a tab the question didn't list", () => {
+  const {effect, state} = newRestore()
+  const {hash} = newLook('', effect.text).file.stamp
+  const stamp = {lastModified: 1, size: effect.text.length, hash}
+  const written = decide(state, {type: 'Written', effect, stamp})
+  if (written.effect?.type !== 'Look') throw Error('no look')
+  const {job} = written.effect
+  const saved = newLook(
+    `${text}https://mine/ M\n`,
+    `${effect.text}https://e/ E\n`,
+    {isStill: true}
+  )
+  const next = decide(written.state, looked(job, saved))
+  expect(fmtEffect(next)).toBe('Prompt Edit')
 })
 
 test('decide(): a file that never holds still is taken as it is after a few looks', () => {
@@ -375,7 +761,7 @@ function fmtEffect(next: Readonly<Next>): string {
 }
 
 /** a look taken for a job, of the file linked first. */
-function looked(job: Readonly<Job>, look: Readonly<ReadLook>): SyncEvent {
+function looked(job: Readonly<Job>, look: Readonly<Look>): SyncEvent {
   return {type: 'Looked', effect: {type: 'Look', job}, look}
 }
 
@@ -388,6 +774,16 @@ function newApply(both: string): {given: State; state: State; effect: Apply} {
   return {given, state, effect}
 }
 
+/** Read File…, approved in manual sync, about to open a tab in the last window. */
+function newManualRead(): {state: State; effect: Apply} {
+  const look = newLook(text, `${text}https://d/ D\n`, {isStill: true})
+  const approval = {hash: look.file.stamp.hash, closingTabIDs: []}
+  const given = {...newSynced(text), manualSyncOnly: true, approval}
+  const {state, effect} = decide(given, looked({type: 'Read'}, look))
+  if (effect?.type !== 'Apply') throw Error('nothing to apply')
+  return {state, effect}
+}
+
 /** a browser start's question, about a file edited while it was closed. */
 function newAsked(): {state: State; look: ReadLook} {
   const look = newLook(many, 'https://t0/ T\n', {isStill: true})
@@ -395,6 +791,12 @@ function newAsked(): {state: State; look: ReadLook} {
   const {state} = decide(started, looked({type: 'Start'}, look))
   if (!state.pendingConfirm) throw Error('nothing asked')
   return {state, look}
+}
+
+function newDoc(from: string): Doc {
+  const doc = parse(from)
+  if (doc.type === 'Failed') throw Error("doesn't parse")
+  return doc
 }
 
 /** both sides as these texts. */
