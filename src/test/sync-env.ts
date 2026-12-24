@@ -84,6 +84,16 @@ export async function newShrunkStartEnv(): Promise<{env: Env; win: FakeWin}> {
   return {env, win}
 }
 
+/** a browser and a file that hold the same text, already synced. */
+export async function newSyncedEnv(
+  text: string,
+  confirm?: 'Confirm' | 'NoConfirm'
+): Promise<Env> {
+  const env = new Env(text, text, confirm)
+  await env.sync.readFromFile('Force')
+  return env
+}
+
 /** synced once on its own, then switched to manual sync. */
 export async function newManualSyncEnv(
   browserText: string,
@@ -115,8 +125,7 @@ export function newEditor(
       )
     },
     save(text) {
-      // later than any write, as a hand edit is.
-      env.file.edit(text, Math.max(Date.now(), env.file.lastModified) + 1_000)
+      env.file.save(text)
     },
     async returnToChromium() {
       await env.focus(
@@ -157,6 +166,11 @@ export class FakeFile implements SyncFile {
   edit(text: string, at: number = Date.now()): void {
     this.text = text
     this.lastModified = at
+  }
+
+  /** an editor's save, later than any write, as a hand edit is. */
+  save(text: string): void {
+    this.edit(text, Math.max(Date.now(), this.lastModified) + 1_000)
   }
 
   // fakes an async API.
@@ -363,6 +377,12 @@ export class Env {
     return prev
   }
 
+  /** a tab opens in the first window, as Chromium reports it. */
+  async open(url: string): Promise<void> {
+    await this.browser.createTab(this.browser.wins[0]!.id, url)
+    await this.sync.onBrowserEvent()
+  }
+
   /**
    * focus moves to the window, or -1 for another app, with the poll running
    * before and after, as it does every second. Chromium reports the
@@ -493,6 +513,11 @@ export class Env {
       for (const tab of win.tabs) if (!tab.title) tab.title = title
     await this.sync.onBrowserEvent()
     await this.sync.flush()
+  }
+
+  /** whether a file is linked, which Cancel and Unlink File end. */
+  isLinked(): boolean {
+    return this.local.has('handle')
   }
 
   problems(): string[] {

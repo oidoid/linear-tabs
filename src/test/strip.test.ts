@@ -26,3 +26,12 @@ test('strip: an unnamed group that starts the file has no blank line above it', 
     https://b/ B
     `)
 })
+
+test('strip: a + is a tab with no title yet', () => {
+  expect(strip`a +b G:+c`).toBe(tabs`
+    https://a/ A
+    https://b/
+    G
+      https://c/
+    `)
+})
