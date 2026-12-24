@@ -97,6 +97,18 @@ export async function writtenStamp(
   return {lastModified: file.lastModified, size: file.size, hash: hashed}
 }
 
+/**
+ * a 32-bit FNV-1a hash of the text, by UTF-16 code unit: unlike `hash()`,
+ * nothing to await, so it's stored in the same transaction as the decision to
+ * write.
+ */
+export function fingerprint(text: string): number {
+  let hashed = 0x81_1c_9d_c5
+  for (let i = 0; i < text.length; i++)
+    hashed = Math.imul(hashed ^ text.charCodeAt(i), 0x01_00_01_93)
+  return hashed >>> 0
+}
+
 export async function hash(text: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',

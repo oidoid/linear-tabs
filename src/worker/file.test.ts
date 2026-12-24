@@ -1,6 +1,11 @@
 import {expect, test} from 'bun:test'
 import {rejection} from '../test/rejection.ts'
-import {readUsableName, writeFileText, writtenStamp} from './file.ts'
+import {
+  fingerprint,
+  readUsableName,
+  writeFileText,
+  writtenStamp
+} from './file.ts'
 
 const fakeFile = (text: string, lastModified: number) => ({
   lastModified,
@@ -9,6 +14,15 @@ const fakeFile = (text: string, lastModified: number) => ({
   // eslint-disable-next-line @typescript-eslint/require-await
   text: async () => text
 })
+
+// from http://www.isthe.com/chongo/src/fnv/test_fnv.c.
+for (const row of [
+  {in: '', want: 0x81_1c_9d_c5},
+  {in: 'a', want: 0xe4_0c_29_2c},
+  {in: 'foobar', want: 0xbf_9c_f9_68}
+])
+  test(`fingerprint(${JSON.stringify(row.in)})`, () =>
+    expect(fingerprint(row.in)).toBe(row.want))
 
 test('file: a write read back as written stamps its time and size', async () => {
   const stamp = await writtenStamp('a\n', fakeFile('a\n', 5))

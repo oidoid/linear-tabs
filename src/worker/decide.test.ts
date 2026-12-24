@@ -21,6 +21,7 @@ import type {
   Write
 } from './decide.ts'
 import {decide, maxLooks} from './decide.ts'
+import {fingerprint} from './file.ts'
 
 type Case = {
   name: string
@@ -396,6 +397,69 @@ test('decide(): in manual sync, a blank file picked is still filled if it change
     // the last file's comments don't carry over.
     expect(fmtEffect(next)).toBe('Write\nhttps://a/ A\nhttps://b/ B\n')
   }
+})
+
+// c opened, and the worker stopped before storing what came of writing it.
+for (const row of [
+  {
+    name: 'that landed is no edit, so a tab closed since stays closed',
+    file: `${text}https://c/ C\n`,
+    browser: text,
+    want: `Write\n${text}`
+  },
+  {
+    name: 'that landed is no edit at the next browser start, so a link stays open',
+    file: `${text}https://c/ C\n`,
+    browser: `${text}https://c/ C\nhttps://link/ L\n`,
+    isStart: true,
+    want: `Write\n${text}https://c/ C\nhttps://link/ L\n`
+  },
+  {
+    name: 'that never landed is written again',
+    file: text,
+    browser: `${text}https://c/ C\n`,
+    want: `Write\n${text}https://c/ C\n`
+  },
+  {
+    name: 'that a save beat is merged with the save',
+    file: `https://z/ Z\n${text}`,
+    isStill: true,
+    browser: `${text}https://c/ C\n`,
+    want: `Apply\nhttps://z/ Z\n${text}https://c/ C\n`
+  },
+  {
+    name: 'that landed only in part is looked at again, as a save in pieces is',
+    file: 'https://a/ A\n',
+    browser: `${text}https://c/ C\n`,
+    want: 'Look Return'
+  }
+])
+  test(`decide(): a stopped worker's write ${row.name}`, () => {
+    const opened = newLook(`${text}https://c/ C\n`, text)
+    const {state} = decide(newSynced(text), looked({type: 'Change'}, opened))
+    const given = row.isStart ? decide(state, {type: 'Startup'}).state : state
+    const job: Job = {type: row.isStart ? 'Start' : 'Return'}
+    const look = newLook(row.browser, row.file, {isStill: row.isStill === true})
+    const next = decide(given, looked(job, look))
+    expect(fmtEffect(next)).toBe(row.want)
+    // looked at once, it's settled, or the same text saved later would count.
+    expect(next.state.writing).toBe(
+      row.want.startsWith('Write')
+        ? fingerprint(row.want.replace('Write\n', ''))
+        : undefined
+    )
+  })
+
+test("decide(): a write is known by its fingerprint alone, until it's stored as written", () => {
+  const {effect, state} = newWrite()
+  expect(state.writing).toBe(fingerprint(effect.text))
+  const {stamp} = newLook('', effect.text).file
+  const next = decide(state, {type: 'Written', effect, stamp})
+  expect(next.state.writing).toBeUndefined()
+})
+
+test("decide(): a Restore…'s write isn't marked, since the browser has yet to take it", () => {
+  expect(newRestore().state.writing).toBeUndefined()
 })
 
 for (const row of [
@@ -779,9 +843,9 @@ test("decide(): what was seen of a file, or done to it, before another was picke
   for (const ev of [
     looked({type: 'Return'}, effect.look),
     {type: 'Applied', effect, applied, at: 6},
-    {type: 'Written', effect: newWrite(), stamp: effect.look.file.stamp},
+    {type: 'Written', effect: newWrite().effect, stamp: effect.look.file.stamp},
     {type: 'Refused', effect},
-    {type: 'Failed', effect: newWrite(), msg: 'disk full'}
+    {type: 'Failed', effect: newWrite().effect, msg: 'disk full'}
   ] as const satisfies readonly SyncEvent[]) {
     const next = decide(picked, ev)
     expect(next.state).toBe(picked)
@@ -907,9 +971,12 @@ function newSynced(both: string): State {
 }
 
 /** a write of an opened tab. */
-function newWrite(): Write {
+function newWrite(): {state: State; effect: Write} {
   const look = newLook(`${text}https://c/ C\n`, text)
-  const {effect} = decide(newSynced(text), looked({type: 'Change'}, look))
+  const {state, effect} = decide(
+    newSynced(text),
+    looked({type: 'Change'}, look)
+  )
   if (effect?.type !== 'Write') throw Error('nothing to write')
-  return effect
+  return {state, effect}
 }
