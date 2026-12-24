@@ -46,6 +46,11 @@ export type Backup = {
 /** kept across browser restarts. */
 export type LocalValues = {
   handle: FileSystemFileHandle
+  /**
+   * counts the files picked, so what a sync saw of the last one, or did to it,
+   * isn't taken for this one's.
+   */
+  pick: number
   stamp: Stamp
   /**
    * the raw text Linear Tabs last wrote or read, which the file and browser
@@ -228,6 +233,7 @@ export const storedKinds: {
   readonly [key in keyof StoredValues]-?: StoredKind<key>
 } = {
   handle: 'Link',
+  pick: 'Link',
   stamp: 'Link',
   rawBase: 'Link',
   syncedHash: 'Link',
@@ -414,6 +420,34 @@ export class Store {
     mode: IDBTransactionMode
   ): Promise<IDBObjectStore> {
     return (await this.#db.get()).transaction(name, mode).objectStore(name)
+  }
+}
+
+/** back to before any file was picked, as Unlink File does: only settings. */
+export function forgetLink(vals: Readonly<StoredValues>): StoredValues {
+  return Object.fromEntries(
+    storedKeys
+      .filter(key => storedKinds[key] === 'Setting')
+      .map(key => [key, vals[key]])
+  )
+}
+
+/**
+ * a file just picked: nothing known about the last one holds. its pause would
+ * keep browser changes from ever reaching this one, its text is no base for this
+ * one's, and Cancel on its question would unlink this one. the prompt window
+ * stays, for this one's question.
+ */
+export function pickFile(
+  vals: Readonly<StoredValues>,
+  handle: FileSystemFileHandle | undefined
+): StoredValues {
+  return {
+    ...forgetLink(vals),
+    handle,
+    pick: (vals.pick ?? 0) + 1,
+    promptWinID: vals.promptWinID,
+    firstApplyPending: true
   }
 }
 
