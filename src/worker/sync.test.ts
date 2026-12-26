@@ -40,8 +40,8 @@ import type {Sync} from './sync.ts'
 import {Lock, noWinID} from './sync.ts'
 import {maxWaitMillis, winCloseHoldMillis} from './throttle.ts'
 
-// readme: Use. Chromium reports private windows to an extension allowed in
-// incognito; Linear Tabs leaves them out of everything.
+// Chromium reports private windows to an extension allowed in incognito; Linear
+// Tabs leaves them out of everything.
 const privateText: string = tabs`
   https://secret.test/ Secret
   shh
