@@ -1,4 +1,4 @@
-import {expect, test} from 'bun:test'
+import {expect, setSystemTime, test} from 'bun:test'
 import {FakeIDB} from '../test/fake-idb.ts'
 import {rejection} from '../test/rejection.ts'
 import type {Confirmation, StoredValues} from './store.ts'
@@ -7,27 +7,198 @@ import {
   committed,
   type Committing,
   Connection,
-  keysToPrune,
-  maxBackups,
+  idsToPrune,
+  maxBackupDays,
+  maxDailyBackups,
+  maxHourlyBackups,
+  maxNewestBackups,
   Store,
   upgradeDB,
   type UpgradingDB
 } from './store.ts'
 
-test('store: 50 backups are kept, the oldest pruned first', () => {
-  expect(maxBackups).toBe(50)
-  const keys = (count: number): number[] =>
-    Array.from({length: count}, (_, i) => i + 1)
-  expect(keysToPrune(keys(50))).toStrictEqual([])
-  expect(keysToPrune(keys(51))).toStrictEqual([1])
-  expect(keysToPrune(keys(53))).toStrictEqual([1, 2, 3])
+/** a local time in December 2026; day 0 is November 30. */
+function at(day: number, hour: number, min: number = 0): number {
+  return new Date(2026, 11, day, hour, min).getTime()
+}
+
+/** the newest backups' IDs, a milli apart, the last at now. */
+function newestIDs(now: number): number[] {
+  return range(maxNewestBackups).map(i => now - maxNewestBackups + 1 + i)
+}
+
+function range(count: number): number[] {
+  return Array.from({length: count}, (_, i) => i)
+}
+
+// what goes of those older than the newest 50, as of the 26th at 3:30p.
+for (const row of [
+  {name: 'none are older', in: [], want: []},
+  {
+    name: 'the first each clock hour stays for a day',
+    in: [at(26, 1, 5), at(26, 1, 20), at(26, 1, 59), at(26, 2), at(26, 2, 1)],
+    want: [at(26, 1, 20), at(26, 1, 59), at(26, 2, 1)]
+  },
+  {
+    name: 'the first each calendar day stays after that',
+    in: [at(20, 9), at(20, 23, 59), at(21, 0), at(21, 12), at(24, 8)],
+    want: [at(20, 23, 59), at(21, 12)]
+  },
+  {
+    name: 'one exactly a day old is still hourly',
+    in: [at(25, 9), at(25, 15, 29), at(25, 15, 30), at(25, 16)],
+    want: [at(25, 15, 29)]
+  },
+  {
+    name: 'one over 27 days old goes',
+    in: [at(-20, 9), at(-1, 15, 29), at(-1, 15, 30), at(0, 9)],
+    want: [at(-20, 9), at(-1, 15, 29)]
+  },
+  {
+    name: 'of 25 clock hours in a day, the oldest goes',
+    in: [at(25, 15, 40), ...range(24).map(i => at(25, 16 + i))],
+    want: [at(25, 15, 40)]
+  },
+  {
+    name: 'of 27 calendar days, the oldest goes',
+    in: range(27).map(i => at(-1 + i, i ? 9 : 16)),
+    want: [at(-1, 16)]
+  },
+  {
+    name: 'ones numbered from 1, with no time, go',
+    in: [1, 2, 3, at(26, 9)],
+    want: [1, 2, 3]
+  }
+])
+  test(`store: past the newest 50 backups, ${row.name}`, () => {
+    const ids = [...row.in, ...newestIDs(at(26, 15, 30))]
+    expect(idsToPrune(ids)).toStrictEqual(row.want)
+  })
+
+for (const row of [
+  {name: 'no backups', in: []},
+  {name: '50 numbered from 1', in: range(50).map(i => i + 1)},
+  {name: '50 years apart', in: range(50).map(i => at(-365 * (50 - i), 0))}
+])
+  test(`store: ${row.name}, none pruned`, () =>
+    expect(idsToPrune(row.in)).toStrictEqual([]))
+
+for (const row of [
+  {name: 'back', start: new Date(2026, 9, 10)},
+  {name: 'forward', start: new Date(2026, 1, 15)}
+])
+  test(`store: a backup a minute for 40 days, with the clocks going ${row.name}, keeps at most 100`, () => {
+    const zone = process.env['TZ']
+    process.env['TZ'] = 'America/New_York'
+    try {
+      const start = row.start.getTime()
+      let ids: number[] = []
+      let most = 0
+      for (let i = 0; i < 40 * 24 * 60; i++) {
+        ids.push(start + i * 60_000)
+        const newest = ids.slice(-maxNewestBackups)
+        const pruned = new Set(idsToPrune(ids))
+        ids = ids.filter(id => !pruned.has(id))
+        if (!Bun.deepEquals(ids.slice(-maxNewestBackups), newest))
+          throw Error(`pruned one of the newest at ${i}`)
+        most = Math.max(most, ids.length)
+      }
+      expect(most).toBe(100)
+      // every day's pick is still its first, from midnight.
+      const days = ids.slice(0, maxDailyBackups - 1)
+      expect(days.map(id => new Date(id).getHours())).toStrictEqual(
+        days.map(() => 0)
+      )
+    } finally {
+      if (zone == null) delete process.env['TZ']
+      else process.env['TZ'] = zone
+    }
+  })
+
+/** adds a backup at each time, and returns every ID left, oldest first. */
+async function addAt(
+  db: Readonly<FakeIDB>,
+  store: Store,
+  times: readonly number[]
+): Promise<number[]> {
+  try {
+    for (const time of times) {
+      setSystemTime(time)
+      await store.addBackup('a.tabs', `${time}`)
+    }
+  } finally {
+    setSystemTime()
+  }
+  return [...db.stores.get('backups')!.keys()] as number[]
+}
+
+test('store: a backup is pruned by its time, without reading any text', async () => {
+  const {db, store} = await newStore()
+  const newest = newestIDs(at(26, 15, 30))
+  const older = [at(25, 9), at(26, 9), at(26, 9, 1)]
+  await addAt(db, store, [...older, ...newest.slice(0, -1)])
+  // even with some lost, one of them pruned.
+  for (const id of [...older.slice(1), newest[0]!])
+    db.unreadable.set(id, 'NotReadableError')
+  db.gets.length = 0
+  expect(await addAt(db, store, newest.slice(-1))).toStrictEqual([
+    at(25, 9),
+    at(26, 9),
+    ...newest
+  ])
+  expect(db.gets).toStrictEqual([])
 })
 
-test('store: the options page says how many backups it keeps', async () => {
-  const options = await Bun.file(
-    new URL('../../public/opts.html', import.meta.url)
-  ).text()
-  expect(options).toInclude(`the last ${maxBackups} writes.`)
+test('store: backups numbered from 1 stay until 50 are newer', async () => {
+  const {db, store} = await newStore()
+  const old = range(50).map(i => i + 1)
+  for (const id of old)
+    db.stores.get('backups')!.set(id, {id, savedAt: id, text: 'a'})
+  const times = newestIDs(at(26, 15, 30))
+  expect(await addAt(db, store, times.slice(0, 1))).toStrictEqual([
+    ...old.slice(1),
+    times[0]!
+  ])
+  expect(await addAt(db, store, times.slice(1))).toStrictEqual(times)
+})
+
+test('store: backups stay in order, and none go, when the clock is set back', async () => {
+  const {db, store} = await newStore()
+  const days = range(20).map(i => at(1 + i, 9))
+  const last = at(20, 9)
+  const ids = await addAt(db, store, [...days, at(-300, 9), at(-300, 9)])
+  expect(ids).toStrictEqual([...days, last + 1, last + 2])
+  const [newest] = await store.queryBackups()
+  expect(newest).toHaveProperty('savedAt', at(-300, 9))
+  // with 50 newer, still none do.
+  const later = range(48).map(i => at(-300, 9, i))
+  expect((await addAt(db, store, later)).slice(0, 20)).toStrictEqual(days)
+})
+
+test('store: the newest 50 backups stay when the clock is set forward', async () => {
+  const {db, store} = await newStore()
+  const times = range(60).map(i => at(26, 9, i))
+  expect(await addAt(db, store, [...times, at(400, 9)])).toStrictEqual([
+    ...times.slice(-49),
+    at(400, 9)
+  ])
+})
+
+test('store: the options page and privacy policy say which backups are kept', async () => {
+  const [options, policy] = await Promise.all(
+    ['public/opts.html', 'store/privacy.md'].map(async path =>
+      (
+        await Bun.file(new URL(`../../${path}`, import.meta.url)).text()
+      ).replace(/\s+/g, ' ')
+    )
+  )
+  expect(options).toInclude(
+    `the last ${maxNewestBackups} writes, then hourly for a day and daily for ${maxBackupDays} days.`
+  )
+  const older = maxHourlyBackups + maxDailyBackups
+  expect(policy).toInclude(
+    `**Up to ${maxNewestBackups + older} backups** of the file's earlier text: the newest ${maxNewestBackups}, however old, and up to ${older} more, which the next backup deletes once they're over ${maxBackupDays} days old.`
+  )
 })
 
 /** an IndexedDB database's stores, by name, as `upgradeDB()` sees them. */
@@ -238,12 +409,13 @@ test('store: a lost value reads as none', async () => {
 test('store: a lost backup hides none of the others', async () => {
   const {db, store} = await newStore()
   for (const text of ['a', 'b', 'c']) await store.addBackup('a.tabs', text)
-  db.unreadable.set(2, 'NotReadableError')
+  const [, b, c] = [...db.stores.get('backups')!.keys()]
+  db.unreadable.set(b!, 'NotReadableError')
   const texts = async (): Promise<string[]> =>
     (await store.queryBackups()).map(backup => backup.text)
   expect(await texts()).toStrictEqual(['c', 'a'])
   expect(await store.newestBackup()).toHaveProperty('text', 'c')
-  db.unreadable.set(3, 'NotReadableError')
+  db.unreadable.set(c!, 'NotReadableError')
   expect(await texts()).toStrictEqual(['a'])
   expect(await store.newestBackup()).toBeUndefined()
 })
@@ -251,12 +423,13 @@ test('store: a lost backup hides none of the others', async () => {
 test('store: new backups are read without the known ones, in one transaction', async () => {
   const {db, store} = await newStore()
   for (const text of ['a', 'b', 'c', 'd']) await store.addBackup('a.tabs', text)
-  db.unreadable.set(3, 'NotReadableError')
+  const [a, b, c, d] = [...db.stores.get('backups')!.keys()] as number[]
+  db.unreadable.set(c!, 'NotReadableError')
   db.gets.length = db.transactions.length = 0
-  const {ids, added} = await store.queryNewBackups(new Set([1]))
-  expect(ids).toStrictEqual([4, 3, 2, 1])
+  const {ids, added} = await store.queryNewBackups(new Set([a!]))
+  expect(ids).toStrictEqual([d!, c!, b!, a!])
   expect(added.map(backup => backup.text)).toStrictEqual(['d', 'b'])
-  expect(db.gets).toStrictEqual([4, 3, 2])
+  expect(db.gets).toStrictEqual([d!, c!, b!])
   expect(db.transactions).toStrictEqual(['readonly backups'])
 })
 

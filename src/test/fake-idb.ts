@@ -21,7 +21,6 @@ export class FakeIDB {
    * stored again or deleted: `NotReadableError` for one Chromium lost.
    */
   readonly unreadable: Map<string | number, string> = new Map()
-  #nextBackupID: number = 1
 
   constructor() {
     upgradeDB({createObjectStore: name => this.stores.set(name, new Map())})
@@ -88,10 +87,7 @@ export class FakeIDB {
             return read(key, clone(store.get(key)))
           },
           put,
-          add: (val: object) => {
-            const id = this.#nextBackupID++
-            return put({...val, id}, id)
-          },
+          add: (val: {id: number}) => put(val, val.id),
           getAllKeys: () => request([...store.keys()]),
           openCursor: () => {
             const [key, val] = [...store].at(-1) ?? []

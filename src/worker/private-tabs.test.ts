@@ -37,7 +37,8 @@ for (const kind of ['private', 'popup', 'app', 'devtools'] as const)
     await fireAll(env, env.openIgnored(kind, ignoredText).id)
     await env.syncTab('https://c.test/')
     // a question lists tabs, and Apply opens and closes them.
-    await env.fire('runtime.onMessage', {type: 'Restore', backupID: 1})
+    const [backupID] = env.db.stores.get('backups')!.keys()
+    await env.fire('runtime.onMessage', {type: 'Restore', backupID})
     const question = env.stored('pendingConfirm') as Confirmation
     expect(question.origin.type).toBe('Restore')
     await env.fire('runtime.onMessage', {
