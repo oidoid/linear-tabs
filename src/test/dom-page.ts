@@ -30,6 +30,8 @@ export class DOMPage implements Disposable {
   allowsFileURLs: boolean = false
   /** the toolbar badge, as the worker set it. */
   badge: string = ''
+  /** whether Chromium stops the worker as it gets a message. */
+  workerStops: boolean = false
   /** whether the page closed its own window. */
   closed: boolean = false
   readonly #listeners: ((msg: unknown) => void)[] = []
@@ -75,6 +77,7 @@ export class DOMPage implements Disposable {
         id: 'linear-tabs',
         sendMessage: async (msg: Msg) => {
           this.sent.push(structuredClone(msg))
+          if (this.workerStops) throw Error('message channel closed')
           if (msg.type === 'ConfirmAnswer') await this.#answer(msg.key, msg.ok)
         },
         onMessage: {

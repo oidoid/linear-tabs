@@ -86,7 +86,10 @@ export type LocalValues = {
    * 10 tabs or a window; off unless true.
    */
   dontAskBigApplies: boolean
-  /** a file was just loaded, so its first change to the browser asks. */
+  /**
+   * a file was just loaded, or a change you approved began and may be cut short,
+   * so its next change to the browser asks.
+   */
   firstApplyPending: boolean
   /** the options page's Disable backups; off unless true. */
   disableBackups: boolean
@@ -102,16 +105,7 @@ export type LocalValues = {
    * on causes, or a browser change just after would overwrite the file.
    */
   paused: boolean
-  /** an answered ask, kept across a reload, until it's applied. */
-  approval: Approval
 }
-
-/**
- * the file version whose confirmation the user approved, and the browser tabs
- * it listed closing: a tab opened since was never asked about, so it asks
- * again.
- */
-export type Approval = {hash: string; closingTabIDs: number[]}
 
 /** valid for one browser session, since tab IDs are; cleared at startup. */
 export type SessionValues = {
@@ -250,7 +244,6 @@ const storedKinds: {
   manualSyncOnly: 'Setting',
   status: 'Link',
   paused: 'Link',
-  approval: 'Link',
   pendingConfirm: 'Session',
   picked: 'Session',
   promptWinID: 'Session',

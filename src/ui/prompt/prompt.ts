@@ -42,9 +42,14 @@ else {
         fire(async () => {
           // one answer per question, however many clicks. the worker ignores
           // one to a question since changed, and the page then shows that.
-          answered = confirmScope(shown!)
+          const key = confirmScope(shown!)
+          answered = key
           enableButtons(false)
-          await sendMsg({type: 'ConfirmAnswer', key: answered, ok})
+          await sendMsg({type: 'ConfirmAnswer', key, ok})
+          // the worker is done, or stopped first, so if the question still
+          // waits, it takes another click.
+          if (answered === key) answered = undefined
+          await update()
         })
       )
     }

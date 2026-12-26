@@ -302,6 +302,19 @@ test(
   }
 )
 
+test('prompt: a click whose worker stops first leaves the question up, its buttons on again', async () => {
+  const page = await open(edit)
+  page.workerStops = true
+  await page.click('yes')
+  expect(page.closed).toBe(false)
+  for (const id of ['yes', 'cancel'])
+    expect(page.byID<HTMLButtonElement>(id).disabled).toBe(false)
+  page.workerStops = false
+  await page.click('yes')
+  expect(page.answers).toEqual([true])
+  expect(page.closed).toBe(true)
+})
+
 test('prompt: a moving tab shows itself on a click, its mark read as words', async () => {
   const page = await open({
     ...edit,

@@ -3695,7 +3695,7 @@ test('sync: a file cut short while opening closes a tab opened by hand since, wi
   expect(env.backups.at(-1)).toContain('https://new/')
 })
 
-test('sync: ending manual sync, cut short at a close, opens no tab twice and asks once', async () => {
+test('sync: ending manual sync, cut short at a close, asks again and opens no tab twice', async () => {
   const env = await newManualSyncEnv(toText(3))
   env.local.set('dontAskBigApplies', false)
   await env.browser.createTab(env.browser.wins[0]!.id, 'https://manual/')
@@ -3713,10 +3713,22 @@ test('sync: ending manual sync, cut short at a close, opens no tab twice and ask
   await died.promise
   env.browser.closeTabs = closeTabs
   expect(env.urls()).toContain('https://new/')
-  await env.restartWorker().resume()
+  const worker = env.restartWorker()
+  await worker.resume()
+  // you leave Chromium and return, which lists what's left.
+  await worker.onFocusChanged(noWinID)
+  await worker.onFocusChanged(env.browser.wins[0]!.id)
+  expect(env.file.text).toBe(text)
+  expect(env.asked.length).toBe(2)
+  expect(env.asked[1]!.origin.type).toBe('EndManualSync')
+  expect(sides(env.asked[1]!)).toStrictEqual({
+    closing: [3, 0],
+    opening: undefined
+  })
+  await env.answer(-1, true, worker)
   expect(env.urls()).toStrictEqual(['https://t0/', 'https://new/'])
   expect(readURLs(env.file.text)).toStrictEqual(['https://t0/', 'https://new/'])
-  expect(env.asked.length).toBe(1)
+  expect(env.asked.length).toBe(2)
 })
 
 test('sync: another worker finishes a file cut short with a question open and a tab not yet written', async () => {
@@ -3758,7 +3770,7 @@ test('sync: a tab redirected before its file was cut short opens again, once', a
   expect(tabIDs(env)).not.toContain(redirected.id)
 })
 
-test("sync: a reload finishes restoring the file's own text, rather than writing what opened", async () => {
+test("sync: a reload asks to finish restoring the file's own text, rather than writing what opened", async () => {
   const text = toText(6)
   const env = await newSyncedEnv(text)
   // closed, and not written yet.
@@ -3766,22 +3778,31 @@ test("sync: a reload finishes restoring the file's own text, rather than writing
   await env.browser.closeTabs(rest.map(tab => tab.id))
   env.backups.push(text)
   await dieAfterOpeningTwo(env, async () => await restoreApproved(env, 0))
-  await restartWorkerWith(env, 'a reload')
+  const worker = await restartWorkerWith(env, 'a reload')
+  expect(env.file.text).toBe(text)
+  expect(sides(env.asked.at(-1)!)).toStrictEqual({
+    closing: undefined,
+    opening: [3, 0]
+  })
+  await env.answer(-1, true, worker)
   expect(env.urls()).toStrictEqual(toURLs(6))
   expect(env.file.text).toBe(text)
 })
 
-test('sync: a big file cut short while opening asks again only over a tab opened by hand since', async () => {
+test('sync: a big file cut short while opening asks again, listing a tab opened by hand since', async () => {
   for (const byHand of [false, true]) {
     const {env} = await cutOpeningShort(30)
     if (byHand)
       await env.browser.createTab(env.browser.wins[0]!.id, 'https://new/')
     const {length} = env.asked
-    await restartWorkerWith(env, 'a reload')
-    expect(env.asked.length).toBe(byHand ? length + 1 : length)
-    if (byHand)
-      expect(env.asked.at(-1)!.closing).toStrictEqual({tabs: 1, wins: 0})
-    else expect(env.urls()).toStrictEqual(toURLs(30))
+    const worker = await restartWorkerWith(env, 'a reload')
+    expect(env.asked.length).toBe(length + 1)
+    expect(sides(env.asked.at(-1)!)).toStrictEqual({
+      closing: byHand ? [1, 0] : undefined,
+      opening: [27, 0]
+    })
+    await env.answer(-1, true, worker)
+    expect(env.urls()).toStrictEqual(toURLs(30))
   }
 })
 
@@ -3879,7 +3900,7 @@ test("manual sync: a worker stopped while session restore settles still matches 
   await worker.resume()
   env.browser.wins[0]!.tabs[0]!.url = 'https://a2/'
   await worker.write()
-  await worker.answer(confirmScope(env.asked.at(-1)!), true)
+  await env.answer(-1, true, worker)
   expect(env.file.text).toBe(tabs`
     https://a2/ A
       note
@@ -4491,7 +4512,7 @@ for (const button of ['Clear Backups…', 'Restore…'] as const)
     await worker.flush()
     expect(env.file.text).toBe(text)
     // Cancel on what the prompt shows now, as when the bug overwrote it.
-    await worker.answer(confirmScope(env.asked.at(-1)!), false)
+    await env.answer(-1, false, worker)
     await worker.onBrowserEvent()
     await worker.flush()
     expect(env.file.text).toBe(text)
@@ -4516,7 +4537,7 @@ for (const prompt of ['Open', 'Closed'] as const)
     await worker.flush()
     expect(env.file.text).toBe(text)
     expect(env.backups).toStrictEqual(['https://old/ Old\n'])
-    await worker.answer(confirmScope(env.asked.at(-1)!), true)
+    await env.answer(-1, true, worker)
     expect(env.urls()).toHaveLength(12)
   })
 
@@ -5773,7 +5794,7 @@ test("sync: a conflict's backup is made once, with a tab opened since", async ()
   ])
 })
 
-test("resume: an approved big edit stopped while applying finishes and isn't asked about again", async () => {
+test("resume: an approved big edit stopped while applying asks again about what's left", async () => {
   const env = await newSyncedEnv(toText(12), 'Confirm')
   env.file.save(tabs`
     https://t0/ T
@@ -5781,17 +5802,125 @@ test("resume: an approved big edit stopped while applying finishes and isn't ask
     `)
   await env.sync.readFromFile('IfChanged')
   await stopWhileApplying(env, async () => await env.answer(-1, true))
-  await env.restartWorker().resume()
-  expect(env.asked.length).toBe(1)
+  const worker = env.restartWorker()
+  await worker.resume()
+  expect(env.asked.length).toBe(2)
+  await env.answer(-1, true, worker)
+  expect(env.asked.length).toBe(2)
   expect(env.urls()).toStrictEqual(['https://t0/', 'https://new/'])
 })
 
-test('resume: ending manual sync stopped while applying finishes, and manual sync is off', async () => {
+test('resume: an approved edit stopped before it changes a tab keeps its question up, and closes no tab opened since', async () => {
+  // few enough left that a small edit alone wouldn't ask.
+  for (const how of ['another worker', 'a reload'] as const) {
+    const {env, win} = await newShrunkStartEnv()
+    await stopBeforeApply(env, async () => await env.answer(-1, true))
+    const tabID = await env.browser.createTab(win.id, 'https://new/')
+    const worker =
+      how === 'another worker'
+        ? env.restartWorker()
+        : await restartWorkerWith(env, how)
+    await worker.resume()
+    expect(env.browser.closed).not.toContain(tabID)
+    expect(env.urls()).toHaveLength(10)
+    expect(env.session.has('pendingConfirm')).toBe(true)
+    expect(listText(env.asked.at(-1)!.lines)).toContain('-   https://new/')
+    await env.answer(-1, true, worker)
+    expect(env.urls()).toStrictEqual(['https://t0/'])
+  }
+})
+
+test("confirm: Apply on a question whose file changed since doesn't apply the change, but asks about it", async () => {
+  const env = await newSyncedEnv(toText(13), 'Confirm')
+  env.file.save(toText(2))
+  await env.sync.readFromFile('IfChanged')
+  env.file.save(toText(1))
+  await env.answer(0, true)
+  expect(env.browser.closed).toStrictEqual([])
+  expect(env.asked.map(({closing}) => closing?.tabs)).toStrictEqual([11, 12])
+  await env.answer(-1, true)
+  expect(env.urls()).toStrictEqual(['https://t0/'])
+})
+
+test("backup: an approved edit whose backup can't be saved asks again, and applies only on another Apply", async () => {
+  const env = await newSyncedEnv(toText(12), 'Confirm')
+  env.file.save(toText(1))
+  await env.startBrowser()
+  const addBackup = env.store.addBackup.bind(env.store)
+  env.store.addBackup = async () => await Promise.reject(Error('disk full'))
+  await env.answer(-1, true)
+  expect(env.problems()).toStrictEqual(['Failure disk full'])
+  env.store.addBackup = addBackup
+  await env.poll.tick()
+  await env.poll.tick()
+  expect(env.browser.closed).toStrictEqual([])
+  expect(env.session.has('pendingConfirm')).toBe(true)
+  await env.answer(-1, true)
+  expect(env.urls()).toStrictEqual(['https://t0/'])
+  expect(env.problems()).toStrictEqual([])
+})
+
+for (const how of ['another worker', 'a reload', 'a browser start'] as const)
+  test(`cut short: a half-applied edit never reaches the file after ${how}, and Cancel unlinks it, changing neither side`, async () => {
+    const {env, text} = await cutOpeningShort(30)
+    const worker =
+      how === 'another worker'
+        ? env.restartWorker()
+        : await restartWorkerWith(env, how)
+    const win = env.browser.wins[0]!
+    // for another worker, before its first run.
+    await env.browser.createTab(win.id, 'https://new/')
+    await worker.onBrowserEvent()
+    await worker.flush()
+    await worker.resume()
+    await worker.onFocusChanged(noWinID)
+    await worker.onFocusChanged(win.id)
+    expect(env.file.text).toBe(text)
+    expect(env.file.writes).toBe(0)
+    const urls = env.urls()
+    expect(urls.length).toBeLessThan(30)
+    await env.answer(-1, false, worker)
+    await env.browser.createTab(win.id, 'https://later/')
+    await worker.onBrowserEvent()
+    await worker.flush()
+    expect(env.isLinked()).toBe(false)
+    expect(env.file.text).toBe(text)
+    expect(env.urls()).toStrictEqual([...urls, 'https://later/'])
+  })
+
+test('cut short: a half-applied end of manual sync never reaches the file, and Cancel changes nothing and keeps manual sync on', async () => {
+  const env = await newManualSyncEnv(toText(1))
+  const text = toText(6)
+  env.file.save(text)
+  await env.sync.endManualSync()
+  await dieAfterOpeningTwo(env, async () => await env.answer(-1, true))
+  const worker = env.restartWorker()
+  await worker.onBrowserEvent()
+  await worker.flush()
+  await worker.resume()
+  await worker.onFocusChanged(noWinID)
+  await worker.onFocusChanged(env.browser.wins[0]!.id)
+  expect(env.asked.at(-1)!.origin.type).toBe('EndManualSync')
+  const urls = env.urls()
+  await env.answer(-1, false, worker)
+  await worker.onBrowserEvent()
+  await worker.flush()
+  expect(env.local.get('manualSyncOnly')).toBe(true)
+  expect(env.isLinked()).toBe(true)
+  expect(env.file.text).toBe(text)
+  expect(env.urls()).toStrictEqual(urls)
+})
+
+test('resume: ending manual sync stopped while applying keeps its question up, and Apply turns manual sync off', async () => {
   const env = await newManualSyncEnv(strip`a`)
   env.file.save(strip`a b`)
   await env.sync.endManualSync()
   await stopWhileApplying(env, async () => await env.answer(-1, true))
-  await env.restartWorker().resume()
+  const worker = env.restartWorker()
+  await worker.resume()
+  expect(env.local.get('manualSyncOnly')).toBe(true)
+  expect(env.session.has('pendingConfirm')).toBe(true)
+  await env.answer(-1, true, worker)
   expect(env.local.get('manualSyncOnly')).toBe(false)
   expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
 })
@@ -6074,11 +6203,14 @@ async function dieAfterOpeningTwo(
 async function restartWorkerWith(
   env: Env,
   how: 'a reload' | 'a browser start'
-): Promise<void> {
+): Promise<Sync> {
   env.session.clear()
-  await env
-    .restartWorker()
-    .start(how === 'a reload' ? 'Reload' : 'Startup', Promise.resolve())
+  const worker = env.restartWorker()
+  await worker.start(
+    how === 'a reload' ? 'Reload' : 'Startup',
+    Promise.resolve()
+  )
+  return worker
 }
 
 /** a browser start whose worker is stopped before session restore settles. */
@@ -6171,6 +6303,20 @@ function beforeApply(
     await change()
     return next
   }
+}
+
+/** runs work until it's about to change the browser, where the worker stops. */
+async function stopBeforeApply(
+  env: Env,
+  work: () => Promise<void>
+): Promise<void> {
+  const stopped = Promise.withResolvers<void>()
+  beforeApply(env, async () => {
+    stopped.resolve()
+    await new Promise(() => {})
+  })
+  void work()
+  await stopped.promise
 }
 
 /** runs work until it opens a tab, which never finishes, as a stopped worker's. */
