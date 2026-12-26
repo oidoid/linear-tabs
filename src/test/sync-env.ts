@@ -459,12 +459,16 @@ export class Env {
 
   /**
    * the prompt page's Apply or Cancel on a question it showed, `asked.at(i)`,
-   * named by its key as the page sends it.
+   * named by its key as the page sends it, eg to a worker restarted since.
    */
-  async answer(i: number, ok: boolean): Promise<void> {
+  async answer(
+    i: number,
+    ok: boolean,
+    worker: Sync = this.sync
+  ): Promise<void> {
     const asked = this.asked.at(i)
     if (!asked) throw Error(`no question ${i} asked`)
-    await this.sync.answer(confirmScope(asked), ok)
+    await worker.answer(confirmScope(asked), ok)
   }
 
   /**

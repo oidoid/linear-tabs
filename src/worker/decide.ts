@@ -20,7 +20,6 @@ import {confirmScope} from './confirm-scope.ts'
 import type {FileText} from './file.ts'
 import {fingerprint} from './file.ts'
 import type {
-  Approval,
   Backup,
   Change,
   Confirmation,
@@ -65,8 +64,17 @@ export type Look = {
 
 export type ReadLook = Look & {file: FileLook}
 
-/** what a run is for. */
-export type Job =
+/** what a run is for, and the answer that began it, if one did. */
+export type Job = JobKind & {approval?: Approval | undefined}
+
+/**
+ * Apply on a question: the file version or other scope it asked about, and the
+ * browser tabs it listed closing. a tab opened since was never asked about, so
+ * it asks again. never stored, so if the worker stops, the question still waits.
+ */
+export type Approval = {hash: string; closingTabIDs: number[]}
+
+type JobKind =
   /**
    * sync on its own. a Change writes the browser's, and leaves a save for your
    * return, since you may still be editing. a Check reads a save. a Return does
@@ -218,13 +226,15 @@ export function decide(state: Readonly<State>, ev: Readonly<SyncEvent>): Next {
   // a page picked another file since, so what this saw or did was the last one's.
   const isPast = 'effect' in ev && ev.effect && ev.effect.pick !== state.pick
   const next = isPast ? begin(state, {type: 'Start'}) : step(state, ev)
-  const {pendingConfirm, pick} = next.state
+  const {pick} = next.state
   if (next.effect) return {...next, effect: {...next.effect, pick}}
+  const pendingConfirm = endsAnswer(ev)
+    ? dropButtonAsk(next.state.pendingConfirm)
+    : next.state.pendingConfirm
   // the prompt page closes its window once nothing waits, so the next question
   // opens its own, and isn't cancelled as this one goes.
-  return pendingConfirm
-    ? next
-    : {state: {...next.state, promptWinID: undefined}}
+  const promptWinID = pendingConfirm && next.state.promptWinID
+  return {state: {...next.state, pendingConfirm, promptWinID}}
 }
 
 /** whether sync runs it on its own, rather than you by a button. */
@@ -350,7 +360,7 @@ export function lostAccessStatus(
 
 /**
  * the browser has all of a version of the file, so nothing said of an older one
- * holds: no pause, question, or answer.
+ * holds: no pause or question.
  */
 function agree(state: Readonly<State>, version: Readonly<FileText>): State {
   const {status} = state
@@ -361,8 +371,6 @@ function agree(state: Readonly<State>, version: Readonly<FileText>): State {
     writing: undefined,
     firstApplyPending: undefined,
     paused: undefined,
-    // used up: the same text later, eg by undo, is a new edit, so it asks.
-    approval: undefined,
     pendingConfirm: dropFileAsk(state.pendingConfirm),
     status: status?.problems.length ? {...status, problems: []} : status
   }
@@ -373,26 +381,20 @@ function agree(state: Readonly<State>, version: Readonly<FileText>): State {
  * rebuilt closing another tab too, or since answered, eg by a double click or
  * the X, is ignored, so a stale Cancel never unlinks the file. Apply only
  * approves: what asked looks again, and `ask()` acts if that's all it asks now.
+ * the question waits until then, so if this worker stops, it can be answered
+ * again.
  */
 function answer(state: Readonly<State>, key: string, ok: boolean): Next {
-  const {pendingConfirm: waiting, stamp} = state
+  const {pendingConfirm: waiting} = state
   if (!waiting || confirmScope(waiting) !== key) return {state}
   if (!ok) return {state: cancel(state)}
   const {closingTabIDs, hash, origin} = waiting
-  return {
-    state: {
-      ...state,
-      pendingConfirm: undefined,
-      approval: {hash, closingTabIDs},
-      // no longer asked about, so if this worker stops, the next applies it.
-      stamp: cancelUnlinks(origin) ? undefined : stamp
-    },
-    effect: {type: 'Look', job: origin}
-  }
+  const job: Job = {...origin, approval: {hash, closingTabIDs}}
+  return {state, effect: {type: 'Look', job}}
 }
 
 /**
- * acts, if the answer in is to this very question, or asks it: in the prompt
+ * acts, if the job's answer is to this very question, or asks it: in the prompt
  * window open, brought forward unless a Check asks the same again, or a new one.
  * one it can't replace stays instead, and is brought forward.
  */
@@ -408,9 +410,10 @@ function ask(
   }
 ): Next {
   const {act, closing, question, stamp} = asking
-  const {approval, pendingConfirm: waiting, promptWinID: winID} = state
+  const {approval} = job
+  const {pendingConfirm: waiting, promptWinID: winID} = state
   const {hash, origin} = question
-  if (!isUpdate(state, job) && isApproved(approval, hash, closing)) return act
+  if (isApproved(approval, hash, closing)) return act
   const isAgain =
     job.type === 'Check' &&
     waiting?.origin.type === origin.type &&
@@ -455,11 +458,7 @@ function begin(state: Readonly<State>, job: Readonly<Job>): Next {
         job.type === 'Write' ||
         job.type === 'EndManualSync')
     if (isMoot) return {state}
-    // a button always asks, however its question was answered before.
-    return {
-      state: {...state, approval: undefined},
-      effect: {type: 'Look', job}
-    }
+    return {state, effect: {type: 'Look', job}}
   }
   if (!state.handle) return {state}
   // whatever the job, even in manual sync, which fills a blank file.
@@ -523,9 +522,9 @@ function clearBackups(
     act: {
       state: {
         ...state,
-        approval: undefined,
-        // nothing comes of the effect to decide on, so the window that closes
-        // now, as nothing waits, is forgotten here (see `decide()`).
+        // nothing comes of the effect to decide on, so the question, and the
+        // window that closes as nothing waits, go here (see `decide()`).
+        pendingConfirm: undefined,
         promptWinID: undefined,
         closedComments: new ClosedComments()
       },
@@ -555,6 +554,18 @@ function describeFailure(failure: Readonly<OpFailure>): string {
 }
 
 /**
+ * forgets a button's question once its answer led to nothing more, whether it's
+ * done, moot, or failed, since the button is there to press again. a file
+ * change's waits until the file applies or pauses, since until then only its
+ * question keeps tabs it never listed from closing.
+ */
+function dropButtonAsk(
+  pending: Confirmation | undefined
+): Confirmation | undefined {
+  return pending && cancelUnlinks(pending.origin) ? pending : undefined
+}
+
+/**
  * forgets a file-side question once a file version applies or pauses: it's
  * moot, and its Cancel would unlink the file just synced.
  */
@@ -562,6 +573,35 @@ function dropFileAsk(
   pending: Confirmation | undefined
 ): Confirmation | undefined {
   return fileAskHash(pending) == null ? pending : undefined
+}
+
+/**
+ * whether what came of an answer's work is in. not of its Prompt, which asks
+ * anew.
+ */
+function endsAnswer(ev: Readonly<SyncEvent>): boolean {
+  const effect = 'effect' in ev ? ev.effect : undefined
+  return (
+    effect != null &&
+    effect.type !== 'Prompt' &&
+    'job' in effect &&
+    effect.job.approval != null
+  )
+}
+
+/**
+ * `forgetBase()`, before a change an answer began, if one did. cut short, what's
+ * left asks again, however small, since nothing tells a tab opened since from
+ * one the question listed. in manual sync, nothing goes on by itself, and a
+ * blank file always asks.
+ */
+function forgetAskedBase(
+  state: Readonly<State>,
+  job: Readonly<Job>,
+  text: string
+): State {
+  const asks = job.approval && !state.manualSyncOnly && !isBlank(text)
+  return {...forgetBase(state), ...(asks && {firstApplyPending: true})}
 }
 
 /** neither side is known to have what the other last did. */
@@ -575,13 +615,12 @@ function forgetBase(state: Readonly<State>): State {
   }
 }
 
-/** no tab ID stored means anything now, nor does an answer about closing one. */
+/** no tab ID stored means anything now. */
 function forgetBrowser(state: Readonly<State>): State {
   return {
     ...forgetWins(state),
     // so the file is read whatever it is.
     stamp: undefined,
-    approval: undefined,
     closedComments: new ClosedComments()
   }
 }
@@ -710,10 +749,16 @@ function notSynced(state: Readonly<State>, problems: Problem[]): Status {
 
 /** the browser took the edit, or what it could of it. */
 function onApplied(
-  given: Readonly<State>,
+  asked: Readonly<State>,
   effect: Readonly<Apply>,
   since: {readonly applied: Readonly<Applied>; readonly at: number}
 ): Next {
+  // not before, or a worker stopped first would leave it off, its question
+  // unanswered.
+  const given =
+    effect.job.type === 'EndManualSync'
+      ? {...asked, manualSyncOnly: false}
+      : asked
   const {doc, failures, snap, urlsByTabID} = since.applied
   const look = {...effect.look, at: since.at, num: 0, refusals: 0, snap}
   const {file} = look
@@ -736,7 +781,6 @@ function onApplied(
     {
       ...state,
       firstApplyPending: undefined,
-      approval: undefined,
       rawBase: readAppliedText(doc, file.text, since.applied)
     },
     file,
@@ -827,6 +871,8 @@ function onRefused(
   const {job} = effect
   const closed: State = {...state, promptWinID: undefined}
   if (!job) return {state: closed, effect: show(closed)}
+  // Apply came before its X.
+  if (job.approval) return {state: closed, effect: {type: 'Look', job}}
   // closed by its X, which cancels what it showed, and a click racing it.
   const isCancelled = state.pendingConfirm && !isAuto(job)
   return {
@@ -840,15 +886,16 @@ function onWritten(
   effect: Readonly<Write>,
   stamp: Readonly<Stamp>
 ): Next {
-  const {doc, look, text} = effect
+  const {doc, job, look, text} = effect
   if (doc) return {state: synced(state, {doc, look, text}, stamp)}
   // a rollback: the browser's changes since go, as the question listed, so
   // whoever reads the file next takes it whole. already approved, so that
   // doesn't ask again.
-  const closingTabIDs = state.approval?.closingTabIDs ?? []
+  const closingTabIDs = job.approval?.closingTabIDs ?? []
+  const approval = {hash: stamp.hash, closingTabIDs}
   return {
-    state: {...forgetBase(state), approval: {hash: stamp.hash, closingTabIDs}},
-    effect: {type: 'Look', job: {type: 'Restored'}}
+    state: {...forgetAskedBase(state, job, text), pendingConfirm: undefined},
+    effect: {type: 'Look', job: {type: 'Restored', approval}}
   }
 }
 
@@ -928,10 +975,10 @@ function readAppliedText(
   return serialize(base.doc ?? tookDoc)
 }
 
-/** what `forgetBase()` forgets, to store again if it needn't have. */
+/** what `forgetAskedBase()` changes, to store again if it needn't have. */
 function readBase(state: Readonly<State>): StoredValues {
-  const {paused, rawBase, stamp, syncedHash} = state
-  return {paused, rawBase, stamp, syncedHash}
+  const {firstApplyPending, paused, rawBase, stamp, syncedHash} = state
+  return {firstApplyPending, paused, rawBase, stamp, syncedHash}
 }
 
 /** text's doc, or none if it doesn't parse. */
@@ -951,7 +998,8 @@ function readFile(
 ): Next {
   const {file, snap} = look
   const {hash, lastModified} = file.stamp
-  const {approval, pendingConfirm: waiting, stamp} = given
+  const {approval} = job
+  const {pendingConfirm: waiting, stamp} = given
   const isAnswered = approval?.hash === hash
   const isAsked = fileAskHash(waiting) === hash
   // by its time too, since a save of the same text tries a paused edit again.
@@ -989,7 +1037,9 @@ function readFile(
       ? job.type
       : ((isUpdate(state, job) ? manualReadOrigin(state) : undefined) ??
         // a picked file's first change came from Open File…, a button.
-        (state.firstApplyPending ? 'FirstApply' : 'Edit'))
+        (state.firstApplyPending && job.type !== 'Restored'
+          ? 'FirstApply'
+          : 'Edit'))
   // a Restore… just backed up the text it replaced, so a browser that matched
   // it reads the same, comments and all, and isn't backed up twice.
   const prevText =
@@ -1021,23 +1071,26 @@ function readFile(
     }))
     return {state: pause(state, file, problems)}
   }
-  const isEnding = job.type === 'EndManualSync'
-  const next = isEnding ? {...state, manualSyncOnly: false} : state
   const act: Next = ops.length
     ? {
         // the tabs opened so far would merge as your own and open twice.
-        state: forgetBase(next),
+        state: forgetAskedBase(state, job, file.text),
         effect: {
           type: 'Apply',
           job,
           look,
           doc,
           backup: state.disableBackups ? undefined : lost,
-          undo: {...readBase(state), ...(isEnding && {manualSyncOnly: true})}
+          undo: readBase(state)
         }
       }
     : toFile(
-        {...next, ...readSession(doc, snap, new Map()), rawBase: file.text},
+        {
+          ...state,
+          ...(job.type === 'EndManualSync' && {manualSyncOnly: false}),
+          ...readSession(doc, snap, new Map()),
+          rawBase: file.text
+        },
         job,
         look,
         doc
@@ -1295,7 +1348,7 @@ function sync(
   job: Readonly<Job>,
   look: Readonly<ReadLook>
 ): Next {
-  const {approval, paused, pendingConfirm, rawBase, syncedHash} = state
+  const {paused, pendingConfirm, rawBase, syncedHash} = state
   const {stamp: seen} = state
   const {stamp, text} = look.file
   // a new browser agreed on nothing yet, but if the file is as last synced,
@@ -1308,12 +1361,10 @@ function sync(
     return toFile(read, job, look, readDoc(text))
   }
   // a save waits for your return, as does one that paused or asks. but a stopped
-  // worker may have left one unread, half applied, or just approved, and one seen
-  // that did neither was cut short by the last window closing.
+  // worker may have left one unread or half applied, and one seen that did
+  // neither was cut short by the last window closing.
   const isWaiting = paused || fileAskHash(pendingConfirm) != null
-  const isLeft =
-    isUnread ||
-    (!isWaiting && (approval?.hash === stamp.hash || seen?.hash === stamp.hash))
+  const isLeft = isUnread || (!isWaiting && seen?.hash === stamp.hash)
   if (job.type === 'Change' && !isLeft) return {state}
   return readFile(state, job, look)
 }
@@ -1386,8 +1437,6 @@ function toFile(
       doc,
       backup: state.disableBackups ? undefined : file.text,
       undo: {
-        // or it'd ask the same again, in a window whose buttons are off.
-        approval: given.approval,
         writing: undefined,
         ...(job.type === 'EndManualSync' && {manualSyncOnly: true})
       }

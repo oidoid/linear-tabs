@@ -93,13 +93,10 @@ const cases: readonly Case[] = [
     want: 'Nothing'
   },
   {
-    name: 'an edit you approved, which a stopped worker left',
-    job: 'Resume',
+    name: 'an edit you approved, which a worker stopped by an update left',
+    job: 'Start',
     file: `${text}https://d/ D\n`,
-    given: {
-      approval: {hash: `${text}https://d/ D\n`, closingTabIDs: []},
-      stamp: undefined
-    },
+    given: {stamp: undefined},
     want: `Apply\n${text}https://d/ D\n`,
     stored: {rawBase: undefined}
   },
@@ -514,14 +511,13 @@ test('decide(): an edit refused, as a tab changed first, looks again with all as
 test('decide(): turning off manual sync, refused as a tab changed first, leaves it on, since asking again may end in Cancel', () => {
   const look = newLook(text, 'https://a/ A\n', {isStill: true})
   const closingTabIDs = look.snap.wins[0]!.tabs.map(tab => tab.id)
-  const given: State = {
-    ...newSynced(text),
-    manualSyncOnly: true,
-    approval: {hash: look.file.stamp.hash, closingTabIDs}
-  }
-  const {state, effect} = decide(given, looked({type: 'EndManualSync'}, look))
+  const given: State = {...newSynced(text), manualSyncOnly: true}
+  const approval = {hash: look.file.stamp.hash, closingTabIDs}
+  const job: Job = {type: 'EndManualSync', approval}
+  const {state, effect} = decide(given, looked(job, look))
   if (effect?.type !== 'Apply') throw Error('nothing to apply')
-  expect(state.manualSyncOnly).toBe(false)
+  // off only once applied, so a worker stopped first leaves it on too.
+  expect(state.manualSyncOnly).toBe(true)
   const next = decide(state, {type: 'Refused', effect})
   expect(next.state).toEqual(given)
   expect(fmtEffect(next)).toBe('Look EndManualSync')
@@ -545,8 +541,10 @@ test("decide(): an approved Write File… refused, as only the file's time chang
   const manual: State = {...newSynced(text), manualSyncOnly: true}
   const asked = decide(manual, looked(job, look)).state
   const key = confirmScope(asked.pendingConfirm!)
-  const answered = decide(asked, {type: 'Answer', key, ok: true}).state
-  const {state, effect} = decide(answered, looked(job, look))
+  const answered = decide(asked, {type: 'Answer', key, ok: true})
+  if (answered.effect?.type !== 'Look') throw Error('no look')
+  const approved = answered.effect.job
+  const {state, effect} = decide(answered.state, looked(approved, look))
   if (effect?.type !== 'Write') throw Error('nothing to write')
   const refused = decide(state, {type: 'Refused', effect})
   expect(fmtEffect(refused)).toBe('Look Write')
@@ -554,14 +552,15 @@ test("decide(): an approved Write File… refused, as only the file's time chang
   const touched = {...file, stamp: {...file.stamp, lastModified: 1}}
   const next = decide(
     refused.state,
-    looked(job, {...look, num: 2, file: touched})
+    looked(approved, {...look, num: 2, file: touched})
   )
   expect(fmtEffect(next)).toBe(`Write\n${text}https://c/ C\n`)
 })
 
-test('decide(): a Restore… whose write failed asks again, though its answer is still in', () => {
+test('decide(): a Restore… whose write failed asks again, as its answer was for that press', () => {
   const {effect, state} = newRestore()
-  const {job, look} = effect
+  const {look} = effect
+  const job: Job = {type: 'Restore', backupID: 1}
   const failed = decide(state, {type: 'Failed', effect, msg: 'disk full'}).state
   const pressed = decide(failed, {type: 'Begin', job}).state
   expect(fmtEffect(decide(pressed, looked(job, look)))).toBe('Prompt Restore')
@@ -569,15 +568,12 @@ test('decide(): a Restore… whose write failed asks again, though its answer is
 
 test("decide(): in manual sync, a save only updates a question asked again, though the last answer covers what's left", () => {
   const file = 'https://a/ A\nhttps://d/ D\n'
-  const given: State = {
-    ...newSynced(text),
-    manualSyncOnly: true,
-    // to a question that listed no tab closing.
-    approval: {hash: file, closingTabIDs: []}
-  }
+  const given: State = {...newSynced(text), manualSyncOnly: true}
+  // to a question that listed no tab closing.
+  const approval = {hash: file, closingTabIDs: []}
   const asked = decide(
     given,
-    looked({type: 'Read'}, newLook(text, file, {isStill: true}))
+    looked({type: 'Read', approval}, newLook(text, file, {isStill: true}))
   ).state
   const {state} = decide(asked, {type: 'Opened', winID: 7})
   // the tab it asked about was closed by hand.
@@ -656,8 +652,7 @@ test('decide(): an applied edit starts its counts over, as a save that lands on 
 test('decide(): an edit that partly fails pauses and says why in one state, still due', () => {
   const {state: given, effect} = newApply(text)
   const {snap} = effect.look
-  const approval = {hash: effect.look.file.stamp.hash, closingTabIDs: []}
-  const first = {...given, approval, firstApplyPending: true}
+  const first = {...given, firstApplyPending: true}
   const {state, effect: next} = decide(first, {
     type: 'Applied',
     effect,
@@ -680,8 +675,7 @@ test('decide(): an edit that partly fails pauses and says why in one state, stil
     {type: 'Failure', msg: 'CreateTab https://d/: refused'}
   ])
   expect(state.rawBase).toBe(text)
-  // used up, so the next save is an edit like any other.
-  expect(state.approval).toBeUndefined()
+  // so the next save is an edit like any other.
   expect(state.firstApplyPending).toBeUndefined()
 })
 
@@ -747,8 +741,9 @@ test("decide(): in manual sync, a save as Read File… applies is asked about on
 test('decide(): turning off manual sync, once applied, writes back as any sync does, so a save since merges', () => {
   const look = newLook(text, `${text}https://d/ D\n`, {isStill: true})
   const approval = {hash: look.file.stamp.hash, closingTabIDs: []}
-  const given = {...newSynced(text), manualSyncOnly: true, approval}
-  const {state, effect} = decide(given, looked({type: 'EndManualSync'}, look))
+  const given = {...newSynced(text), manualSyncOnly: true}
+  const job: Job = {type: 'EndManualSync', approval}
+  const {state, effect} = decide(given, looked(job, look))
   if (effect?.type !== 'Apply') throw Error('nothing to apply')
   const {effect: next} = decide(state, {
     type: 'Applied',
@@ -891,8 +886,8 @@ function newApply(both: string): {given: State; state: State; effect: Apply} {
 function newManualRead(): {state: State; effect: Apply} {
   const look = newLook(text, `${text}https://d/ D\n`, {isStill: true})
   const approval = {hash: look.file.stamp.hash, closingTabIDs: []}
-  const given = {...newSynced(text), manualSyncOnly: true, approval}
-  const {state, effect} = decide(given, looked({type: 'Read'}, look))
+  const given = {...newSynced(text), manualSyncOnly: true}
+  const {state, effect} = decide(given, looked({type: 'Read', approval}, look))
   if (effect?.type !== 'Apply') throw Error('nothing to apply')
   return {state, effect}
 }
@@ -951,11 +946,9 @@ function newRestore(): {given: State; state: State; effect: Write} {
     ]
   }
   const closingTabIDs = look.snap.wins[0]!.tabs.map(tab => tab.id)
-  const given: State = {
-    ...newSynced(text),
-    approval: {hash: 'Restore 1', closingTabIDs}
-  }
-  const job: Job = {type: 'Restore', backupID: 1}
+  const given = newSynced(text)
+  const approval = {hash: 'Restore 1', closingTabIDs}
+  const job: Job = {type: 'Restore', backupID: 1, approval}
   const {state, effect} = decide(given, looked(job, look))
   if (effect?.type !== 'Write') throw Error('nothing to restore')
   return {given, state, effect}
