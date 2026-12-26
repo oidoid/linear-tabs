@@ -128,7 +128,7 @@ export type Apply = ForFile & {
   job: Job
   look: ReadLook
   doc: Doc
-  /** the browser's text, if a conflict drops some of it. */
+  /** the browser's text, if a conflict or a whole read drops some of it. */
   backup: string | undefined
   /** what's stored again if it's refused. */
   undo: StoredValues
@@ -649,15 +649,8 @@ function mergeBrowser(
 ): {doc: Doc; lost: string | undefined} {
   // no window left isn't every tab closed (see `forgetWins()`).
   const baseDoc = snap.wins.length ? readDoc(state.rawBase) : undefined
-  if (!baseDoc) {
-    const closing = readClosing(snap, fileDoc)
-    return {
-      doc: fileDoc,
-      lost: closing.tabs.some(tab => !isNewTab(tab.url))
-        ? serialize(merge(undefined, snap, new Map(), new Map()))
-        : undefined
-    }
-  }
+  if (!baseDoc)
+    return {doc: fileDoc, lost: readLost(state, fileDoc, snap, undefined)}
   const browser = mergeText(state, snap, baseDoc)
   const {doc, isLossy} = mergeDocs(baseDoc, fileDoc, browser.doc)
   // if the merge ever doesn't parse, the file wins whole.
@@ -997,11 +990,15 @@ function readFile(
       : ((isUpdate(state, job) ? manualReadOrigin(state) : undefined) ??
         // a picked file's first change came from Open File…, a button.
         (state.firstApplyPending ? 'FirstApply' : 'Edit'))
+  // a Restore… just backed up the text it replaced, so a browser that matched
+  // it reads the same, comments and all, and isn't backed up twice.
+  const prevText =
+    job.type === 'Restored' ? look.backups[0]?.text : state.rawBase
   // a button's read takes the file whole.
   const {doc, lost} =
     origin === 'Edit' && job.type !== 'Restored'
       ? mergeBrowser(state, result, snap)
-      : {doc: result, lost: undefined}
+      : {doc: result, lost: readLost(state, result, snap, readDoc(prevText))}
   const ops = diff(snap, doc)
   // a pause no edit would fix, eg by a move refused while you dragged a tab, is
   // tried again on returning, unless that opens a tab. a line that can't open
@@ -1091,6 +1088,21 @@ function readFile(
 function readLines(doc: Readonly<Doc>, like: Readonly<Doc>): string[] {
   const text = serialize({...doc, indent: like.indent, eol: '\n'})
   return text ? text.replace(/\n$/, '').split('\n') : []
+}
+
+/**
+ * the browser's text to back up before it takes a doc whole, if that closes any
+ * tab but a new tab.
+ */
+function readLost(
+  state: Readonly<State>,
+  doc: Readonly<Doc>,
+  snap: Readonly<Snap>,
+  prev: Readonly<Doc> | undefined
+): string | undefined {
+  return readClosing(snap, doc).tabs.some(tab => !isNewTab(tab.url))
+    ? mergeText(state, snap, prev).text
+    : undefined
 }
 
 function readOpenedURL(op: Readonly<Op>): string | undefined {
