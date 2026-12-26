@@ -50,9 +50,9 @@ for (const row of [
     want: [at(25, 15, 29)]
   },
   {
-    name: 'one over 27 days old goes',
-    in: [at(-20, 9), at(-1, 15, 29), at(-1, 15, 30), at(0, 9)],
-    want: [at(-20, 9), at(-1, 15, 29)]
+    name: 'one over 28 days old goes',
+    in: [at(-20, 9), at(-2, 15, 29), at(-2, 15, 30), at(-1, 9)],
+    want: [at(-20, 9), at(-2, 15, 29)]
   },
   {
     name: 'of 25 clock hours in a day, the oldest goes',
@@ -60,9 +60,9 @@ for (const row of [
     want: [at(25, 15, 40)]
   },
   {
-    name: 'of 27 calendar days, the oldest goes',
-    in: range(27).map(i => at(-1 + i, i ? 9 : 16)),
-    want: [at(-1, 16)]
+    name: 'of 28 calendar days, the oldest goes',
+    in: range(28).map(i => at(-2 + i, i ? 9 : 16)),
+    want: [at(-2, 16)]
   },
   {
     name: 'ones numbered from 1, with no time, go',
@@ -87,7 +87,7 @@ for (const row of [
   {name: 'back', start: new Date(2026, 9, 10)},
   {name: 'forward', start: new Date(2026, 1, 15)}
 ])
-  test(`store: a backup a minute for 40 days, with the clocks going ${row.name}, keeps at most 100`, () => {
+  test(`store: a backup a minute for 40 days, with the clocks going ${row.name}, keeps at most 101`, () => {
     const zone = process.env['TZ']
     process.env['TZ'] = 'America/New_York'
     try {
@@ -103,9 +103,11 @@ for (const row of [
           throw Error(`pruned one of the newest at ${i}`)
         most = Math.max(most, ids.length)
       }
-      expect(most).toBe(100)
-      // every day's pick is still its first, from midnight.
-      const days = ids.slice(0, maxDailyBackups - 1)
+      expect(most).toBe(101)
+      // 27 days are kept, each its first since midnight.
+      const last = ids.at(-1)!
+      const days = ids.filter(id => last - id > 24 * 60 * 60_000)
+      expect(days).toHaveLength(maxDailyBackups)
       expect(days.map(id => new Date(id).getHours())).toStrictEqual(
         days.map(() => 0)
       )

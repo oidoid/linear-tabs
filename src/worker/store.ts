@@ -238,8 +238,8 @@ export const maxNewestBackups: number = 50
 /** past the newest, the first backup each hour is kept for a day. */
 export const maxHourlyBackups: number = 24
 /** past those, the first backup each day is kept until `maxBackupDays`. */
-export const maxDailyBackups: number = 26
-export const maxBackupDays: number = 27
+export const maxDailyBackups: number = 27
+export const maxBackupDays: number = 28
 const dayMillis: number = 24 * 60 * 60 * 1_000
 const dbName: string = 'linear-tabs'
 const dbVersion: number = 1
