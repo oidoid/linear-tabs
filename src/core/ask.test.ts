@@ -6,14 +6,21 @@ const none: Readonly<ChangeSize['closing']> = {tabs: 0, wins: 0}
 const small: Readonly<ChangeSize> = {
   closing: {tabs: 2, wins: 0},
   opening: none,
-  ops: 3
+  ops: 3,
+  isFileBlank: false
 }
 const big: Readonly<ChangeSize> = {
   closing: {tabs: 11, wins: 0},
   opening: none,
-  ops: 11
+  ops: 11,
+  isFileBlank: false
 }
-const empty: Readonly<ChangeSize> = {closing: none, opening: none, ops: 0}
+const empty: Readonly<ChangeSize> = {
+  closing: none,
+  opening: none,
+  ops: 0,
+  isFileBlank: false
+}
 const on: Readonly<AskSettings> = {dontAskBigApplies: false}
 const off: Readonly<AskSettings> = {dontAskBigApplies: true}
 
@@ -56,7 +63,8 @@ test(
     const opens = (tabs: number, wins: number): ChangeSize => ({
       closing: none,
       opening: {tabs, wins},
-      ops: tabs
+      ops: tabs,
+      isFileBlank: false
     })
     expect(asksFirst('Edit', opens(10, 0), on)).toBe(false)
     expect(asksFirst('Edit', opens(11, 0), on)).toBe(true)
@@ -65,3 +73,12 @@ test(
     expect(asksFirst('Edit', big, off)).toBe(false)
   }
 )
+
+test('ask: an edit that leaves the file blank asks before closing any tab, whatever the setting', () => {
+  for (const settings of [on, off]) {
+    const asks = (size: Readonly<ChangeSize>): boolean =>
+      asksFirst('Edit', {...size, isFileBlank: true}, settings)
+    expect(asks(small)).toBe(true)
+    expect(asks(empty)).toBe(false)
+  }
+})

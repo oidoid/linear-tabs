@@ -1,7 +1,8 @@
 /** what started a change to the browser or the saved backups. */
 export type ChangeOrigin =
   /**
-   * the user editing the file: asks only past the thresholds they turned on.
+   * the user editing the file: asks only past the thresholds they turned on,
+   * or if closing tabs for a file left blank.
    */
   | 'Edit'
   /** the first change after Open File…, a button: always asks. */
@@ -47,6 +48,8 @@ export type ChangeSize = {
   opening: {tabs: number; wins: number}
   /** every op the change makes, moves and regroups included. */
   ops: number
+  /** whether the file it came from is empty or only whitespace. */
+  isFileBlank: boolean
 }
 
 export type AskSettings = {dontAskBigApplies: boolean}
@@ -58,6 +61,8 @@ export type AskSettings = {dontAskBigApplies: boolean}
  * FirstApply and EndManualSync ask only when there's something to do: a file
  * matching the browser just links. Restore, Read, and Write ask even then:
  * a rollback, or a manual sync, is deliberate, and its answer is the sync.
+ * an edit that leaves the file blank asks before closing any tab, whatever the
+ * setting, since a failed save looks the same as deleting every line.
  */
 export function asksFirst(
   origin: ChangeOrigin,
@@ -75,8 +80,9 @@ export function asksFirst(
       return size.ops > 0
     case 'Edit':
       return (
-        !settings.dontAskBigApplies &&
-        (isBig(size.closing) || isBig(size.opening))
+        (size.isFileBlank && size.closing.tabs > 0) ||
+        (!settings.dontAskBigApplies &&
+          (isBig(size.closing) || isBig(size.opening)))
       )
   }
 }
