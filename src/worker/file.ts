@@ -39,11 +39,14 @@ export async function readFileChanged(
   return file.lastModified !== stamp?.lastModified || file.size !== stamp.size
 }
 
+/** throws for a file that isn't UTF-8, since writing it back would damage it. */
 export async function readFileText(
   handle: FileSystemFileHandle
 ): Promise<FileText> {
   const file = await handle.getFile()
-  const text = await file.text()
+  const text = decode(await file.arrayBuffer())
+  if (text == null)
+    throw Error(`${handle.name} isn't UTF-8. Save it as UTF-8 to sync it.`)
   return {
     text,
     stamp: {
@@ -89,10 +92,10 @@ export async function writeFileText(
  */
 export async function writtenStamp(
   text: string,
-  file: Readonly<Pick<File, 'lastModified' | 'size' | 'text'>>
+  file: Readonly<Pick<File, 'arrayBuffer' | 'lastModified' | 'size'>>
 ): Promise<Stamp> {
   const hashed = await hash(text)
-  if ((await file.text()) !== text)
+  if (decode(await file.arrayBuffer()) !== text)
     return {lastModified: -1, size: -1, hash: hashed}
   return {lastModified: file.lastModified, size: file.size, hash: hashed}
 }
@@ -117,4 +120,17 @@ export async function hash(text: string): Promise<string> {
   return [...new Uint8Array(digest)]
     .map(byte => byte.toString(16).padStart(2, '0'))
     .join('')
+}
+
+/**
+ * the text without any byte order mark, or undefined if it isn't UTF-8.
+ * `File.text()` would put U+FFFD in place of each invalid byte.
+ */
+function decode(bin: ArrayBuffer): string | undefined {
+  try {
+    return new TextDecoder('utf-8', {fatal: true}).decode(bin)
+  } catch {
+    // invalid UTF-8.
+    return
+  }
 }

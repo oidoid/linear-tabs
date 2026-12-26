@@ -1,27 +1,28 @@
-/** a picked file's handle, always allowed, over text in memory. */
+/** a picked file's handle, always allowed, over bytes in memory. */
 export class FakeHandle {
   readonly name: string = 'linear.tabs'
-  text: string
+  bin: Uint8Array<ArrayBuffer>
   /** every text written through the handle, oldest first. */
   readonly writes: string[] = []
   /** counts saves, so two in the same millisecond differ. */
   #lastModified: number = 1
 
   constructor(text: string) {
-    this.text = text
+    this.bin = new TextEncoder().encode(text)
+  }
+
+  get text(): string {
+    return new TextDecoder().decode(this.bin)
   }
 
   async queryPermission(): Promise<PermissionState> {
     return await Promise.resolve('granted')
   }
 
-  async getFile(): Promise<Pick<File, 'lastModified' | 'size' | 'text'>> {
-    const {text} = this
-    return await Promise.resolve({
-      lastModified: this.#lastModified,
-      size: new TextEncoder().encode(text).length,
-      text: async () => await Promise.resolve(text)
-    })
+  async getFile(): Promise<File> {
+    return await Promise.resolve(
+      new File([this.bin], this.name, {lastModified: this.#lastModified})
+    )
   }
 
   async createWritable(): Promise<{
@@ -45,8 +46,8 @@ export class FakeHandle {
   }
 
   /** an editor's save. */
-  edit(text: string): void {
-    this.text = text
+  edit(text: string | Uint8Array<ArrayBuffer>): void {
+    this.bin = typeof text === 'string' ? new TextEncoder().encode(text) : text
     this.#lastModified++
   }
 }

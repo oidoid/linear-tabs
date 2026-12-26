@@ -1279,6 +1279,10 @@ function step(state: Readonly<State>, ev: Readonly<SyncEvent>): Next {
       const isResume = effect?.type === 'Look' && effect.job.type === 'Resume'
       // eg the file's gone, which a new worker leaves too (see `resume()`).
       if (isResume && state.manualSyncOnly && state.urlsByTabID) return {state}
+      // nothing new, eg as a poll tries a file that isn't UTF-8 again: stored
+      // anew, it'd have open pages render on every poll.
+      const problems = state.status?.problems ?? []
+      if (problems.length === 1 && problems[0]?.msg === msg) return {state}
       const status = notSynced(state, [{type: 'Failure', msg}])
       return {state: {...state, status}}
     }

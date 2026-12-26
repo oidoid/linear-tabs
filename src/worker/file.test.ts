@@ -1,19 +1,18 @@
 import {expect, test} from 'bun:test'
+import {FakeHandle} from '../test/fake-handle.ts'
 import {rejection} from '../test/rejection.ts'
 import {
   fingerprint,
+  readFileText,
   readUsableName,
   writeFileText,
   writtenStamp
 } from './file.ts'
 
-const fakeFile = (text: string, lastModified: number) => ({
-  lastModified,
-  size: text.length,
-  // fakes an async API.
-  // eslint-disable-next-line @typescript-eslint/require-await
-  text: async () => text
-})
+const fakeFile = (
+  text: string | Uint8Array<ArrayBuffer>,
+  lastModified: number
+) => new File([text], 'linear.tabs', {lastModified})
 
 // from http://www.isthe.com/chongo/src/fnv/test_fnv.c.
 for (const row of [
@@ -27,6 +26,39 @@ for (const row of [
 test('file: a write read back as written stamps its time and size', async () => {
   const stamp = await writtenStamp('a\n', fakeFile('a\n', 5))
   expect([stamp.lastModified, stamp.size]).toStrictEqual([5, 2])
+})
+
+for (const row of [
+  {
+    name: 'non-ASCII',
+    in: '\u00e9 \u65e5\u672c \u{1f600} \ufffd\n',
+    want: '\u00e9 \u65e5\u672c \u{1f600} \ufffd\n'
+  },
+  {name: 'a byte order mark, which it drops', in: '\ufeffa\n', want: 'a\n'}
+])
+  test(`readFileText(): reads ${row.name}`, async () => {
+    const handle = new FakeHandle(row.in) as unknown as FileSystemFileHandle
+    expect((await readFileText(handle)).text).toBe(row.want)
+  })
+
+for (const row of [
+  {name: 'Latin-1', in: [0x63, 0x61, 0x66, 0xe9, 0x0a]},
+  {name: 'UTF-16', in: [0xff, 0xfe, 0x61, 0x00]},
+  {name: 'a character cut short', in: [0x61, 0xe6, 0x97]}
+])
+  test(`readFileText(): refuses ${row.name}`, async () => {
+    const file = new FakeHandle('')
+    file.edit(new Uint8Array(row.in))
+    const handle = file as unknown as FileSystemFileHandle
+    expect(await rejection(readFileText(handle))).toStrictEqual(
+      Error("linear.tabs isn't UTF-8. Save it as UTF-8 to sync it.")
+    )
+  })
+
+test("file: a save that isn't UTF-8 right after a write never passes for it", async () => {
+  const bin = new Uint8Array([0x61, 0xff])
+  const stamp = await writtenStamp('a\ufffd', fakeFile(bin, 5))
+  expect(stamp.lastModified).not.toBe(5)
 })
 
 test(
