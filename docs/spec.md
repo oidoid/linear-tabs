@@ -1,6 +1,6 @@
 # `.tabs` File Format
 
-A `.tabs` file is split into lines. Each line is a tab, a group name, a comment, or blank. A blank line is empty or whitespace. Line order represents visual order. An indent level is two spaces or a ⇥ (tab character).
+A `.tabs` file is UTF-8 text, split into lines. Each line is a tab, a group name, a comment, or blank. A blank line is empty or whitespace. Line order represents visual order. An indent level is two spaces or a ⇥ (tab character).
 
 A tab is a URL, optionally followed by whitespace and a title. URLs must be parseable, have any whitespace encoded (eg, `%20`), and have a nonwhitespace character right after the scheme's colon, so `about:blank` starts a tab and `Work: Q3` doesn't. A line that's only a scheme, eg `data:` or `Work:`, is a tab unless a line under it starts with a URL, which makes it a group name. Titles are only for humans. Optional comments follow the lines beneath a tab, indented one level more than the tab.
 
@@ -34,6 +34,7 @@ https://h.example.com Example H in a New Window
 
 - An empty or blank file is read as a single window with one new tab, which is written as an empty file unless pinned, grouped, or commented. A lone pinned or grouped new tab is written as an indented `about:blank` under its group, since an empty file would lose the pin or group. A commented new tab, even if pinned or grouped, is written like any other tab, with its comments. Any new tab URL, such as `about:blank` or `chrome://newtab/`, opens the browser's own new tab page.
 - A parse error pauses syncing until the file is fixed. Each error names its line, counting from 1, and a code: E1 for a group name with no indented tab after it, E2 for a line in a group that isn't a tab, and E3 for an indent that doesn't fit.
+- A file that isn't valid UTF-8 pauses syncing, and is never written, until it's saved as UTF-8.
 - A `file:` tab that would have to open pauses syncing the same way while Chromium's "Allow access to file URLs" is off, before anything else in the file applies. Syncing resumes once the setting is on or the line is gone. One already open syncs like any other tab.
 - Any other part of an edit that the browser refuses, eg a `javascript:` tab, pauses syncing too, once the rest has applied. Its line stays in the file until you change or remove it. A refused change that opens no tab, eg a move while you drag a tab, is tried again when you return to the browser.
 - Leading and trailing blank lines are ignored on read and not written. Blank lines between windows are written back as they were, whitespace included.
