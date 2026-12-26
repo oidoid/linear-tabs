@@ -6,7 +6,7 @@ import {DOMPage, FakeHandle, PageStore} from '../../test/dom-page.ts'
 import {tabs} from '../../test/examples.ts'
 import {FakeIDB} from '../../test/fake-idb.ts'
 import type {Status} from '../../worker/store.ts'
-import {Connection, maxBackups, Store} from '../../worker/store.ts'
+import {Connection, Store} from '../../worker/store.ts'
 import {unstoredMsg} from '../format.ts'
 
 let page: DOMPage | undefined
@@ -530,6 +530,11 @@ async function openBackups(count: number): Promise<{
   return {page, db, store, add, sync}
 }
 
+/** the saved backups' IDs, oldest first. */
+function savedIDs(db: Readonly<FakeIDB>): number[] {
+  return [...db.stores.get('backups')!.keys()] as number[]
+}
+
 /** the table's rows, an open one's detail included. */
 function rowEls(page: DOMPage): HTMLTableRowElement[] {
   return [...page.byID<HTMLTableSectionElement>('backups').rows]
@@ -544,12 +549,13 @@ function changes(page: DOMPage): string[] {
 
 test('options: a new backup reads only its own text', async () => {
   const {page, db, add, sync} = await openBackups(3)
-  expect(db.gets).toStrictEqual([3, 2, 1])
+  expect(db.gets).toStrictEqual(savedIDs(db).reverse())
   db.gets.length = 0
   await add()
-  expect(db.gets).toStrictEqual([4])
+  const newest = savedIDs(db).slice(-1)
+  expect(db.gets).toStrictEqual(newest)
   await sync()
-  expect(db.gets).toStrictEqual([4])
+  expect(db.gets).toStrictEqual(newest)
   expect(changes(page)).toStrictEqual([
     '+1/-0 Tabs',
     '+1/-0 Tabs',
@@ -575,15 +581,16 @@ test('options: an open Diff and every row outlast a new backup', async () => {
 })
 
 test('options: a pruned backup goes, and the next has none to compare with', async () => {
-  const {page, add} = await openBackups(maxBackups)
-  const last = maxBackups - 1
+  const {page, db, add} = await openBackups(3)
+  const last = 2
   const pruned = rowEls(page)[last]!
   const oldest = rowEls(page)[last - 1]!
   await page.click(backupButton(page, last, 'View'))
   await page.click(backupButton(page, last - 1, 'Diff'))
+  db.stores.get('backups')!.delete(savedIDs(db)[0]!)
   await add()
   expect(pruned.isConnected).toBe(false)
-  expect(rowEls(page)).toHaveLength(maxBackups)
+  expect(rowEls(page)).toHaveLength(3)
   expect(rowEls(page)[last] === oldest).toBe(true)
   expect(changes(page).at(-1)).toBe('—')
   expect(backupRows(page).at(-1)).toBe('View Diff (disabled) Restore…')
@@ -593,10 +600,11 @@ test('options: a pruned backup goes, and the next has none to compare with', asy
 })
 
 test("options: an oldest backup's open View outlasts the pruned one", async () => {
-  const {page, add} = await openBackups(maxBackups)
-  await page.click(backupButton(page, maxBackups - 2, 'View'))
-  const view = rowEls(page)[maxBackups - 1]!
+  const {page, db, add} = await openBackups(3)
+  await page.click(backupButton(page, 1, 'View'))
+  const view = rowEls(page)[2]!
   expect(view.className).toBe('backup-detail')
+  db.stores.get('backups')!.delete(savedIDs(db)[0]!)
   await add()
   expect(rowEls(page).at(-1) === view).toBe(true)
 })
@@ -607,7 +615,7 @@ test('options: a backup gone from the middle rediffs only the one after it, with
   await page.click(backupButton(page, 1, 'Diff'))
   const [newest, newestDiff] = rowEls(page)
   db.gets.length = 0
-  db.stores.get('backups')!.delete(2)
+  db.stores.get('backups')!.delete(savedIDs(db)[1]!)
   await sync()
   expect(changes(page)).toStrictEqual(['+1/-0 Tabs', '+2/-0 Tabs', '—'])
   expect(rowEls(page)[0] === newest).toBe(true)
@@ -622,13 +630,13 @@ test('options: a backup Chromium lost is skipped, and read only once', async () 
   const {page, db, store, add, sync} = await openBackups(0)
   for (const text of ['https://1.test/\n', 'lost', 'https://3.test/\n'])
     await store.addBackup('linear.tabs', text)
-  db.unreadable.set(2, 'NotReadableError')
+  db.unreadable.set(savedIDs(db)[1]!, 'NotReadableError')
   await sync()
   expect(changes(page)).toStrictEqual(['+1/-1 Tabs', '—'])
   db.gets.length = 0
   await sync()
   await add()
-  expect(db.gets).toStrictEqual([4])
+  expect(db.gets).toStrictEqual(savedIDs(db).slice(-1))
   expect(changes(page)).toHaveLength(3)
 })
 

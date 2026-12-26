@@ -37,6 +37,10 @@ export type Stamp = {
 }
 
 export type Backup = {
+  /**
+   * when it was saved, in epoch millis, but always past the last one's, even if
+   * the clock was set back. the oldest versions counted from 1.
+   */
   id: number
   /** epoch millis, as `Date.now()`. */
   savedAt: number
@@ -229,8 +233,14 @@ export type Confirmation = {
   firstTabIDs?: number[]
 }
 
-/** most backups kept; the oldest is dropped first. */
-export const maxBackups: number = 50
+/** the newest backups, kept however old. */
+export const maxNewestBackups: number = 50
+/** past the newest, the first backup each hour is kept for a day. */
+export const maxHourlyBackups: number = 24
+/** past those, the first backup each day is kept until `maxBackupDays`. */
+export const maxDailyBackups: number = 27
+export const maxBackupDays: number = 28
+const dayMillis: number = 24 * 60 * 60 * 1_000
 const dbName: string = 'linear-tabs'
 const dbVersion: number = 1
 
@@ -430,9 +440,12 @@ export class Store {
 
   async addBackup(filename: string, text: string): Promise<void> {
     const store = await this.#tx('backups', 'readwrite')
-    store.add({savedAt: Date.now(), filename, text})
-    const keys = await done<IDBValidKey[]>(store.getAllKeys())
-    for (const key of keysToPrune(keys)) store.delete(key)
+    const ids = await done<number[]>(store.getAllKeys())
+    const savedAt = Date.now()
+    // the time as the ID tells each one's age without reading its text.
+    const id = Math.max(savedAt, (ids.at(-1) ?? 0) + 1)
+    store.add({id, savedAt, filename, text})
+    for (const old of idsToPrune([...ids, id])) store.delete(old)
     await committed(store.transaction)
   }
 
@@ -516,11 +529,29 @@ export function storeName(key: keyof StoredValues): 'local' | 'session' {
 }
 
 /**
- * the oldest backups' keys past the newest maxBackups, in key order, oldest
- * first.
+ * which backups to delete once the last of ids is added: fewer are kept the
+ * older they get. ages count from the last, not the clock, so setting the clock
+ * back deletes nothing more. an ID counted from 1 reads as 1970, so it goes
+ * once it isn't among the newest.
+ * @arg ids Every backup's, ascending.
  */
-export function keysToPrune<T>(keys: readonly T[]): T[] {
-  return keys.slice(0, Math.max(0, keys.length - maxBackups))
+export function idsToPrune(ids: readonly number[]): number[] {
+  const now = ids.at(-1) ?? 0
+  const older = ids.slice(0, -maxNewestBackups)
+  // local hours and days. each can start partway through one, so there can be
+  // one more than fits.
+  const hourly = firstOfEach(
+    older.filter(id => now - id <= dayMillis),
+    id => new Date(id).setMinutes(0, 0, 0)
+  ).slice(-maxHourlyBackups)
+  const daily = firstOfEach(
+    older.filter(
+      id => now - id > dayMillis && now - id <= maxBackupDays * dayMillis
+    ),
+    id => new Date(id).setHours(0, 0, 0, 0)
+  ).slice(-maxDailyBackups)
+  const kept = new Set([...hourly, ...daily])
+  return older.filter(id => !kept.has(id))
 }
 
 /** the part of `IDBTransaction` a write waits on, so tests can fake it. */
@@ -544,6 +575,17 @@ export function committed(tx: Readonly<Committing>): Promise<void> {
     tx.addEventListener('error', fail)
     tx.addEventListener('abort', fail)
   })
+}
+
+/**
+ * the first ID in each period, eg an hour: what the file held before that
+ * period's changes. later ones never change the pick.
+ */
+function firstOfEach(
+  ids: readonly number[],
+  startOf: (id: number) => number
+): number[] {
+  return ids.filter((id, i) => !i || startOf(id) !== startOf(ids[i - 1]!))
 }
 
 /** IndexedDB requests are untyped, so the caller names the result. */

@@ -24,7 +24,7 @@ Linear Tabs requires two permissions, plus access to the one file you pick:
 
 In the browser's own storage for the extension (IndexedDB), on your computer:
 
-- **Up to 50 backups** of the file's earlier text. Turning backups off stops new ones; Clear Backups… on the options page deletes the saved ones.
+- **Up to 101 backups** of the file's earlier text: the newest 50, however old, and up to 51 more, which the next backup deletes once they're over 28 days old. Turning backups off stops new ones; Clear Backups… on the options page deletes the saved ones.
 - **The handle to your file**, and your settings.
 - **Sync state**, such as one copy of the file's last synced text, and your open tabs' URLs and comments.
 

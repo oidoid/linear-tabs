@@ -2464,6 +2464,41 @@ async function backupRows(): Promise<number> {
   )) as number
 }
 
+test(
+  'sync: a write keeps its backup beside ones numbered from 1, and drops ' +
+    'the oldest past 50',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.waitForQuiet()
+    // as the first versions stored them.
+    await chromium.evalPage(`new Promise((resolve, reject) => {
+      const req = indexedDB.open('linear-tabs')
+      req.onsuccess = () => {
+        const tx = req.result.transaction('backups', 'readwrite')
+        const store = tx.objectStore('backups')
+        store.clear()
+        for (let id = 1; id <= 50; id++)
+          store.add({id, savedAt: Date.now(), filename: 'linear.tabs', text: String(id)})
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error)
+      }
+    })`)
+    const before = Date.now()
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForFile(text => text.includes('https://b.test/'))
+    await chromium.waitForQuiet()
+    const saved = await backups()
+    expect(saved).toHaveLength(50)
+    expect(saved[0]!.id).toBeGreaterThan(1)
+    expect(saved.at(-1)!.id).toBeGreaterThanOrEqual(before)
+    expect(await backupRows()).toBe(50)
+  },
+  testTimeoutMillis
+)
+
 /** the saved backups, oldest first, as the store keeps them. */
 async function backupTexts(): Promise<string[]> {
   return (await backups()).map(backup => backup.text)
