@@ -1729,12 +1729,68 @@ test('sync: a restore over text the newest backup holds keeps no new backup', as
   expect(env.backups).toStrictEqual([strip`b`, strip`a`])
 })
 
-test('sync: a restore over changed text backs it up', async () => {
+test('sync: a restore over changed text backs it up, then the browser it closes', async () => {
   const env = new Env(strip`a`, strip`c`)
   env.backups.push(strip`b`)
   await restoreApproved(env, 0)
-  expect(env.backups).toStrictEqual([strip`b`, strip`c`])
+  expect(env.backups).toStrictEqual([strip`b`, strip`c`, strip`a`])
 })
+
+test('sync: a restore backs up a synced browser once, comments and all', async () => {
+  const text = tabs`
+    https://a/ A
+    ⇥note
+
+    Work
+    ⇥https://b/ B
+    `
+  const env = await newSyncedEnv(text)
+  env.backups.push(strip`c`)
+  await restoreApproved(env, 0)
+  expect(env.urls()).toStrictEqual(['https://c/'])
+  expect(env.backups).toStrictEqual([strip`c`, text])
+})
+
+for (const row of [
+  {name: 'Open File…', isManual: false, read: 'switchFile'},
+  {name: 'Read File…', isManual: true, read: 'read'},
+  {name: 'ending manual sync', isManual: true, read: 'endManualSync'}
+] as const) {
+  test(`backup: ${row.name} keeps the browser it closes a tab of`, async () => {
+    const env = await newUnwrittenEnv(strip`a c`, row.isManual)
+    await env.sync[row.read]()
+    expect(env.backups).toStrictEqual([]) // asking keeps nothing.
+    await env.answer(-1, true)
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+    expect(env.backups).toStrictEqual([strip`a +b`])
+  })
+
+  test(`backup: ${row.name} closes nothing if the backup can't be saved`, async () => {
+    const env = await newUnwrittenEnv(strip`a c`, row.isManual)
+    env.store.addBackup = async () => await Promise.reject(Error('disk full'))
+    await env.sync[row.read]()
+    await env.answer(-1, true)
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+    expect(env.problems()).toStrictEqual(['Failure disk full'])
+  })
+
+  test(`backup: ${row.name} keeps none with backups disabled`, async () => {
+    const env = await newUnwrittenEnv(strip`a c`, row.isManual)
+    env.local.set('disableBackups', true)
+    await env.sync[row.read]()
+    await env.answer(-1, true)
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://c/'])
+    expect(env.backups).toStrictEqual([])
+  })
+
+  test(`backup: ${row.name} keeps none when no tab closes`, async () => {
+    const env = await newUnwrittenEnv(strip`a +b c`, row.isManual)
+    await env.sync[row.read]()
+    await env.answer(-1, true)
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/', 'https://c/'])
+    expect(env.backups).toStrictEqual([])
+  })
+}
 
 test('sync: a file edit and a browser change merge once you return to the browser', async () => {
   const env = await newSyncedEnv(strip`a`)
@@ -5853,6 +5909,18 @@ async function newReadEnv(): Promise<Env> {
   const env = await newManualSyncEnv(strip`a`)
   env.file.save(strip`a b`)
   await env.sync.read()
+  return env
+}
+
+/** a browser whose tab b was never written, and a file to read whole. */
+async function newUnwrittenEnv(
+  fileText: string,
+  isManual: boolean
+): Promise<Env> {
+  if (!isManual) return new Env(strip`a +b`, fileText)
+  const env = await newManualSyncEnv(strip`a`)
+  await env.open('https://b/')
+  env.file.save(fileText)
   return env
 }
 
