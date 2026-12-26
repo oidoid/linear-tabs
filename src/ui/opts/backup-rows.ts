@@ -6,13 +6,11 @@ import type {Backup, NewBackups} from '../../worker/store.ts'
 import {buttonTitles, formatBackupChange, formatSize} from '../format.ts'
 import {backupDiffLines} from './backup-diff.ts'
 
-/** a read of the store, for `draw()`. */
-export type BackupsRead = NewBackups & {
-  /** counts reads, so one that finishes late never undoes a newer one's. */
-  num: number
-}
-
-type Row = {
+/**
+ * a backup's row on the page: its own elements, kept in memory only until the
+ * page closes, and never stored.
+ */
+type DrawnRow = {
   backup: Backup
   /** the next backup down, which Diff compares with; none for the oldest. */
   older: Backup | undefined
@@ -25,6 +23,12 @@ type Row = {
   detail: {type: 'View' | 'Diff'; el: HTMLTableRowElement} | undefined
 }
 
+/** a read of the store, for `draw()`. */
+export type BackupsRead = NewBackups & {
+  /** counts reads, so one that finishes late never undoes a newer one's. */
+  num: number
+}
+
 /**
  * the backups table's rows, each with its View, Diff, and Restore… buttons. a
  * backup never changes, so each is read and drawn once, for as long as the page
@@ -35,7 +39,7 @@ export class BackupRows {
   readonly #query: (known: ReadonlySet<number>) => Promise<NewBackups>
   readonly #restore: (backupID: number) => Promise<void>
   /** by backup ID; undefined for one Chromium lost, so it isn't reread. */
-  #rowsByID: Map<number, Row | undefined> = new Map()
+  #rowsByID: Map<number, DrawnRow | undefined> = new Map()
   #reads: number = 0
   /** the last drawn read's number. */
   #drawn: number = 0
@@ -71,7 +75,7 @@ export class BackupRows {
     const addedByID = new Map(read.added.map(backup => [backup.id, backup]))
     const prev = this.#rowsByID
     this.#rowsByID = new Map()
-    let older: Row | undefined
+    let older: DrawnRow | undefined
     for (const id of read.ids.toReversed()) {
       const added = addedByID.get(id)
       const row = prev.get(id) ?? (added && this.#newRow(added))
@@ -92,7 +96,7 @@ export class BackupRows {
   }
 
   /** a row for the oldest backup, until `compare()`. */
-  #newRow(backup: Readonly<Backup>): Row {
+  #newRow(backup: Readonly<Backup>): DrawnRow {
     const el = document.createElement('tr')
     el.className = 'backup'
     const time = el.insertCell()
@@ -106,7 +110,7 @@ export class BackupRows {
     const actions = el.insertCell()
     actions.className = 'compact'
     const id = detailID(backup)
-    const row: Row = {
+    const row: DrawnRow = {
       backup,
       older: undefined,
       el,
@@ -138,7 +142,7 @@ export class BackupRows {
  * sets the backup a row compares with. an open Diff follows it, or closes with
  * nothing left to compare with, as the page would show if reloaded.
  */
-function compare(row: Row, older: Readonly<Backup> | undefined): void {
+function compare(row: DrawnRow, older: Readonly<Backup> | undefined): void {
   row.older = older
   row.change.replaceChildren(
     ...formatBackupChange(readBackupChange(older?.text, row.backup.text)).map(
@@ -157,7 +161,7 @@ function compare(row: Row, older: Readonly<Backup> | undefined): void {
 }
 
 /** opens a row's View or Diff in place of any open, or only closes it. */
-function show(row: Row, type: 'View' | 'Diff' | undefined): void {
+function show(row: DrawnRow, type: 'View' | 'Diff' | undefined): void {
   row.detail?.el.remove()
   row.detail = undefined
   row.view.setAttribute('aria-expanded', String(type === 'View'))
@@ -181,7 +185,7 @@ function detailID(backup: Readonly<Backup>): string {
   return `backup-detail-${backup.id}`
 }
 
-function diffTitle(row: Readonly<Row>): string {
+function diffTitle(row: Readonly<DrawnRow>): string {
   return row.older ? buttonTitles.backupDiff : buttonTitles.backupNoDiff
 }
 
