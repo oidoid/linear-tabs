@@ -1,7 +1,7 @@
 import {mock, spyOn} from 'bun:test'
 import {confirmScope} from '../worker/confirm-scope.ts'
 import type {Msg} from '../worker/msgs.ts'
-import type {LocalValues, SessionValues} from '../worker/store.ts'
+import type {LocalValues, NewBackups, SessionValues} from '../worker/store.ts'
 import {Store} from '../worker/store.ts'
 import {FakeSyncStore} from './fake-sync-store.ts'
 
@@ -213,6 +213,14 @@ export class PageStore extends FakeSyncStore {
     super(new Map(Object.entries(local)))
     for (const [k, v] of Object.entries(session)) this.session.set(k, v)
     this.backups.push(...backups)
+  }
+
+  async queryNewBackups(known: ReadonlySet<number>): Promise<NewBackups> {
+    const backups = await this.queryBackups()
+    return {
+      ids: backups.map(backup => backup.id),
+      added: backups.filter(backup => !known.has(backup.id))
+    }
   }
 }
 

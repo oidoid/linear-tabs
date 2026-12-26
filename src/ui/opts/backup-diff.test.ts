@@ -29,15 +29,15 @@ test(
     'not No changes',
   () => {
     for (const older of ['https://a/ A\r\n', 'https://a/ A'])
-      expect(
-        backupDiffLines([{text: 'https://a/ A\n'}, {text: older}], 0)
-      ).toStrictEqual([{mark: ' ', kind: 'Gap', text: 'Text Only'}])
+      expect(backupDiffLines(older, 'https://a/ A\n')).toStrictEqual([
+        {mark: ' ', kind: 'Gap', text: 'Text Only'}
+      ])
   }
 )
 
-function diff(i: number): string | undefined {
-  return backupDiffLines(backups, i)
-    ?.map(line => `${line.mark} ${line.text}`)
+function diff(i: number): string {
+  return backupDiffLines(backups[i + 1]!.text, backups[i]!.text)
+    .map(line => `${line.mark} ${line.text}`)
     .join('\n')
 }
 
@@ -55,8 +55,4 @@ test(
 
 test('backup diff: the same text as the one before has no lines', () => {
   expect(diff(1)).toBe('')
-})
-
-test('backup diff: the oldest has nothing to compare with', () => {
-  expect(diff(2)).toBeUndefined()
 })

@@ -44,6 +44,14 @@ export type Backup = {
   text: string
 }
 
+/** every backup's ID, and the backups not known yet, both newest first. */
+export type NewBackups = {
+  /** any Chromium lost included. */
+  ids: number[]
+  /** without any Chromium lost. */
+  added: Backup[]
+}
+
 /** kept across browser restarts. */
 export type LocalValues = {
   handle: FileSystemFileHandle
@@ -435,13 +443,20 @@ export class Store {
 
   /** newest first, without any Chromium lost. */
   async queryBackups(): Promise<Backup[]> {
+    return (await this.queryNewBackups(new Set())).added
+  }
+
+  /** reads every backup's ID, but only the unknown ones' texts. */
+  async queryNewBackups(known: ReadonlySet<number>): Promise<NewBackups> {
     const store = await this.#tx('backups', 'readonly')
-    const keys = await done<IDBValidKey[]>(store.getAllKeys())
+    const ids = (await done<number[]>(store.getAllKeys())).reverse()
     // each on its own, since `getAll()` fails if any is lost.
-    const backups = await Promise.all(
-      keys.map(async key => await read<Backup>(store.get(key)))
+    const added = await Promise.all(
+      ids
+        .filter(id => !known.has(id))
+        .map(async id => await read<Backup>(store.get(id)))
     )
-    return backups.filter(backup => backup != null).reverse()
+    return {ids, added: added.filter(backup => backup != null)}
   }
 
   /** the latest backup, without reading the others; none if it's lost. */
