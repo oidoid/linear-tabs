@@ -1,27 +1,20 @@
-import {readBackupChange} from '../../core/backup-change.ts'
-import type {DiffLine} from '../../core/text-diff.ts'
-import {formatTime} from '../../core/time.ts'
 import {readUsableName} from '../../worker/file.ts'
 import {fire} from '../../worker/fire.ts'
 import type {Msg} from '../../worker/msgs.ts'
 import {isMsg, sendMsg} from '../../worker/msgs.ts'
 import {unstoredBadge} from '../../worker/notify.ts'
-import type {Backup, Problem} from '../../worker/store.ts'
+import type {Problem} from '../../worker/store.ts'
 import {Store} from '../../worker/store.ts'
 import {
-  buttonTitles,
   fileButtonIDs,
-  formatBackupChange,
-  formatBackupsKey,
   formatClearBackupsButton,
   formatFileButtons,
   formatFileStatus,
   formatRestoreButton,
-  formatSize,
   statusNodes,
   unstoredMsg
 } from '../format.ts'
-import {backupDiffLines} from './backup-diff.ts'
+import {BackupRows} from './backup-rows.ts'
 import {unlessCancelled} from './cancel.ts'
 import {HeldHandle} from './held-handle.ts'
 import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
@@ -31,6 +24,14 @@ const store: Store = Store.open()
 // eg after a link or unlink, so it always holds the linked file's.
 const held: HeldHandle = new HeldHandle(
   async () => await store.getLocal('handle')
+)
+const backupRows: BackupRows = new BackupRows(
+  byID<HTMLTableSectionElement>('backups'),
+  async known => await store.queryNewBackups(known),
+  async backupID => {
+    await sendMsg({type: 'Restore', backupID})
+    await render()
+  }
 )
 
 const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
@@ -83,8 +84,6 @@ byID<HTMLInputElement>('dont-ask-big-applies').addEventListener(
     )
   })
 )
-/** the backups table as last built, so a sync that changes none skips it. */
-let backupsKey: string | undefined
 fileView.addEventListener(
   'click',
   fire(async () => {
@@ -271,7 +270,7 @@ async function renderStored(): Promise<void> {
     held.read(),
     store.getLocal('status'),
     store.getLocal('dontAskBigApplies'),
-    store.queryBackups(),
+    backupRows.read(),
     store.getSession('pendingConfirm'),
     store.getLocal('disableBackups'),
     store.getLocal('manualSyncOnly'),
@@ -320,157 +319,15 @@ async function renderStored(): Promise<void> {
   const disabled = backupsDisabled === true
   byID('backups-about').hidden = disabled
   byID('backups-disabled').hidden = !disabled
-  byID('no-backups').hidden = backups.length > 0
-  byID('backups-table').hidden = !backups.length
+  backupRows.draw(backups, formatRestoreButton(filename, disabled))
+  byID('no-backups').hidden = backupRows.count > 0
+  byID('backups-table').hidden = !backupRows.count
   const clear = byID<HTMLButtonElement>('clear-backups')
-  const clearState = formatClearBackupsButton(backups.length)
+  const clearState = formatClearBackupsButton(backupRows.count)
   clear.disabled = clearState.disabled
   clear.title = clearState.title
-  const restoreState = formatRestoreButton(filename, disabled)
-  const key = formatBackupsKey(
-    backups.map(backup => backup.id),
-    restoreState
-  )
-  if (key !== backupsKey) {
-    backupsKey = key
-    renderBackups(backups, restoreState)
-  }
   // last, so a slow or failed read never leaves the rest stale.
   if (!fileView.disabled) await readFileText()
-}
-
-/** the backups table, each row with its View, Diff, and Restore… buttons. */
-function renderBackups(
-  backups: readonly Backup[],
-  restoreState: Readonly<{disabled: boolean; title: string}>
-): void {
-  const rows = byID<HTMLTableSectionElement>('backups')
-  rows.replaceChildren()
-  for (const [i, backup] of backups.entries()) {
-    const row = rows.insertRow()
-    row.className = 'backup'
-    const time = row.insertCell()
-    time.className = 'compact'
-    time.textContent = formatTime(backup.savedAt)
-    row.insertCell().textContent = backup.filename
-    const size = row.insertCell()
-    size.className = 'compact'
-    size.textContent = formatSize(new TextEncoder().encode(backup.text).length)
-    row.insertCell().append(
-      ...formatBackupChange(
-        readBackupChange(backups[i + 1]?.text, backup.text)
-      ).map(part => {
-        if (!part.sign) return part.text
-        const span = document.createElement('span')
-        span.textContent = part.text
-        span.className = part.sign.toLowerCase()
-        return span
-      })
-    )
-    const actions = row.insertCell()
-    actions.className = 'compact'
-    const detailID = `backup-detail-${backup.id}`
-    const changes = backupDiffLines(backups, i)
-    const view = detailButton('View', buttonTitles.backupView, detailID)
-    const diff = detailButton(
-      'Diff',
-      changes ? buttonTitles.backupDiff : buttonTitles.backupNoDiff,
-      detailID
-    )
-    diff.disabled = !changes
-    actions.append(view, diff)
-    for (const button of [view, diff])
-      button.addEventListener('click', () => {
-        const open = button.getAttribute('aria-expanded') !== 'true'
-        for (const other of [view, diff])
-          other.setAttribute('aria-expanded', 'false')
-        view.title = buttonTitles.backupView
-        diff.title = changes
-          ? buttonTitles.backupDiff
-          : buttonTitles.backupNoDiff
-        document.getElementById(detailID)?.remove()
-        if (!open) return
-        button.setAttribute('aria-expanded', 'true')
-        if (button === view) view.title = buttonTitles.backupHide
-        else diff.title = buttonTitles.backupHideDiff
-        row.after(
-          detailRow(
-            detailID,
-            button === view ? backupText(backup.text) : backupDiff(changes!)
-          )
-        )
-      })
-    const restore = actions.appendChild(document.createElement('button'))
-    restore.textContent = 'Restore…'
-    restore.title = restoreState.title
-    restore.disabled = restoreState.disabled
-    restore.addEventListener(
-      'click',
-      fire(async () => {
-        await sendMsg({type: 'Restore', backupID: backup.id})
-        await render()
-      })
-    )
-  }
-}
-
-/** a button that shows or hides its backup's detail row. */
-function detailButton(
-  label: string,
-  title: string,
-  detailID: string
-): HTMLButtonElement {
-  const button = document.createElement('button')
-  button.textContent = label
-  button.title = title
-  button.className = 'backup-toggle'
-  button.setAttribute('aria-controls', detailID)
-  button.setAttribute('aria-expanded', 'false')
-  return button
-}
-
-/**
- * a row under a backup's, as wide as the table, since text is too wide for a
- * cell.
- */
-function detailRow(id: string, content: HTMLElement): HTMLTableRowElement {
-  const row = document.createElement('tr')
-  row.id = id
-  row.className = 'backup-detail'
-  const cell = row.insertCell()
-  cell.colSpan = 5
-  cell.append(content)
-  return row
-}
-
-function backupText(text: string): HTMLElement {
-  const pre = document.createElement('pre')
-  pre.textContent = text
-  return pre
-}
-
-/** the confirm's diff style: - lines red, + green, unchanged ones muted. */
-function backupDiff(lines: readonly DiffLine[]): HTMLElement {
-  if (!lines.length) {
-    const same = document.createElement('p')
-    same.textContent = 'No changes.'
-    return same
-  }
-  const list = document.createElement('div')
-  list.className = 'list'
-  list.append(
-    ...lines.map(line => {
-      const el = document.createElement('div')
-      const change = {'-': 'close', '+': 'open', ' ': 'context'}[line.mark]
-      el.className = `line ${line.kind.toLowerCase()} ${change}`
-      const mark = el.appendChild(document.createElement('span'))
-      mark.className = 'mark'
-      mark.textContent = line.mark
-      el.append(` ${line.text}`)
-      return el
-    })
-  )
-  return list
 }
 
 function renderErrors(problems: readonly Problem[]): void {

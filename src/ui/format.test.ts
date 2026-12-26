@@ -3,7 +3,6 @@ import type {Change, ConfirmOrigin} from '../worker/store.ts'
 import {
   buttonTitles,
   formatBackupChange,
-  formatBackupsKey,
   formatChangeLabel,
   formatChangesLabel,
   formatClearBackups,
@@ -835,23 +834,6 @@ test('format: Restore… needs a file, and its tip says when backups are off', (
     buttonTitles.restoreUnsaved
   )
 })
-
-test(
-  "format: the backups table is rebuilt only when its backups or Restore…'s " +
-    'state change, not on every sync',
-  () => {
-    const restore = formatRestoreButton('a.tabs', false)
-    expect(formatBackupsKey([2, 1], restore)).toBe(
-      formatBackupsKey([2, 1], formatRestoreButton('a.tabs', false))
-    )
-    expect(formatBackupsKey([3, 2, 1], restore)).not.toBe(
-      formatBackupsKey([2, 1], restore)
-    )
-    expect(
-      formatBackupsKey([2, 1], formatRestoreButton(undefined, false))
-    ).not.toBe(formatBackupsKey([2, 1], restore))
-  }
-)
 
 for (const [line, want] of [
   [{mark: '-', kind: 'Tab', winID: 1, tabID: 2}, 'closes'],

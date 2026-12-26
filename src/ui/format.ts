@@ -431,18 +431,6 @@ export function formatRestoreButton(
 }
 
 /**
- * what the backups table shows, so it's rebuilt only when this changes, not
- * on every sync: backups never change, so neither do their diffs, and a
- * rebuild would close an open View or Diff and drop focus.
- */
-export function formatBackupsKey(
-  backupIDs: readonly number[],
-  restore: Readonly<{disabled: boolean; title: string}>
-): string {
-  return JSON.stringify([backupIDs, restore])
-}
-
-/**
  * the Backups table's Diff cell, eg "+1/-3 Windows, +5/-1 Tabs": windows
  * first, a kind left out when neither count changed, and a zero kept so each
  * reads as a pair.

@@ -223,8 +223,11 @@ test(
       expect(html).toInclude(`<button id="${id}"`)
     const options = await Bun.file(new URL('opts.ts', import.meta.url)).text()
     expect(options).toInclude('formatRestoreButton(')
+    const rows = await Bun.file(
+      new URL('backup-rows.ts', import.meta.url)
+    ).text()
     for (const key of ['backupView', 'backupHide'])
-      expect(options).toInclude(`buttonTitles.${key}`)
+      expect(rows).toInclude(`buttonTitles.${key}`)
   }
 )
 

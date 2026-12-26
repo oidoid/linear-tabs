@@ -10,6 +10,8 @@ export class FakeIDB {
   readonly stores: Map<string, Map<string | number, unknown>> = new Map()
   /** every value ever stored, even one since replaced. */
   readonly puts: unknown[] = []
+  /** the key of every value read, but for a cursor's. */
+  readonly gets: (string | number)[] = []
   /** each transaction so far, as its mode and stores. */
   readonly transactions: string[] = []
   /** the next transaction aborts, as when the disk is full. */
@@ -81,7 +83,10 @@ export class FakeIDB {
         }
         return {
           transaction: tx,
-          get: (key: string | number) => read(key, clone(store.get(key))),
+          get: (key: string | number) => {
+            this.gets.push(key)
+            return read(key, clone(store.get(key)))
+          },
           put,
           add: (val: object) => {
             const id = this.#nextBackupID++

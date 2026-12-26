@@ -4,18 +4,12 @@ import {collapseDiff, diffLines, lineEndingsNote} from '../../core/text-diff.ts'
 
 /**
  * a backup's Diff: how its text differs from the backup before it, collapsed
- * like the confirm's diff; [] when the texts match, one note when only their
- * line endings differ, and undefined for the oldest, which has nothing to
- * compare with. backups are newest first.
+ * like the confirm's diff; [] when the texts match, and one note when only
+ * their line endings differ.
  */
-export function backupDiffLines(
-  backups: readonly {readonly text: string}[],
-  i: number
-): DiffLine[] | undefined {
-  const prev = backups[i + 1]
-  if (!prev) return
-  const lines = diffLines(prev.text, backups[i]!.text)
+export function backupDiffLines(older: string, newer: string): DiffLine[] {
+  const lines = diffLines(older, newer)
   if (lines.every(line => line.mark === ' '))
-    return prev.text === backups[i]!.text ? [] : [lineEndingsNote]
+    return older === newer ? [] : [lineEndingsNote]
   return collapseDiff(lines, ctxLines)
 }

@@ -4,7 +4,9 @@
 import {afterEach, expect, test} from 'bun:test'
 import {DOMPage, FakeHandle, PageStore} from '../../test/dom-page.ts'
 import {tabs} from '../../test/examples.ts'
+import {FakeIDB} from '../../test/fake-idb.ts'
 import type {Status} from '../../worker/store.ts'
+import {Connection, maxBackups, Store} from '../../worker/store.ts'
 import {unstoredMsg} from '../format.ts'
 
 let page: DOMPage | undefined
@@ -490,6 +492,190 @@ test(
     ])
   }
 )
+
+/**
+ * the page over a real store's backups, one of tab 1, one of tabs 1 and 2, and
+ * so on, with what's read of them and a write that adds the next.
+ */
+async function openBackups(count: number): Promise<{
+  page: DOMPage
+  db: FakeIDB
+  store: Store
+  add: () => Promise<void>
+  sync: () => Promise<void>
+}> {
+  const db = new FakeIDB()
+  const store = new Store(
+    new Connection(async () => await Promise.resolve(db.api))
+  )
+  let size = 0
+  const write = async (): Promise<void> => {
+    size++
+    await store.addBackup(
+      'linear.tabs',
+      Array.from({length: size}, (_, i) => `https://${i + 1}.test/\n`).join('')
+    )
+  }
+  while (size < count) await write()
+  const pageStore = new PageStore({handle: linked().api, status: synced()})
+  pageStore.queryNewBackups = async known => await store.queryNewBackups(known)
+  page = await DOMPage.open('opts', pageStore)
+  const opened = page
+  const sync = async (): Promise<void> =>
+    await opened.receive({type: 'Status', status: synced()})
+  const add = async (): Promise<void> => {
+    await write()
+    await sync()
+  }
+  return {page, db, store, add, sync}
+}
+
+/** the table's rows, an open one's detail included. */
+function rowEls(page: DOMPage): HTMLTableRowElement[] {
+  return [...page.byID<HTMLTableSectionElement>('backups').rows]
+}
+
+/** the Diff column, newest first. */
+function changes(page: DOMPage): string[] {
+  return rowEls(page)
+    .filter(row => row.className === 'backup')
+    .map(row => row.cells[3]!.textContent)
+}
+
+test('options: a new backup reads only its own text', async () => {
+  const {page, db, add, sync} = await openBackups(3)
+  expect(db.gets).toStrictEqual([3, 2, 1])
+  db.gets.length = 0
+  await add()
+  expect(db.gets).toStrictEqual([4])
+  await sync()
+  expect(db.gets).toStrictEqual([4])
+  expect(changes(page)).toStrictEqual([
+    '+1/-0 Tabs',
+    '+1/-0 Tabs',
+    '+1/-0 Tabs',
+    '—'
+  ])
+})
+
+test('options: an open Diff and every row outlast a new backup', async () => {
+  const {page, add} = await openBackups(3)
+  const diff = backupButton(page, 1, 'Diff')
+  await page.click(diff)
+  diff.focus()
+  const before = rowEls(page)
+  expect(before).toHaveLength(4)
+  await add()
+  const after = rowEls(page)
+  expect(after).toHaveLength(5)
+  // each the same element, not only an equal one.
+  expect(after.slice(1).every((row, i) => row === before[i])).toBe(true)
+  expect(document.activeElement === diff).toBe(true)
+  expect(diff.getAttribute('aria-expanded')).toBe('true')
+})
+
+test('options: a pruned backup goes, and the next has none to compare with', async () => {
+  const {page, add} = await openBackups(maxBackups)
+  const last = maxBackups - 1
+  const pruned = rowEls(page)[last]!
+  const oldest = rowEls(page)[last - 1]!
+  await page.click(backupButton(page, last, 'View'))
+  await page.click(backupButton(page, last - 1, 'Diff'))
+  await add()
+  expect(pruned.isConnected).toBe(false)
+  expect(rowEls(page)).toHaveLength(maxBackups)
+  expect(rowEls(page)[last] === oldest).toBe(true)
+  expect(changes(page).at(-1)).toBe('—')
+  expect(backupRows(page).at(-1)).toBe('View Diff (disabled) Restore…')
+  expect(backupButton(page, last, 'Diff').title).toBe(
+    'No earlier backup to compare with.'
+  )
+})
+
+test("options: an oldest backup's open View outlasts the pruned one", async () => {
+  const {page, add} = await openBackups(maxBackups)
+  await page.click(backupButton(page, maxBackups - 2, 'View'))
+  const view = rowEls(page)[maxBackups - 1]!
+  expect(view.className).toBe('backup-detail')
+  await add()
+  expect(rowEls(page).at(-1) === view).toBe(true)
+})
+
+test('options: a backup gone from the middle rediffs only the one after it, without a read', async () => {
+  const {page, db, sync} = await openBackups(4)
+  await page.click(backupButton(page, 0, 'Diff'))
+  await page.click(backupButton(page, 1, 'Diff'))
+  const [newest, newestDiff] = rowEls(page)
+  db.gets.length = 0
+  db.stores.get('backups')!.delete(2)
+  await sync()
+  expect(changes(page)).toStrictEqual(['+1/-0 Tabs', '+2/-0 Tabs', '—'])
+  expect(rowEls(page)[0] === newest).toBe(true)
+  expect(rowEls(page)[1] === newestDiff).toBe(true)
+  // the open Diff follows, from 2 tabs to 1.
+  const diff = rowEls(page)[3]!
+  expect(diff.textContent).toContain('+ https://2.test/')
+  expect(db.gets).toStrictEqual([])
+})
+
+test('options: a backup Chromium lost is skipped, and read only once', async () => {
+  const {page, db, store, add, sync} = await openBackups(0)
+  for (const text of ['https://1.test/\n', 'lost', 'https://3.test/\n'])
+    await store.addBackup('linear.tabs', text)
+  db.unreadable.set(2, 'NotReadableError')
+  await sync()
+  expect(changes(page)).toStrictEqual(['+1/-1 Tabs', '—'])
+  db.gets.length = 0
+  await sync()
+  await add()
+  expect(db.gets).toStrictEqual([4])
+  expect(changes(page)).toHaveLength(3)
+})
+
+test('options: clearing the backups empties the table, open rows included', async () => {
+  const {page, store, add, sync} = await openBackups(2)
+  await page.click(backupButton(page, 0, 'Diff'))
+  await store.clearBackups()
+  await sync()
+  expect(rowEls(page)).toHaveLength(0)
+  expect(page.byID('backups-table').hidden).toBe(true)
+  await add()
+  expect(changes(page)).toStrictEqual(['—'])
+})
+
+test('options: a slow render never undoes a newer one', async () => {
+  const {page, store, add, sync} = await openBackups(2)
+  const {promise, resolve} = Promise.withResolvers<void>()
+  page.store.queryNewBackups = async known => {
+    const read = await store.queryNewBackups(known)
+    await promise
+    return read
+  }
+  await sync()
+  page.store.queryNewBackups = async known => await store.queryNewBackups(known)
+  await add()
+  const rows = rowEls(page)
+  expect(rows).toHaveLength(3)
+  resolve()
+  await page.settle()
+  const after = rowEls(page)
+  expect(after).toHaveLength(3)
+  expect(after.every((row, i) => row === rows[i])).toBe(true)
+})
+
+test('options: overlapping renders draw a new backup once', async () => {
+  const {page, add, sync} = await openBackups(2)
+  await Promise.all([add(), sync(), sync()])
+  expect(changes(page)).toHaveLength(3)
+})
+
+test("options: Restore…'s state follows Disable backups on rows already drawn", async () => {
+  const {page} = await openBackups(1)
+  const restore = backupButton(page, 0, 'Restore…')
+  await page.click('disable-backups')
+  expect(backupButton(page, 0, 'Restore…') === restore).toBe(true)
+  expect(restore.title).toContain('without saving its current text')
+})
 
 test("options: a backup's Restore… sends Restore with its ID", async () => {
   const page = await open({handle: linked().api, status: synced()}, {}, [

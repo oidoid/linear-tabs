@@ -248,6 +248,18 @@ test('store: a lost backup hides none of the others', async () => {
   expect(await store.newestBackup()).toBeUndefined()
 })
 
+test('store: new backups are read without the known ones, in one transaction', async () => {
+  const {db, store} = await newStore()
+  for (const text of ['a', 'b', 'c', 'd']) await store.addBackup('a.tabs', text)
+  db.unreadable.set(3, 'NotReadableError')
+  db.gets.length = db.transactions.length = 0
+  const {ids, added} = await store.queryNewBackups(new Set([1]))
+  expect(ids).toStrictEqual([4, 3, 2, 1])
+  expect(added.map(backup => backup.text)).toStrictEqual(['d', 'b'])
+  expect(db.gets).toStrictEqual([4, 3, 2])
+  expect(db.transactions).toStrictEqual(['readonly backups'])
+})
+
 for (const row of [
   // the last browser's base would make this one's missing tabs closed ones.
   // a write cut short by the quit is still known.
