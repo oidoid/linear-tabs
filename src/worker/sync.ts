@@ -20,7 +20,7 @@ import {
   manualReadOrigin,
   maxRefusals
 } from './decide.ts'
-import type {FileText} from './file.ts'
+import type {FileRead} from './file.ts'
 import type {StartKind} from './start.ts'
 import type {Stamp, Status, Store, StoredValues} from './store.ts'
 import {Throttle} from './throttle.ts'
@@ -31,7 +31,7 @@ export type SyncFile = {
   hasAccess(): Promise<boolean>
   /** a cheap stat: whether the file may differ from the stamp. */
   readChanged(stamp: Stamp | undefined): Promise<boolean>
-  readText(): Promise<FileText>
+  readText(): Promise<FileRead>
   /** replaces the version over stamps, or nothing if another was saved since. */
   writeText(text: string, over: Stamp): Promise<Stamp | undefined>
 }
@@ -418,7 +418,7 @@ export class Sync {
   async #lookFile(
     effect: Readonly<LookAt>
   ): Promise<Pick<Look, 'file' | 'lostFilename'> | undefined> {
-    const {known, last} = effect
+    const {job, known, last} = effect
     const file = await this.#openFile()
     this.#file = file
     if (!file) return {file, lostFilename: undefined}
@@ -426,6 +426,9 @@ export class Sync {
     if (!(await file.hasAccess())) return {file: undefined, lostFilename: name}
     if (known && !(await file.readChanged(known))) return
     const read = await file.readText()
+    // only a Restore… replaces it, since anything else would write back damage.
+    if (read.text == null && job.type !== 'Restore')
+      throw Error(`${name} isn't UTF-8. Save it as UTF-8 to sync it.`)
     const isStill = last?.file?.text === read.text
     return {file: {...read, name, isStill}, lostFilename: undefined}
   }
