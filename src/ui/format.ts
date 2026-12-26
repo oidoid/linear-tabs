@@ -23,7 +23,7 @@ export type FileState = {
   paused: boolean
   /** a big edit is waiting for an answer in the prompt window. */
   confirming: boolean
-  /** syncing only by Read File… and Write File… (readme: Manual Sync). */
+  /** syncing only by Read File… and Write File…. */
   manualSync: boolean
   /** the last sync in epoch millis, if any. */
   lastSyncAt: number | undefined

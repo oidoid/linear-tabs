@@ -77,7 +77,7 @@ export type Job =
   | {type: 'Change' | 'Check' | 'Return' | 'Start' | 'Resume'}
   /** Apply on a file change's question, even if manual sync began since. */
   | {type: 'Edit' | 'FirstApply'}
-  /** manual sync's buttons, and turning it off (readme: Manual Sync). */
+  /** manual sync's buttons, and turning it off. */
   | {type: 'Read' | 'Write' | 'EndManualSync'}
   | {type: 'ClearBackups'}
   | RestoreJob
@@ -906,7 +906,7 @@ function pick(given: Readonly<State>, look: Readonly<ReadLook>): Next {
     }
     return {...next, effect: {...next.effect, undo}}
   }
-  // nothing syncs until Read File… or Write File… (readme: Manual Sync).
+  // nothing syncs until Read File… or Write File….
   if (state.manualSyncOnly)
     return {state: {...match(state, look), firstApplyPending: undefined}}
   return sync(state, job, look)

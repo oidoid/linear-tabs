@@ -2,7 +2,7 @@ import type {ListLine} from '../core/listing.ts'
 import type {Comment, Line} from '../core/model.ts'
 import type {StartKind} from './start.ts'
 
-/** what the options page shows about the last sync (readme: Use). */
+/** what the options page shows about the last sync. */
 export type Problem =
   | {
       type: 'Parse'
@@ -84,7 +84,7 @@ export type LocalValues = {
   disableBackups: boolean
   /**
    * the options page's Manual syncs only: sync only by Read File… and Write
-   * File… (readme: Manual Sync); off unless true.
+   * File…; off unless true.
    */
   manualSyncOnly: boolean
   status: Status

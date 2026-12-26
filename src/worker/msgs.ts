@@ -12,10 +12,7 @@ export type Msg =
   | {type: 'Restore'; backupID: number}
   /** Clear Backups…, which asks in the prompt window first. */
   | {type: 'ClearBackups'}
-  /**
-   * in manual sync: Read File… and Write File…, which ask first (readme:
-   * Manual Sync).
-   */
+  /** in manual sync: Read File… and Write File…, which ask first. */
   | {type: 'Read'}
   | {type: 'Write'}
   /**

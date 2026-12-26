@@ -50,11 +50,11 @@ export type WinWatchDeps = {
 }
 
 /**
- * tracks the popup, app, DevTools, and incognito windows Linear Tabs ignores
- * (readme: Use), so the prompt window opening isn't a browser change. the
- * worker stops when idle and forgets them, so a new worker rebuilds the set
- * from the open windows, and a confirm closed meanwhile is caught by its
- * stored window ID, not the set.
+ * tracks the popup, app, DevTools, and incognito windows Linear Tabs ignores,
+ * so the prompt window opening isn't a browser change. the worker stops when
+ * idle and forgets them, so a new worker rebuilds the set from the open
+ * windows, and a confirm closed meanwhile is caught by its stored window ID,
+ * not the set.
  */
 export class WinWatch {
   readonly #deps: WinWatchDeps
@@ -71,7 +71,7 @@ export class WinWatch {
 
   /**
    * a tab or group change in a window, unless the window is ignored: changing
-   * an incognito window never writes the file (readme: Use).
+   * an incognito window never writes the file.
    */
   async onWinEvent(
     winID: number,
