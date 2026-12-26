@@ -131,7 +131,7 @@ Chromium's own setting decides what opens, and Linear Tabs follows it, unless yo
 - File unchanged since the last sync: Chromium's tabs win, and the file is written to match, after a backup.
   - If Chromium opens only a new tab page, the file is emptied, comments included. Pinned tabs stay, since Chromium brings them back anyway.
   - Ctrl+Shift+T brings the tabs back and writes them again, with their comments.
-- File changed: the file wins, so its tabs open and any others close, asking first if that's a lot. Ctrl+Shift+T then opens the last session's tabs as well, and any doubles are written too.
+- File changed: the file wins, so its tabs open and any others close, asking first if that's a lot or the file is blank. Ctrl+Shift+T then opens the last session's tabs as well, and any doubles are written too.
 
 Comments and blank lines stay with each tab Chromium brings back. Nothing syncs until no tab has opened for a second, or for 10 seconds at most, so a restore still going isn't written half done. If one pauses longer than that, its later tabs are added as they open, with their comments too.
 

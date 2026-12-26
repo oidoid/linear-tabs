@@ -355,6 +355,45 @@ test('sync: a read caught mid-save, eg a truncated file, closes nothing; the fin
   expect(env.urls()).toStrictEqual(['https://a/', 'https://b/', 'https://c/'])
 })
 
+for (const row of [
+  {name: 'empty', text: '', confirm: 'Confirm'},
+  {name: 'only whitespace', text: '\n  \n', confirm: 'Confirm'},
+  {name: "empty, with the don't-ask setting on", text: '', confirm: 'NoConfirm'}
+] as const)
+  test(`sync: a file that stays ${row.name} asks, and closes nothing until Apply`, async () => {
+    const env = await newSyncedEnv(strip`a b c`, row.confirm)
+    env.file.save(row.text)
+    await env.sync.readFromFile('IfChanged')
+    expect(env.asked.map(sides)).toStrictEqual([
+      {closing: [3, 0], opening: [1, 0]} // opens a new tab.
+    ])
+    // eg the prompt window opening.
+    await env.sync.onBrowserEvent()
+    await env.sync.flush()
+    expect(env.urls()).toStrictEqual(['https://a/', 'https://b/', 'https://c/'])
+    expect(env.file.text).toBe(row.text)
+    await env.answer(0, true)
+    expect(env.urls()).toStrictEqual(['chrome://newtab/'])
+    expect(env.asked.length).toBe(1)
+  })
+
+test("sync: a file blank only briefly, as a save truncates then writes, doesn't ask", async () => {
+  const env = await newSyncedEnv(strip`a b c`, 'Confirm')
+  env.file.save('')
+  env.file.editAfterRead(strip`a b`)
+  await env.sync.readFromFile('IfChanged')
+  expect(env.asked).toStrictEqual([])
+  expect(env.urls()).toStrictEqual(['https://a/', 'https://b/'])
+})
+
+test('sync: a small edit that leaves a tab in the file applies without asking', async () => {
+  const env = await newSyncedEnv(strip`a b c`, 'Confirm')
+  env.file.save(strip`a`)
+  await env.sync.readFromFile('IfChanged')
+  expect(env.asked).toStrictEqual([])
+  expect(env.urls()).toStrictEqual(['https://a/'])
+})
+
 test("sync: an error that can't be stored shows on the badge until a sync works", async () => {
   const env = await newSyncedEnv(strip`a`)
   const update = env.store.update.bind(env.store)

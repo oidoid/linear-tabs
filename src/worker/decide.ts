@@ -1066,7 +1066,8 @@ function readFile(
       {
         closing: countChange(closing),
         opening: countChange(readOpening(snap, doc)),
-        ops: ops.length
+        ops: ops.length,
+        isFileBlank: isBlank(file.text)
       },
       {dontAskBigApplies: state.dontAskBigApplies === true}
     )
