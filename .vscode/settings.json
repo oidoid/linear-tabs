@@ -1,0 +1,17 @@
+{
+  "editor.defaultFormatter": "jkillian.custom-local-formatters",
+  "customLocalFormatters.formatters": [
+    {
+      "command": "bun fmt --no-script --stdin-filepath='${file}'",
+      "languages": [
+        "typescript",
+        "javascript",
+        "json",
+        "jsonc",
+        "css",
+        "html",
+        "markdown"
+      ]
+    }
+  ]
+}
