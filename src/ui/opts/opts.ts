@@ -159,6 +159,10 @@ browser.runtime.onMessage.addListener((msg: unknown) => {
   void renderWaiting()
   fire(render)()
 })
+// before any await, so it's there at the first paint.
+document
+  .querySelector('h1')!
+  .append(` v${browser.runtime.getManifest()['version']}`)
 try {
   await Promise.all([renderWaiting(), render()])
 } finally {

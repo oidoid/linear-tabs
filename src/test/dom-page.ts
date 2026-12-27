@@ -75,6 +75,10 @@ export class DOMPage implements Disposable {
       },
       runtime: {
         id: 'linear-tabs',
+        getManifest: () => ({
+          version: '1.2.3',
+          version_name: 'v1.2.3+20261217T1453Z.1a2b3c4'
+        }),
         sendMessage: async (msg: Msg) => {
           this.sent.push(structuredClone(msg))
           if (this.workerStops) throw Error('message channel closed')
