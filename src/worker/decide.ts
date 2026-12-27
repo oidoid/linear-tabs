@@ -17,7 +17,7 @@ import {mergeThreeWay} from '../core/three-way.ts'
 import {isNewTab} from '../core/url.ts'
 import {ClosedComments} from './closed-comments.ts'
 import {confirmScope} from './confirm-scope.ts'
-import type {FileText} from './file.ts'
+import type {FileRead, FileText} from './file.ts'
 import {fingerprint} from './file.ts'
 import type {
   Backup,
@@ -35,7 +35,7 @@ import {forgetLink, pickFile} from './store.ts'
 export type State = StoredValues & {closedComments: ClosedComments}
 
 /** the linked file as just read. */
-export type FileLook = FileText & {
+export type FileLook = FileRead & {
   name: string
   /** it read the same a moment ago, so no editor is halfway through a save. */
   isStill: boolean
@@ -62,7 +62,10 @@ export type Look = {
   lostFilename: string | undefined
 }
 
-export type ReadLook = Look & {file: FileLook}
+/** a look that found the file, which may not be UTF-8. */
+export type FoundLook = Look & {file: FileLook}
+
+export type ReadLook = Look & {file: FileLook & FileText}
 
 /** what a run is for, and the answer that began it, if one did. */
 export type Job = JobKind & {approval?: Approval | undefined}
@@ -146,7 +149,7 @@ export type Apply = ForFile & {
 export type Write = ForFile & {
   type: 'Write'
   job: Job
-  look: ReadLook
+  look: FoundLook
   text: string
   /** the text's, unless it's a backup's. */
   doc: Doc | undefined
@@ -817,8 +820,15 @@ function onLooked(
     const lost = lostAccessStatus(lostFilename, status, paused === true)
     return {state: {...state, status: lost}}
   }
-  const read: ReadLook = {...look, file}
-  let state = recallWrite(given, file)
+  const {text} = file
+  if (text == null) {
+    if (job.type !== 'Restore') return {state: given}
+    // a question about the text lost would hold this one back, and can't apply.
+    const pendingConfirm = dropFileAsk(given.pendingConfirm)
+    return restore({...given, pendingConfirm}, job, {...look, file})
+  }
+  const read: ReadLook = {...look, file: {...file, text}}
+  let state = recallWrite(given, read.file)
   if (isNewPick(state)) return pick(state, read)
   if (status?.filename == null) {
     // access is back, so its error goes.
@@ -893,8 +903,15 @@ function onWritten(
   // doesn't ask again.
   const closingTabIDs = job.approval?.closingTabIDs ?? []
   const approval = {hash: stamp.hash, closingTabIDs}
+  // the file's errors went with its text. its name is kept, or a file no sync
+  // could read since it was picked would count as just picked, and ask again.
+  const status = {...notSynced(state, []), filename: look.file.name}
   return {
-    state: {...forgetAskedBase(state, job, text), pendingConfirm: undefined},
+    state: {
+      ...forgetAskedBase(state, job, text),
+      pendingConfirm: undefined,
+      status
+    },
     effect: {type: 'Look', job: {type: 'Restored', approval}}
   }
 }
@@ -1182,7 +1199,7 @@ function readRefusedURLs(ops: readonly Op[], look: Readonly<Look>): string[] {
  * landed, or you saved since, and the file counts as it would have. with no
  * base, eg at a browser start, there's still none (see `toFile()`).
  */
-function recallWrite(state: Readonly<State>, file: Readonly<FileLook>): State {
+function recallWrite(state: Readonly<State>, file: Readonly<FileText>): State {
   const {rawBase, writing} = state
   if (writing == null) return state
   const settled = {...state, writing: undefined}
@@ -1198,9 +1215,10 @@ function recallWrite(state: Readonly<State>, file: Readonly<FileLook>): State {
 function restore(
   state: Readonly<State>,
   job: Readonly<RestoreJob>,
-  look: Readonly<ReadLook>
+  look: Readonly<FoundLook>
 ): Next {
   const {file, snap} = look
+  const notUTF8 = file.text == null
   const backup = look.backups.find(({id}) => id === job.backupID)
   if (!backup) return {state}
   const doc = readDoc(backup.text)
@@ -1222,14 +1240,16 @@ function restore(
   return ask(state, job, {
     question: {
       ...(doc ? listChange(snap, doc, file.name) : noChanges),
-      hash: `Restore ${backup.id}`,
+      // what can't be backed up is replaced only as it was when asked about.
+      hash: `Restore ${backup.id}${notUTF8 ? ` ${file.stamp.hash}` : ''}`,
       origin: {
         type: 'Restore',
         backupID: backup.id,
         savedAt: backup.savedAt,
         filename: file.name,
         parses: doc != null,
-        backsUp: !state.disableBackups
+        backsUp: !state.disableBackups,
+        notUTF8
       }
     },
     closing: doc ? readClosing(snap, doc) : noClosing,

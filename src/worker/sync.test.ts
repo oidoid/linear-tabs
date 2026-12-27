@@ -6107,7 +6107,8 @@ function newRestore(backupID: number): ConfirmOrigin {
     savedAt: 0,
     filename: 'a.tabs',
     parses: true,
-    backsUp: true
+    backsUp: true,
+    notUTF8: false
   }
 }
 

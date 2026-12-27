@@ -46,13 +46,17 @@ for (const row of [
   {name: 'UTF-16', in: [0xff, 0xfe, 0x61, 0x00]},
   {name: 'a character cut short', in: [0x61, 0xe6, 0x97]}
 ])
-  test(`readFileText(): refuses ${row.name}`, async () => {
+  test(`readFileText(): gives no text for ${row.name}, and a hash of its bytes`, async () => {
     const file = new FakeHandle('')
     file.edit(new Uint8Array(row.in))
     const handle = file as unknown as FileSystemFileHandle
-    expect(await rejection(readFileText(handle))).toStrictEqual(
-      Error("linear.tabs isn't UTF-8. Save it as UTF-8 to sync it.")
-    )
+    const {stamp, text} = await readFileText(handle)
+    expect(text).toBeUndefined()
+    file.edit(new Uint8Array(row.in))
+    expect((await readFileText(handle)).stamp.hash).toBe(stamp.hash)
+    // as damaged, but another byte.
+    file.edit(new Uint8Array([...row.in, 0xfe]))
+    expect((await readFileText(handle)).stamp.hash).not.toBe(stamp.hash)
   })
 
 test("file: a save that isn't UTF-8 right after a write never passes for it", async () => {

@@ -10,7 +10,6 @@ import {ClosedComments} from './closed-comments.ts'
 import {confirmScope} from './confirm-scope.ts'
 import type {
   Apply,
-  FileLook,
   Job,
   Look,
   LookAt,
@@ -29,7 +28,7 @@ type Case = {
   /** each side's text now, when not what they last agreed on. */
   browser?: string
   file?: string
-  look?: Partial<FileLook>
+  look?: Partial<ReadLook['file']>
   /** what's stored, when not as both sides agreed. */
   given?: Partial<State>
   /** what to do, and the text or question it's about. */
@@ -911,7 +910,7 @@ function newDoc(from: string): Doc {
 function newLook(
   browser: string,
   file: string,
-  part?: Readonly<Partial<FileLook>>
+  part?: Readonly<Partial<ReadLook['file']>>
 ): ReadLook {
   const {wins, groups} = FakeBrowser.of(browser)
   return {

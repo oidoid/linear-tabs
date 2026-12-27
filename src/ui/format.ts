@@ -304,19 +304,25 @@ export function formatConfirmIntro(
   const {origin} = confirmation
   if (origin.type === 'ClearBackups')
     return ["This can't be undone. The file and the browser don't change."]
-  if (origin.type === 'Restore')
+  if (origin.type === 'Restore') {
+    const unsaved = origin.notUTF8
+      ? "The file isn't UTF-8 and can't be read"
+      : origin.backsUp
+        ? undefined
+        : 'Backups are off'
     return [
       'Restore writes the backup to ',
       {name: origin.filename},
-      (origin.backsUp ? ", after backing up the file's current text" : '') +
+      (unsaved ? '' : ", after backing up the file's current text") +
         (origin.parses
           ? ', and the browser changes to match it.'
           : ". It has parse errors, so syncing pauses until they're fixed.") +
-        (origin.backsUp
-          ? ''
-          : " Backups are off, so the current text won't be saved first.") +
+        (unsaved
+          ? ` ${unsaved}, so the current text won't be saved first.`
+          : '') +
         ' Cancel changes nothing.'
     ]
+  }
   if (origin.type === 'Read')
     return [
       'Read makes the browser match ',

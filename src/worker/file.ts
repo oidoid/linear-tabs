@@ -2,6 +2,13 @@ import type {Stamp} from './store.ts'
 
 export type FileText = {text: string; stamp: Stamp}
 
+/** the file as read, whatever it holds. */
+export type FileRead = {
+  /** undefined if it isn't UTF-8, since writing it back would damage it. */
+  text: string | undefined
+  stamp: Stamp
+}
+
 /** whether the worker may read and write the file; it can't prompt. */
 export async function hasAccess(
   handle: FileSystemFileHandle
@@ -39,20 +46,18 @@ export async function readFileChanged(
   return file.lastModified !== stamp?.lastModified || file.size !== stamp.size
 }
 
-/** throws for a file that isn't UTF-8, since writing it back would damage it. */
 export async function readFileText(
   handle: FileSystemFileHandle
-): Promise<FileText> {
+): Promise<FileRead> {
   const file = await handle.getFile()
-  const text = decode(await file.arrayBuffer())
-  if (text == null)
-    throw Error(`${handle.name} isn't UTF-8. Save it as UTF-8 to sync it.`)
+  const bin = await file.arrayBuffer()
+  const text = decode(bin)
   return {
     text,
     stamp: {
       lastModified: file.lastModified,
       size: file.size,
-      hash: await hash(text)
+      hash: await hash(text ?? bin)
     }
   }
 }
@@ -112,10 +117,10 @@ export function fingerprint(text: string): number {
   return hashed >>> 0
 }
 
-export async function hash(text: string): Promise<string> {
+export async function hash(val: string | ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',
-    new TextEncoder().encode(text)
+    typeof val === 'string' ? new TextEncoder().encode(val) : val
   )
   return [...new Uint8Array(digest)]
     .map(byte => byte.toString(16).padStart(2, '0'))

@@ -32,7 +32,7 @@ export type Stamp = {
   /** epoch millis, as `File.lastModified`. */
   lastModified: number
   size: number
-  /** SHA-256 of the text, in hex. */
+  /** SHA-256 of the text, or of the bytes if they aren't UTF-8, in hex. */
   hash: string
 }
 
@@ -180,6 +180,8 @@ export type ConfirmOrigin =
        * are off.
        */
       backsUp: boolean
+      /** the file isn't UTF-8, so there's no text to back up, whatever `backsUp`. */
+      notUTF8: boolean
     }
   /** deletes every saved backup; the file and browser don't change. */
   | {type: 'ClearBackups'; count: number}

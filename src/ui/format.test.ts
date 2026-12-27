@@ -473,7 +473,8 @@ test(
   () => {
     const restore = (
       parses: boolean,
-      backsUp = true
+      backsUp = true,
+      notUTF8 = false
     ): Parameters<typeof formatConfirm>[0] => ({
       hash: 'h',
       lines: [],
@@ -487,7 +488,8 @@ test(
         savedAt: new Date(2026, 11, 17, 18, 19).getTime(),
         filename: 'linear.tabs',
         parses,
-        backsUp
+        backsUp,
+        notUTF8
       }
     })
     expect(formatConfirm(restore(true))).toStrictEqual({
@@ -510,6 +512,15 @@ test(
       ', and the browser changes to match it. Backups are off, so the ' +
         "current text won't be saved first. Cancel changes nothing."
     ])
+    // nor with a file that isn't UTF-8, backups on or off.
+    for (const backsUp of [true, false])
+      expect(formatConfirmIntro(restore(true, backsUp, true))).toStrictEqual([
+        'Restore writes the backup to ',
+        {name: 'linear.tabs'},
+        ", and the browser changes to match it. The file isn't UTF-8 and " +
+          "can't be read, so the current text won't be saved first. Cancel " +
+          'changes nothing.'
+      ])
   }
 )
 
@@ -594,7 +605,8 @@ test(
         savedAt: 0,
         filename: 'linear.tabs',
         parses: true,
-        backsUp: true
+        backsUp: true,
+        notUTF8: false
       },
       {type: 'ClearBackups', count: 2}
     ]

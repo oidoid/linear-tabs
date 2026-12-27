@@ -83,7 +83,8 @@ test(
       savedAt: 0,
       filename: 'a.tabs',
       parses: true,
-      backsUp: true
+      backsUp: true,
+      notUTF8: false
     })
     expect(confirmScope(restore)).not.toBe(confirmScope(edit))
     expect(confirmScope({...edit, closing: {tabs: 12, wins: 0}})).not.toBe(
