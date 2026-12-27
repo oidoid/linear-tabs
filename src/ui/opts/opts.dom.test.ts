@@ -89,6 +89,11 @@ test(
   }
 )
 
+test("options: the heading ends in the manifest's plain version", async () => {
+  await open()
+  expect(document.querySelector('h1')!.textContent).toBe('Linear Tabs v1.2.3')
+})
+
 test('options: one button opens the setting for file: tabs, errors or not', async () => {
   for (const problems of [
     [],
