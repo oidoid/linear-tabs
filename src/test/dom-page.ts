@@ -265,9 +265,10 @@ export class FakeHandle {
 
   // fakes an async API.
   // eslint-disable-next-line @typescript-eslint/require-await
-  async getFile(): Promise<{text(): Promise<string>}> {
+  async getFile(): Promise<{arrayBuffer(): Promise<ArrayBuffer>}> {
     if (this.missing) throw Error('A requested file could not be found.')
-    return {text: async () => await Promise.resolve(this.text)}
+    const {buffer} = new TextEncoder().encode(this.text)
+    return {arrayBuffer: async () => await Promise.resolve(buffer)}
   }
 
   // fakes an async API.

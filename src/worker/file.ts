@@ -131,7 +131,7 @@ export async function hash(val: string | ArrayBuffer): Promise<string> {
  * the text without any byte order mark, or undefined if it isn't UTF-8.
  * `File.text()` would put U+FFFD in place of each invalid byte.
  */
-function decode(bin: ArrayBuffer): string | undefined {
+export function decode(bin: ArrayBuffer): string | undefined {
   try {
     return new TextDecoder('utf-8', {fatal: true}).decode(bin)
   } catch {

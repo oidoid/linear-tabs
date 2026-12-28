@@ -1,4 +1,4 @@
-import {readUsableName} from '../../worker/file.ts'
+import {decode, readUsableName} from '../../worker/file.ts'
 import {fire} from '../../worker/fire.ts'
 import type {Msg} from '../../worker/msgs.ts'
 import {isMsg, sendMsg} from '../../worker/msgs.ts'
@@ -18,6 +18,7 @@ import {BackupRows} from './backup-rows.ts'
 import {unlessCancelled} from './cancel.ts'
 import {HeldHandle} from './held-handle.ts'
 import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
+import {keepScroll} from './scroll.ts'
 
 const store: Store = Store.open()
 // the page reads the handle only through this, on load and in every render,
@@ -35,6 +36,10 @@ const backupRows: BackupRows = new BackupRows(
 )
 
 const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
+/** counts reads of the file's text. */
+let fileReads: number = 0
+/** the last drawn read's number. */
+let drawnFileRead: number = 0
 
 byID('open').addEventListener(
   'click',
@@ -90,7 +95,7 @@ fileView.addEventListener(
     setViewOpen(!isViewOpen())
     // read fresh on each open, since the file may have changed since the last
     // sync.
-    await readFileText()
+    if (isViewOpen()) await renderFileText()
   })
 )
 byID<HTMLInputElement>('disable-backups').addEventListener(
@@ -189,29 +194,35 @@ function setViewOpen(open: boolean): void {
 }
 
 /**
- * shows the file's text while View File is open, eg after each sync's
- * render, so it stays current. the text box keeps its scroll position.
+ * draws what shows the file's text, an open View File and the Current row, from
+ * one read, or none if neither would. each sync's render does it again, so they
+ * stay current.
  */
-async function readFileText(): Promise<void> {
-  if (!isViewOpen()) return
-  const handle = await held.read()
-  if (!handle) return
-  let text: string
-  try {
-    text = await (await handle.getFile()).text()
-  } catch (err) {
-    // eg the file moved or was deleted: say so in the box, not abort render().
-    text = `Can't read the file: ${err instanceof Error ? err.message : String(err)}`
-  }
+async function renderFileText(): Promise<void> {
+  const num = ++fileReads
+  const shown = !fileView.disabled && (isViewOpen() || backupRows.count > 0)
+  const handle = shown ? await held.read() : undefined
+  let text: string | undefined
+  let viewText = ''
+  if (handle)
+    try {
+      const bin = await (await handle.getFile()).arrayBuffer()
+      text = decode(bin)
+      viewText = text ?? new TextDecoder().decode(bin)
+    } catch (err) {
+      // eg the file moved or was deleted: say so in the box, not abort render().
+      viewText = `Can't read the file: ${err instanceof Error ? err.message : String(err)}`
+    }
+  // a read that finishes late never undoes a newer one's.
+  if (num < drawnFileRead) return
+  drawnFileRead = num
+  backupRows.drawCurrent(
+    handle && text != null ? {filename: handle.name, text} : undefined
+  )
   const pre = byID('file-text')
   // closed while reading, which cleared it.
-  if (!isViewOpen() || pre.textContent === text) return
-  const {scrollTop, scrollLeft} = pre
-  const pageScroll = window.scrollY
-  pre.textContent = text
-  pre.scrollTop = scrollTop
-  pre.scrollLeft = scrollLeft
-  window.scrollTo({top: pageScroll})
+  if (!handle || !isViewOpen() || pre.textContent === viewText) return
+  keepScroll(pre, () => (pre.textContent = viewText))
 }
 
 /** shows a picker so that Chromium can offer Allow on every visit. */
@@ -331,7 +342,7 @@ async function renderStored(): Promise<void> {
   clear.disabled = clearState.disabled
   clear.title = clearState.title
   // last, so a slow or failed read never leaves the rest stale.
-  if (!fileView.disabled) await readFileText()
+  await renderFileText()
 }
 
 function renderErrors(problems: readonly Problem[]): void {

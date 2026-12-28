@@ -2348,7 +2348,52 @@ test(
   testTimeoutMillis
 )
 
-/** the Backups table's Diff column, newest first. */
+test(
+  'sync: the Current row shows what the last write changed, and its open ' +
+    'Diff follows the next, keeping its scroll',
+  async () => {
+    const long = `https://long.test/${'x'.repeat(2000)}`
+    await pick(`https://a.test/ A\n${long} Long\n`)
+    await waitForTabs([['https://a.test/', long]])
+    await settle()
+    const current = `document.querySelector('#backups tr')`
+    const list = `document.querySelector('#backup-detail-current .list')`
+    // each write's own change, though the only backup of it is the next's.
+    const openTab = async (url: string): Promise<void> => {
+      await chromium.evalWorker(
+        `chrome.tabs.create({url: '${url}', active: false})`
+      )
+      await waitForFile(text => text.includes(url))
+      await settle()
+    }
+    await openTab('https://b.test/')
+    await chromium.reload(chromium.page)
+    await fileStatus()
+    expect(
+      await chromium.evalPage(
+        `(row => [row.cells[0].textContent, row.cells[3].textContent])(${current})`
+      )
+    ).toEqual(['Current', '+1/-0 Tabs'])
+    await chromium.evalPage(
+      `${current}.querySelectorAll('button')[1].click(); ${list}.scrollLeft = 300; window.scrollTo(0, 100)`
+    )
+    const scrolls = `[${list}.scrollLeft, window.scrollY]`
+    const before = await chromium.evalPage(scrolls)
+    expect(before).toEqual([300, 100])
+    await openTab('https://c.test/')
+    await waitFor(
+      async () =>
+        (await chromium.evalPage(
+          `${list}.textContent.includes('+ https://c.test/')`
+        )) || undefined,
+      "Current's Diff to show the new tab"
+    )
+    expect(await chromium.evalPage(scrolls)).toEqual(before)
+  },
+  testTimeoutMillis
+)
+
+/** the Backups table's Diff column, newest first, without Current's. */
 async function diffCells(): Promise<string[]> {
   await chromium.reload(chromium.page)
   await fileStatus()
