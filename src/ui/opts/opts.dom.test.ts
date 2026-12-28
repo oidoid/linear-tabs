@@ -49,7 +49,7 @@ function synced(fields: Partial<Status> = {}): Status {
 
 /** each backup row's buttons, eg `View (open) Diff (disabled) Restore…`. */
 function backupRows(page: DOMPage): (string | [number, string])[] {
-  return [...page.byID('backups').querySelectorAll('tr')].map(row =>
+  return rowEls(page).map(row =>
     row.classList.contains('backup-detail')
       ? [row.cells[0]!.colSpan, row.cells[0]!.textContent]
       : [...row.querySelectorAll('button')]
@@ -361,9 +361,7 @@ test(
     let page = await open({handle: linked().api, status: synced()}, {}, backups)
     const state = (): object => ({
       checked: page.byID<HTMLInputElement>('disable-backups').checked,
-      listed: page.byID('backups-table').hidden
-        ? 0
-        : page.byID<HTMLTableSectionElement>('backups').rows.length,
+      listed: page.byID('backups-table').hidden ? 0 : rowEls(page).length,
       about: !page.byID('backups-about').hidden,
       off: !page.byID('backups-disabled').hidden,
       // Restore… says whether it backs up first.
@@ -541,9 +539,38 @@ function savedIDs(db: Readonly<FakeIDB>): number[] {
   return [...db.stores.get('backups')!.keys()] as number[]
 }
 
-/** the table's rows, an open one's detail included. */
+/** the backups' rows, an open one's detail included, but not Current's. */
 function rowEls(page: DOMPage): HTMLTableRowElement[] {
+  return allRowEls(page).filter(
+    row => row !== currentRow(page) && row.id !== 'backup-detail-current'
+  )
+}
+
+/** the table's rows, Current's and open ones' details included. */
+function allRowEls(page: DOMPage): HTMLTableRowElement[] {
   return [...page.byID<HTMLTableSectionElement>('backups').rows]
+}
+
+function currentRow(page: DOMPage): HTMLTableRowElement | undefined {
+  return allRowEls(page).find(row => row.cells[0]!.textContent === 'Current')
+}
+
+/** each of the Current row's cells, its buttons' labels run together. */
+function currentCells(page: DOMPage): string[] | undefined {
+  const row = currentRow(page)
+  return row && [...row.cells].map(cell => cell.textContent)
+}
+
+/** the Current row's View or Diff. */
+function currentButton(page: DOMPage, label: string): HTMLButtonElement {
+  return [...currentRow(page)!.querySelectorAll('button')].find(
+    button => button.textContent === label
+  )!
+}
+
+/** the box under the Current row, while its View or Diff is open. */
+function currentBox(page: DOMPage): Element | null {
+  return page.byID('backup-detail-current').querySelector('pre, .list')
 }
 
 /** the Diff column, newest first. */
@@ -651,7 +678,7 @@ test('options: clearing the backups empties the table, open rows included', asyn
   await page.click(backupButton(page, 0, 'Diff'))
   await store.clearBackups()
   await sync()
-  expect(rowEls(page)).toHaveLength(0)
+  expect(allRowEls(page)).toHaveLength(0)
   expect(page.byID('backups-table').hidden).toBe(true)
   await add()
   expect(changes(page)).toStrictEqual(['—'])
@@ -681,6 +708,169 @@ test('options: overlapping renders draw a new backup once', async () => {
   const {page, add, sync} = await openBackups(2)
   await Promise.all([add(), sync(), sync()])
   expect(changes(page)).toHaveLength(3)
+})
+
+test('options: a Current row compares the file with the newest backup', async () => {
+  const text = 'https://b.test/ B\nhttps://c.test/ C\n'
+  const page = await open({handle: linked(text).api, status: synced()}, {}, [
+    'https://a.test/ A\n',
+    'https://a.test/ A\nhttps://b.test/ B\n'
+  ])
+  expect(allRowEls(page)[0] === currentRow(page)).toBe(true)
+  // no Restore….
+  expect(currentCells(page)).toEqual([
+    'Current',
+    'linear.tabs',
+    '36 B',
+    '+1/-1 Tabs',
+    'ViewDiff'
+  ])
+  // the backups' own rows are as they were.
+  expect(changes(page)).toEqual(['+1/-0 Tabs', '—'])
+
+  const diff = currentButton(page, 'Diff')
+  expect(diff.title).toStartWith('Show how the file differs')
+  await page.click(diff)
+  const lines = [...currentBox(page)!.children].map(line => line.textContent)
+  expect(lines).toEqual([
+    '- https://a.test/ A',
+    '  https://b.test/ B',
+    '+ https://c.test/ C'
+  ])
+  const view = currentButton(page, 'View')
+  expect(view.title).toBe("Show the file's text.")
+  await page.click(view)
+  expect(currentBox(page)!.textContent).toBe(text)
+  expect(view.title).toBe("Hide the file's text.")
+})
+
+test('options: no Current row without a backup or a file that can be read', async () => {
+  const handle = linked()
+  const page = await open({handle: handle.api, status: synced()})
+  const sync = async (): Promise<void> =>
+    await page.receive({type: 'Status', status: synced()})
+  expect(allRowEls(page)).toHaveLength(0)
+  expect(page.byID('backups-table').hidden).toBe(true)
+  expect(page.byID('no-backups').hidden).toBe(false)
+
+  await page.store.addBackup('linear.tabs', 'https://b.test/ B\n')
+  const getFile = handle.getFile.bind(handle)
+  const breaks: {[name: string]: () => void} = {
+    missing: () => (handle.missing = true),
+    'lost access': () => (handle.permission = 'prompt'),
+    // the usable check passes, but the read fails.
+    'read fails': () =>
+      (handle.getFile = async () =>
+        await Promise.resolve({
+          arrayBuffer: async () => await Promise.reject(Error('gone'))
+        })),
+    'not UTF-8': () =>
+      (handle.getFile = async () =>
+        await Promise.resolve({
+          arrayBuffer: async () =>
+            await Promise.resolve(new Uint8Array([0xff]).buffer)
+        })),
+    unlinked: () => page.store.local.delete('handle')
+  }
+  for (const [name, fail] of Object.entries(breaks)) {
+    await sync()
+    expect(currentCells(page)?.[3], name).toBe('+1/-1 Tabs')
+    await page.click(currentButton(page, 'View'))
+    fail()
+    await sync()
+    // its open View goes too, and the backup stays.
+    expect(allRowEls(page), name).toHaveLength(1)
+    expect(changes(page), name).toEqual(['—'])
+    handle.missing = false
+    handle.permission = 'granted'
+    handle.getFile = getFile
+  }
+})
+
+test('options: an open View or Diff on the Current row follows the file', async () => {
+  const handle = linked('https://1.test/\nhttps://2.test/\n')
+  const page = await open({handle: handle.api, status: synced()}, {}, [
+    'https://1.test/\n'
+  ])
+  const row = currentRow(page)
+  for (const type of ['View', 'Diff']) {
+    await page.click(currentButton(page, type))
+    const box = currentBox(page)
+    // a sync's write: a new backup, of the file before it.
+    await page.store.addBackup('linear.tabs', handle.text)
+    handle.text += `https://${type}.test/\n`
+    await page.receive({type: 'Status', status: synced()})
+    expect(currentRow(page) === row).toBe(true)
+    expect(currentButton(page, type).getAttribute('aria-expanded')).toBe('true')
+    // the same box, so it keeps its scroll and height.
+    expect(currentBox(page) === box).toBe(true)
+    expect(box!.textContent).toContain(`https://${type}.test/`)
+    expect(currentCells(page)![3]).toBe('+1/-0 Tabs')
+    expect(
+      allRowEls(page)
+        .slice(0, 2)
+        .map(row => row.id)
+    ).toEqual(['', 'backup-detail-current'])
+  }
+  // an edit made in an editor, with no new backup.
+  handle.text = page.store.backups.at(-1)!
+  await page.receive({type: 'Status', status: synced()})
+  expect(currentCells(page)![3]).toBe('No Changes')
+  expect(page.text('backup-detail-current')).toBe('No changes.')
+})
+
+test('options: each render reads the file once at most', async () => {
+  const handle = linked()
+  let reads = 0
+  const getFile = handle.getFile.bind(handle)
+  handle.getFile = async () => {
+    const file = await getFile()
+    return {
+      arrayBuffer: async () => {
+        reads++
+        return await file.arrayBuffer()
+      }
+    }
+  }
+  const page = await open({handle: handle.api, status: synced()})
+  expect(reads).toBe(0)
+  await page.store.addBackup('linear.tabs', 'https://b.test/ B\n')
+  await page.receive({type: 'Status', status: synced()})
+  expect(reads).toBe(1)
+  await page.click('view')
+  expect(reads).toBe(2)
+  await page.receive({type: 'Status', status: synced()})
+  expect(reads).toBe(3)
+  // closing it reads nothing.
+  await page.click('view')
+  expect(reads).toBe(3)
+})
+
+test('options: a slow read of the file never undoes a newer one', async () => {
+  const handle = linked()
+  const page = await open({handle: handle.api, status: synced()}, {}, [
+    'https://b.test/ B\n'
+  ])
+  await page.click('view')
+  const getFile = handle.getFile.bind(handle)
+  const {promise, resolve} = Promise.withResolvers<void>()
+  handle.getFile = async () => {
+    const file = await getFile()
+    return {
+      arrayBuffer: async () => {
+        await promise
+        return await file.arrayBuffer()
+      }
+    }
+  }
+  await page.receive({type: 'Status', status: synced()})
+  handle.getFile = getFile
+  handle.text = 'https://b.test/ B\n'
+  await page.receive({type: 'Status', status: synced()})
+  resolve()
+  await page.settle()
+  expect(currentCells(page)![3]).toBe('No Changes')
+  expect(page.byID('file-text').textContent).toBe(handle.text)
 })
 
 test("options: Restore…'s state follows Disable backups on rows already drawn", async () => {

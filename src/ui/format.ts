@@ -91,6 +91,10 @@ export const buttonTitles = {
     'Show how this backup differs from the one before it: - lines it no longer had, + lines it added.',
   backupHideDiff: 'Hide the differences.',
   backupNoDiff: 'No earlier backup to compare with.',
+  currentView: "Show the file's text.",
+  currentHide: "Hide the file's text.",
+  currentDiff:
+    'Show how the file differs from the newest backup: - lines it no longer has, + lines it added.',
   restore:
     "Write this backup's text to the file, after backing up its current text, and change the browser to match. Asks first, showing what would close and open.",
   restoreUnsaved:
