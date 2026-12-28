@@ -57,7 +57,6 @@ input[type='checkbox']:focus-visible {
 }
 #last-sync,
 #backups-about,
-#backups-disabled,
 #no-backups,
 #no-errors {
   color: var(--muted);
@@ -94,9 +93,6 @@ td {
 .file-urls button {
   flex: none;
 }
-.error {
-  color: var(--error);
-}
 /* above a table, at its left edge, as Clear Backups… is. */
 .actions.start {
   justify-content: flex-start;
@@ -121,7 +117,7 @@ td {
   white-space: nowrap;
   width: 1px;
 }
-.tip {
+.tip:not(.warning) {
   color: var(--muted);
 }
 /* the file's text, under the whole list. */

@@ -32,9 +32,22 @@ export type FileState = {
 /** the options page's file line, saying whether syncing runs or why not. */
 /**
  * text whose file name shows bold and preformatted: a page renders name as
- * <strong><code>, and code, such as an extension, as plain <code>.
+ * <strong><code>, code, such as an extension, as plain <code>, and a problem in
+ * its color.
  */
-export type FileStatus = (string | {name: string} | {code: string})[]
+export type FileStatus = (
+  string | {name: string} | {code: string} | ProblemText
+)[]
+
+/** text that reports a problem. */
+export type ProblemText = {
+  /**
+   * Error when syncing can't work, and Warning when it works but something is
+   * off or lost.
+   */
+  problem: 'Error' | 'Warning'
+  parts: FileStatus
+}
 
 /**
  * a file button's state and its visible tip. a control has a visible
@@ -50,8 +63,8 @@ export type FileButtonID = (typeof fileButtonIDs)[number]
 /** a part of a backup's Diff cell. */
 export type ChangePart = {
   text: string
-  /** Added shows green, Removed red, and undefined plain. */
-  sign: 'Added' | 'Removed' | undefined
+  /** Added shows green, Removed red, Warning amber, and undefined plain. */
+  sign: 'Added' | 'Removed' | 'Warning' | undefined
 }
 
 /** the buttons that act on the file, top to bottom, by element ID. */
@@ -110,36 +123,60 @@ export function formatFileStatus(state: Readonly<FileState>): FileStatus {
   const name = state.filename
   if (name == null)
     return [
-      'No file picked. Open or create a ',
-      {code: '.tabs'},
-      ' file to sync.'
+      {
+        problem: 'Error',
+        parts: [
+          'No file picked. Open or create a ',
+          {code: '.tabs'},
+          ' file to sync.'
+        ]
+      }
     ]
   const file = {name}
   const when = state.lastSyncAt && formatTime(state.lastSyncAt)
-  const last = when ? ` Last synced ${when}.` : ''
+  const last = when ? [` Last synced ${when}.`] : []
   if (state.lostAccess)
-    return [file, ` lost access: Open File… to pick it again.${last}`]
-  if (state.paused) return [file, ` paused: fix the errors below.${last}`]
+    return [
+      {
+        problem: 'Error',
+        parts: [file, ' lost access: Open File… to pick it again.']
+      },
+      ...last
+    ]
+  if (state.paused)
+    return [
+      {problem: 'Error', parts: [file, ' paused: fix the errors below.']},
+      ...last
+    ]
   if (state.confirming)
-    return [file, ` waiting: answer the question in the prompt window.${last}`]
-  const errors = state.problems.length ? ', with the errors below' : ''
+    return [
+      file,
+      ' waiting: answer the question in the prompt window.',
+      ...last
+    ]
+  const errors: FileStatus = state.problems.length
+    ? [', ', {problem: 'Error', parts: ['with the errors below']}]
+    : []
   if (state.manualSync)
     return [
       file,
-      ` syncs only when you press Read File… or Write ` +
-        `File…${errors}.${when ? ` Last synced ${when}.` : ' Not synced yet.'}`
+      ' syncs only when you press Read File… or Write File…',
+      ...errors,
+      `.${when ? ` Last synced ${when}.` : ' Not synced yet.'}`
     ]
   return when
-    ? [file, ` last synced ${when}${errors}.`]
-    : ['Syncing ', file, `${errors}.`]
+    ? [file, ` last synced ${when}`, ...errors, '.']
+    : ['Syncing ', file, ...errors, '.']
 }
 
 /** a status as plaintext. */
 export function statusText(stat: FileStatus): string {
   return stat
-    .map(part =>
-      typeof part === 'string' ? part : 'name' in part ? part.name : part.code
-    )
+    .map(part => {
+      if (typeof part === 'string') return part
+      if ('problem' in part) return statusText(part.parts)
+      return 'name' in part ? part.name : part.code
+    })
     .join('')
 }
 
@@ -147,6 +184,12 @@ export function statusText(stat: FileStatus): string {
 export function statusNodes(stat: FileStatus, doc: Document): Node[] {
   return stat.map(part => {
     if (typeof part === 'string') return doc.createTextNode(part)
+    if ('problem' in part) {
+      const span = doc.createElement('span')
+      span.className = part.problem.toLowerCase()
+      span.append(...statusNodes(part.parts, doc))
+      return span
+    }
     if ('code' in part) {
       const code = doc.createElement('code')
       code.textContent = part.code
@@ -270,12 +313,17 @@ export function formatConfirm(confirmation: Readonly<Confirmation>): {
 export function formatNoChanges(
   origin: Readonly<ConfirmOrigin>,
   firstApply: Readonly<FirstApply> | undefined
-): string {
+): FileStatus {
   if (origin.type === 'Restore' && !origin.parses)
-    return 'The backup has parse errors, so the browser stays as it is.'
-  if (origin.type === 'Write') return "No changes: the file wouldn't change."
-  if (firstApply?.moves) return 'Nothing opens or closes.'
-  return "No changes: the browser wouldn't change."
+    return [
+      {
+        problem: 'Error',
+        parts: ['The backup has parse errors, so the browser stays as it is.']
+      }
+    ]
+  if (origin.type === 'Write') return ["No changes: the file wouldn't change."]
+  if (firstApply?.moves) return ['Nothing opens or closes.']
+  return ["No changes: the browser wouldn't change."]
 }
 
 /**
@@ -318,13 +366,19 @@ export function formatConfirmIntro(
       'Restore writes the backup to ',
       {name: origin.filename},
       (unsaved ? '' : ", after backing up the file's current text") +
-        (origin.parses
-          ? ', and the browser changes to match it.'
-          : ". It has parse errors, so syncing pauses until they're fixed.") +
-        (unsaved
-          ? ` ${unsaved}, so the current text won't be saved first.`
-          : '') +
-        ' Cancel changes nothing.'
+        (origin.parses ? ', and the browser changes to match it.' : '.'),
+      ...(origin.parses
+        ? []
+        : [
+            {
+              problem: 'Error' as const,
+              parts: [
+                " It has parse errors, so syncing pauses until they're fixed."
+              ]
+            }
+          ]),
+      ...(unsaved ? [unsavedWarning(unsaved)] : []),
+      ' Cancel changes nothing.'
     ]
   }
   if (origin.type === 'Read')
@@ -345,10 +399,9 @@ export function formatConfirmIntro(
     return [
       'Write replaces ',
       {name: origin.filename},
-      origin.backsUp
-        ? "'s text with the browser's, after backing it up."
-        : "'s text with the browser's. Backups are off, so the current " +
-          "text won't be saved first.",
+      ...(origin.backsUp
+        ? ["'s text with the browser's, after backing it up."]
+        : ["'s text with the browser's.", unsavedWarning('Backups are off')]),
       " The browser doesn't change. Cancel changes nothing."
     ]
   const cancel = [
@@ -452,7 +505,7 @@ export function formatBackupChange(
     case 'Oldest':
       return [plain('—')]
     case 'Errors':
-      return [plain('Errors')]
+      return [{text: 'Errors', sign: 'Warning'}]
     case 'None':
       return [plain('No Changes')]
     case 'TextOnly':
@@ -479,4 +532,12 @@ export function formatBackupChange(
 
 function plain(text: string): ChangePart {
   return {text, sign: undefined}
+}
+
+/** a sentence of the prompt window's intro. */
+function unsavedWarning(reason: string): ProblemText {
+  return {
+    problem: 'Warning',
+    parts: [` ${reason}, so the current text won't be saved first.`]
+  }
 }

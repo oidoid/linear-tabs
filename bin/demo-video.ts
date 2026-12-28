@@ -17,6 +17,11 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Chromium, waitFor} from '../src/test/e2e/chromium.ts'
 import {freeDisplay} from '../src/test/e2e/hidden-display.ts'
+import {
+  clickPromptButton,
+  nativePromptsArg,
+  readPromptButtons
+} from '../src/test/e2e/native-prompts.ts'
 
 const screenW: number = 1920
 const screenH: number = 1080
@@ -107,6 +112,7 @@ try {
   chromium = await Chromium.launch({
     display,
     args: [
+      nativePromptsArg,
       '--window-position=0,0',
       `--window-size=${paneW},${paneH}`,
       '--password-store=basic',
@@ -354,6 +360,23 @@ async function linkFile(chromium: Chromium, path: string): Promise<void> {
     await Bun.sleep(300)
     return !(await hasWin('Save|edits you make')) || undefined
   }, 'the save dialog to close')
+  // Chromium then asks for access, and the file links only once it's allowed.
+  const everyVisit = 'Allow on every visit'
+  await waitFor(
+    async () =>
+      (await readPromptButtons(chromium)).some(
+        button => button.text === everyVisit
+      ) || undefined,
+    'the access prompt'
+  )
+  await clickPromptButton(
+    chromium,
+    {
+      click: async (toX, toY) =>
+        await x(['xdotool', 'mousemove', `${toX}`, `${toY}`, 'click', '1'])
+    },
+    everyVisit
+  )
   await waitFor(async () => {
     const file = Bun.file(path)
     return ((await file.exists()) && file.size > 0) || undefined

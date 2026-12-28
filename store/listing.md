@@ -65,7 +65,7 @@ Re-record the video with `bun run demo-video`; the plan is in [Demo Video](#demo
 
 ## Demo Video
 
-A 26-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs on the left, the `.tabs` file in VS Code on the right.
+A 27-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs on the left, the `.tabs` file in VS Code on the right.
 
 ### Storyboard
 
@@ -77,7 +77,7 @@ Each caption is one short line at the bottom, and every key and click shows as a
 | 2    | 3.5-13s | In the editor, a Trip group with two URLs typed at the end of the file, then File › Save, pausing on Save.                                                                                                                   | Add a group to the file and save it…                                            |
 | 3    | 13-18s  | A click into Chromium (Linear Tabs reads the file when the browser gains focus); a Trip group opens with both tabs, and a click on Flights shows its page. The editor reloads the tabs' titles that Linear Tabs writes back. | …And the browser syncs.                                                         |
 | 4    | 18-23s  | The Bread tab closed by its ✕; Bread's line leaves the file in the editor.                                                                                                                                                   | Close a tab, and its line leaves the file.                                      |
-| 5    | 23-26s  | A card: icon, name, tagline, and URL.                                                                                                                                                                                        | Linear Tabs · Your tabs, as one plaintext file. · github.com/oidoid/linear-tabs |
+| 5    | 23-27s  | A card: icon, name, tagline, and URL.                                                                                                                                                                                        | Linear Tabs · Your tabs, as one plaintext file. · github.com/oidoid/linear-tabs |
 
 ## Privacy
 

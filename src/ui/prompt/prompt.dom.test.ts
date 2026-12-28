@@ -216,6 +216,34 @@ test('prompt: a closing line whose tab has closed says so', async () => {
   expect(page.text('note')).toBe('')
 })
 
+test('prompt: a Restore shows its errors and warnings in their colors', async () => {
+  const page = await open({
+    ...edit,
+    closing: undefined,
+    lines: [],
+    origin: {
+      type: 'Restore',
+      backupID: 1,
+      savedAt: 0,
+      filename: 'linear.tabs',
+      parses: false,
+      backsUp: false,
+      notUTF8: false
+    }
+  })
+  expect(
+    [...document.querySelectorAll('.error, .warning')].map(el => [
+      el.className,
+      el.textContent.trim()
+    ])
+  ).toStrictEqual([
+    ['error', "It has parse errors, so syncing pauses until they're fixed."],
+    ['warning', "Backups are off, so the current text won't be saved first."],
+    ['error', 'The backup has parse errors, so the browser stays as it is.']
+  ])
+  expect(listed(page)).toHaveLength(1)
+})
+
 /** edit, rebuilt by a read after its closing tab retitled. */
 const retitled: Confirmation = {
   ...edit,

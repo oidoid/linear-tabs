@@ -5,6 +5,12 @@ const options: string = await Bun.file(
   new URL('../../../public/opts.html', import.meta.url)
 ).text()
 
+/** Chromium's Canvas, the page's background. */
+const canvas: {readonly [scheme in 'Light' | 'Dark']: string} = {
+  Light: '#ffffff',
+  Dark: '#121212'
+}
+
 /** every page stylesheet, shared first, as the pages load them. */
 async function readCSS(): Promise<string> {
   const texts = await Promise.all(
@@ -391,35 +397,65 @@ test(
     'ring shows, in light and dark',
   async () => {
     const css = await readCSS()
-    const color = (name: string, scheme: 'Light' | 'Dark'): string => {
-      const block =
-        scheme === 'Dark'
-          ? (/prefers-color-scheme: dark[^{]*\{\s*:root\s*\{([^}]*)\}/.exec(
-              css
-            )?.[1] ?? '')
-          : ''
-      const found = new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`).exec(block)?.[1]
-      return found ?? new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`).exec(css)![1]!
-    }
-    // Chromium's Canvas: the page behind the ring's gap.
-    const canvas = {Light: '#ffffff', Dark: '#121212'}
     for (const scheme of ['Light', 'Dark'] as const) {
       for (const name of [
         'destructive',
         'destructive-hover',
         'destructive-active'
       ])
-        expect(contrast('#ffffff', color(name, scheme))).toBeGreaterThanOrEqual(
-          4.5
-        )
+        expect(
+          contrast('#ffffff', color(css, name, scheme))
+        ).toBeGreaterThanOrEqual(4.5)
       // a focus indicator needs 3:1 against what's beside it.
       expect(
-        contrast(color('error', scheme), canvas[scheme])
+        contrast(color(css, 'error', scheme), canvas[scheme])
       ).toBeGreaterThanOrEqual(3)
     }
     expect(css).toMatch(/button\.destructive:focus-visible\s*\{\s*box-shadow:/)
   }
 )
+
+test(
+  'options: a warning is legible in light and dark, on the page and on ' +
+    'every fill it shows on',
+  async () => {
+    const css = await readCSS()
+    for (const scheme of ['Light', 'Dark'] as const)
+      for (const bg of [
+        canvas[scheme],
+        color(css, 'fill', scheme),
+        color(css, 'error-fill', scheme)
+      ])
+        expect(
+          contrast(color(css, 'warning', scheme), bg),
+          `${scheme} on ${bg}`
+        ).toBeGreaterThanOrEqual(4.5)
+  }
+)
+
+test('options: errors and warnings are colored, and no muted rule wins over them', async () => {
+  const css = await readCSS()
+  expect(css).toMatch(/\n\.error\s*\{\s*color:\s*var\(--error\);\s*\}/)
+  expect(css).toMatch(/\n\.warning\s*\{\s*color:\s*var\(--warning\);\s*\}/)
+  expect(css).toMatch(/\n#note\s*\{\s*color:\s*var\(--warning\);/)
+  expect(css).toMatch(/\n\.tip:not\(\.warning\)\s*\{/)
+  expect(css).not.toMatch(/\n\.tip\s*\{/)
+  expect(options).toInclude('<p id="backups-disabled" class="warning" hidden>')
+  // an ID's rule would win over the class.
+  expect(css).not.toInclude('#backups-disabled')
+})
+
+/** a page color by its variable's name; dark falls back to light's. */
+function color(css: string, name: string, scheme: 'Light' | 'Dark'): string {
+  const block =
+    scheme === 'Dark'
+      ? (/prefers-color-scheme: dark[^{]*\{\s*:root\s*\{([^}]*)\}/.exec(
+          css
+        )?.[1] ?? '')
+      : ''
+  const found = new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`).exec(block)?.[1]
+  return found ?? new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`).exec(css)![1]!
+}
 
 /** WCAG's contrast ratio of two #rrggbb colors. */
 function contrast(fg: string, bg: string): number {
