@@ -54,7 +54,7 @@ export type ChangePart = {
   sign: 'Added' | 'Removed' | undefined
 }
 
-/** the File section's buttons, top to bottom, by element ID. */
+/** the buttons that act on the file, top to bottom, by element ID. */
 export const fileButtonIDs = [
   'open',
   'create',
