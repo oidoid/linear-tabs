@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test'
-import {fileButtonIDs, formatFileButtons} from '../format.ts'
+import {fileButtonIDs, fileURLsTips, formatFileButtons} from '../format.ts'
 
 const options: string = await Bun.file(
   new URL('../../../public/opts.html', import.meta.url)
@@ -118,6 +118,9 @@ test(
       expect(text).toInclude(
         `<span id="${id}-tip" class="tip">${buttons[id].tip}</span>`
       )
+    expect(text).toInclude(
+      `<span id="file-urls-tip" class="tip">${fileURLsTips.On}</span>`
+    )
     // disabled in the HTML too, so nothing clicks before the first render.
     for (const id of fileButtonIDs) {
       const tag = new RegExp(`<button\\b[^>]*\\bid="${id}"[^>]*>`).exec(
@@ -416,8 +419,8 @@ test(
 )
 
 test(
-  'options: a warning is legible in light and dark, on the page and on ' +
-    'every fill it shows on',
+  'options: errors and warnings are legible in light and dark, on the page ' +
+    'and on every fill they show on',
   async () => {
     const css = await readCSS()
     for (const scheme of ['Light', 'Dark'] as const)
@@ -426,10 +429,11 @@ test(
         color(css, 'fill', scheme),
         color(css, 'error-fill', scheme)
       ])
-        expect(
-          contrast(color(css, 'warning', scheme), bg),
-          `${scheme} on ${bg}`
-        ).toBeGreaterThanOrEqual(4.5)
+        for (const name of ['error', 'warning'])
+          expect(
+            contrast(color(css, name, scheme), bg),
+            `${scheme} ${name} on ${bg}`
+          ).toBeGreaterThanOrEqual(4.5)
   }
 )
 

@@ -7,6 +7,7 @@ import type {Problem} from '../../worker/store.ts'
 import {Store} from '../../worker/store.ts'
 import {
   fileButtonIDs,
+  fileURLsTips,
   formatClearBackupsButton,
   formatFileButtons,
   formatFileStatus,
@@ -336,7 +337,9 @@ async function renderStored(): Promise<void> {
   renderErrors(problems)
   const mark = byID('file-urls')
   mark.textContent = opensFileURLs ? '✓' : '✗'
-  mark.ariaLabel = opensFileURLs ? 'On' : 'Off'
+  const fileURLs = opensFileURLs ? 'On' : 'Off'
+  mark.ariaLabel = fileURLs
+  byID('file-urls-tip').textContent = fileURLsTips[fileURLs]
   for (const id of ['file-urls', 'file-urls-tip'])
     byID(id).classList.toggle('warning', !opensFileURLs)
 

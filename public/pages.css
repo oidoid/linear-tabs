@@ -8,7 +8,8 @@
   --rule: #c8ccd1;
   --fill: #f8f9fa;
   --primary: #36c;
-  --error: #d73333;
+  /* red text; passes 4.5:1 on the page and on every fill. */
+  --error: #c42626;
   --error-fill: #fee7e6;
   /* amber text; passes 4.5:1 on the page and on every fill. */
   --warning: #8a5a00;
