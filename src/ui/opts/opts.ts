@@ -18,7 +18,6 @@ import {BackupRows} from './backup-rows.ts'
 import {unlessCancelled} from './cancel.ts'
 import {HeldHandle} from './held-handle.ts'
 import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
-import {keepScroll} from './scroll.ts'
 
 const store: Store = Store.open()
 // the page reads the handle only through this, on load and in every render,
@@ -222,7 +221,12 @@ async function renderFileText(): Promise<void> {
   const pre = byID('file-text')
   // closed while reading, which cleared it.
   if (!handle || !isViewOpen() || pre.textContent === viewText) return
-  keepScroll(pre, () => (pre.textContent = viewText))
+  const {scrollTop, scrollLeft} = pre
+  const pageScroll = window.scrollY
+  pre.textContent = viewText
+  pre.scrollTop = scrollTop
+  pre.scrollLeft = scrollLeft
+  window.scrollTo({top: pageScroll})
 }
 
 /** shows a picker so that Chromium can offer Allow on every visit. */

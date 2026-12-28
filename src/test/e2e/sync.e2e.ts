@@ -2352,9 +2352,10 @@ test(
   'sync: the Current row shows what the last write changed, and its open ' +
     'Diff follows the next, keeping its scroll',
   async () => {
-    const long = `https://long.test/${'x'.repeat(2000)}`
-    await pick(`https://a.test/ A\n${long} Long\n`)
-    await waitForTabs([['https://a.test/', long]])
+    // wide enough to scroll.
+    const path = 'x'.repeat(500)
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
     await settle()
     const current = `document.querySelector('#backups tr')`
     const list = `document.querySelector('#backup-detail-current .list')`
@@ -2366,7 +2367,7 @@ test(
       await waitForFile(text => text.includes(url))
       await settle()
     }
-    await openTab('https://b.test/')
+    await openTab(`https://b.test/${path}`)
     await chromium.reload(chromium.page)
     await fileStatus()
     expect(
@@ -2380,7 +2381,7 @@ test(
     const scrolls = `[${list}.scrollLeft, window.scrollY]`
     const before = await chromium.evalPage(scrolls)
     expect(before).toEqual([300, 100])
-    await openTab('https://c.test/')
+    await openTab(`https://c.test/${path}`)
     await waitFor(
       async () =>
         (await chromium.evalPage(

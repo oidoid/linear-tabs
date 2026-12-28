@@ -5,7 +5,6 @@ import {fire} from '../../worker/fire.ts'
 import type {Backup, NewBackups} from '../../worker/store.ts'
 import {buttonTitles, formatBackupChange, formatSize} from '../format.ts'
 import {backupDiffLines} from './backup-diff.ts'
-import {keepScroll} from './scroll.ts'
 
 /** the file at one time: a backup, or as it is now. */
 export type Version = Pick<Backup, 'filename' | 'text'>
@@ -272,8 +271,15 @@ function updateContent(cell: HTMLTableCellElement, next: HTMLElement): void {
   const box = cell.firstElementChild as HTMLElement
   if (box.isEqualNode(next)) return
   // eg, "No changes." in place of a list.
-  if (box.tagName !== next.tagName) box.replaceWith(next)
-  else keepScroll(box, () => box.replaceChildren(...next.childNodes))
+  if (box.tagName !== next.tagName) {
+    box.replaceWith(next)
+    return
+  }
+  // not the page's: Chromium keeps what's in the window still by itself.
+  const {scrollTop, scrollLeft} = box
+  box.replaceChildren(...next.childNodes)
+  box.scrollTop = scrollTop
+  box.scrollLeft = scrollLeft
 }
 
 function diffTitle(row: Readonly<DrawnRow>): string {
