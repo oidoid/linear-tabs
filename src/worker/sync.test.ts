@@ -1416,9 +1416,9 @@ test('sync: a Restore that only reorders tabs counts them', async () => {
     filename: 'linear.tabs',
     moves: 1
   })
-  expect(formatNoChanges(asked!.origin, asked!.firstApply)).toBe(
+  expect(formatNoChanges(asked!.origin, asked!.firstApply)).toStrictEqual([
     'Nothing opens or closes.'
-  )
+  ])
 })
 
 test('sync: opening a file that pins a tab lists the pin, and counts nothing else', async () => {

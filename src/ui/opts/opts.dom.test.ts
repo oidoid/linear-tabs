@@ -121,10 +121,34 @@ test('options: one button opens the setting for file: tabs, errors or not', asyn
 test('options: a mark says whether file: tabs can open', async () => {
   const page = await open({handle: linked().api, status: synced()})
   const mark = page.byID('file-urls')
+  const tip = page.byID('file-urls-tip')
   expect([mark.textContent, mark.ariaLabel]).toStrictEqual(['✗', 'Off'])
+  expect([mark.className, tip.className]).toStrictEqual([
+    'warning',
+    'tip warning'
+  ])
+  expect(tip.textContent).toBe(
+    'Off: turn on "Allow access to file URLs" to open file: tabs.'
+  )
   page.allowsFileURLs = true
   await page.receive({type: 'Status', status: synced()})
   expect([mark.textContent, mark.ariaLabel]).toStrictEqual(['✓', 'On'])
+  expect([mark.className, tip.className]).toStrictEqual(['', 'tip'])
+  expect(tip.textContent).toBe(
+    'Optional: "Allow access to file URLs" lets Linear Tabs open file: tabs.'
+  )
+})
+
+test('options: the file line shows an error only while there is one', async () => {
+  const page = await open()
+  const errors = (): string[] =>
+    [...page.byID('file').querySelectorAll('.error')].map(el => el.textContent)
+  expect(errors()).toStrictEqual([
+    'No file picked. Open or create a .tabs file to sync.'
+  ])
+  await page.store.setLocal('handle', linked().api)
+  await page.receive({type: 'Status', status: synced()})
+  expect(errors()).toStrictEqual([])
 })
 
 test("options: an error that couldn't be stored shows until the badge clears", async () => {
@@ -259,6 +283,7 @@ test(
     handle.text = 'https://b.test/ B\n'
     await page.receive({type: 'Status', status: synced()})
     expect(page.byID('file-text').textContent).toBe(handle.text)
+    expect(page.byID('file-text').className).toBe('')
 
     // still linked with access, but the read fails: said in the box.
     const getFile = handle.getFile.bind(handle)
@@ -272,6 +297,12 @@ test(
     expect(page.byID('file-text').textContent).toBe(
       "Can't read the file: A requested file could not be found."
     )
+    expect(page.byID('file-text').className).toBe('error')
+
+    handle.getFile = getFile
+    await page.receive({type: 'Status', status: synced()})
+    expect(page.byID('file-text').textContent).toBe(handle.text)
+    expect(page.byID('file-text').className).toBe('')
   }
 )
 

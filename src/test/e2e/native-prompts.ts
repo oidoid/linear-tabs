@@ -41,7 +41,7 @@ export const nativePromptsArg: string = '--enable-ui-devtools=0'
  */
 export async function clickPromptButton(
   chromium: Chromium,
-  display: HiddenDisplay,
+  display: Readonly<Pick<HiddenDisplay, 'click'>>,
   text: string
 ): Promise<void> {
   const find = async (): Promise<Button | undefined> =>

@@ -226,6 +226,11 @@ async function closeWin(): Promise<void> {
 function noChanges(confirmation: Readonly<Confirmation>): HTMLElement {
   const el = document.createElement('div')
   el.className = 'line gap context'
-  el.textContent = formatNoChanges(confirmation.origin, confirmation.firstApply)
+  el.append(
+    ...statusNodes(
+      formatNoChanges(confirmation.origin, confirmation.firstApply),
+      document
+    )
+  )
   return el
 }

@@ -8,8 +8,11 @@
   --rule: #c8ccd1;
   --fill: #f8f9fa;
   --primary: #36c;
-  --error: #d73333;
+  /* red text; passes 4.5:1 on the page and on every fill. */
+  --error: #c42626;
   --error-fill: #fee7e6;
+  /* amber text; passes 4.5:1 on the page and on every fill. */
+  --warning: #8a5a00;
   --added: #14866d;
   --added-fill: #dcf3ec;
   --moved-fill: #eaf3ff;
@@ -32,6 +35,7 @@
     --primary: #6d8af0;
     --error: #fd7865;
     --error-fill: #3b1f1d;
+    --warning: #edb537;
     --added: #3cbd9e;
     --added-fill: #173029;
     --moved-fill: #1f2a44;
@@ -66,6 +70,14 @@ button {
   font-weight: 600;
   padding: 0.25rem 0.75rem;
   user-select: none;
+}
+/* text that reports a problem: an error when syncing can't work, a warning when
+   it works but something is off or lost. the words say so too. */
+.error {
+  color: var(--error);
+}
+.warning {
+  color: var(--warning);
 }
 /* a backup's Changes counts, as the diff colors them. */
 .added {

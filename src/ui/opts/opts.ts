@@ -7,6 +7,7 @@ import type {Problem} from '../../worker/store.ts'
 import {Store} from '../../worker/store.ts'
 import {
   fileButtonIDs,
+  fileURLsTips,
   formatClearBackupsButton,
   formatFileButtons,
   formatFileStatus,
@@ -203,6 +204,7 @@ async function renderFileText(): Promise<void> {
   const handle = shown ? await held.read() : undefined
   let text: string | undefined
   let viewText = ''
+  let unread = false
   if (handle)
     try {
       const bin = await (await handle.getFile()).arrayBuffer()
@@ -210,6 +212,7 @@ async function renderFileText(): Promise<void> {
       viewText = text ?? new TextDecoder().decode(bin)
     } catch (err) {
       // eg the file moved or was deleted: say so in the box, not abort render().
+      unread = true
       viewText = `Can't read the file: ${err instanceof Error ? err.message : String(err)}`
     }
   // a read that finishes late never undoes a newer one's.
@@ -224,6 +227,7 @@ async function renderFileText(): Promise<void> {
   const {scrollTop, scrollLeft} = pre
   const pageScroll = window.scrollY
   pre.textContent = viewText
+  pre.classList.toggle('error', unread)
   pre.scrollTop = scrollTop
   pre.scrollLeft = scrollLeft
   window.scrollTo({top: pageScroll})
@@ -333,7 +337,11 @@ async function renderStored(): Promise<void> {
   renderErrors(problems)
   const mark = byID('file-urls')
   mark.textContent = opensFileURLs ? '✓' : '✗'
-  mark.ariaLabel = opensFileURLs ? 'On' : 'Off'
+  const fileURLs = opensFileURLs ? 'On' : 'Off'
+  mark.ariaLabel = fileURLs
+  byID('file-urls-tip').textContent = fileURLsTips[fileURLs]
+  for (const id of ['file-urls', 'file-urls-tip'])
+    byID(id).classList.toggle('warning', !opensFileURLs)
 
   const disabled = backupsDisabled === true
   byID('backups-about').hidden = disabled

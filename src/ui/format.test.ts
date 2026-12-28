@@ -20,7 +20,16 @@ import {
   statusNodes,
   statusText
 } from './format.ts'
-import type {FileState} from './format.ts'
+import type {FileState, FileStatus} from './format.ts'
+
+/** each problem in a status, eg `Error: No file picked.`. */
+function problems(stat: Readonly<FileStatus>): string[] {
+  return stat.flatMap(part =>
+    typeof part !== 'string' && 'problem' in part
+      ? [`${part.problem}: ${statusText(part.parts).trim()}`]
+      : []
+  )
+}
 
 test('format: sizes', () => {
   expect(formatSize(900)).toBe('900 B')
@@ -216,12 +225,65 @@ for (const [label, state, want] of [
     const stat = formatFileStatus(state)
     expect(statusText(stat)).toBe(want)
     // the name, when there is one, is its own bold part.
-    const names = stat.filter(
-      part => typeof part !== 'string' && 'name' in part
-    )
+    const names = stat
+      .flatMap(part =>
+        typeof part !== 'string' && 'problem' in part ? part.parts : [part]
+      )
+      .filter(part => typeof part !== 'string' && 'name' in part)
     expect(names).toStrictEqual(
       state.filename == null ? [] : [{name: state.filename}]
     )
+  })
+
+for (const [label, state, want] of [
+  [
+    'no file',
+    {filename: undefined},
+    ['Error: No file picked. Open or create a .tabs file to sync.']
+  ],
+  [
+    'lost access',
+    {lostAccess: true},
+    ['Error: linear.tabs lost access: Open File… to pick it again.']
+  ],
+  [
+    'paused',
+    {paused: true, problems: [{type: 'Failure', msg: 'x'}]},
+    ['Error: linear.tabs paused: fix the errors below.']
+  ],
+  [
+    'synced with errors',
+    {problems: [{type: 'Failure', msg: 'x'}]},
+    ['Error: with the errors below']
+  ],
+  [
+    'errors before a sync',
+    {problems: [{type: 'Failure', msg: 'x'}], lastSyncAt: undefined},
+    ['Error: with the errors below']
+  ],
+  [
+    'manual sync with errors',
+    {manualSync: true, problems: [{type: 'Failure', msg: 'x'}]},
+    ['Error: with the errors below']
+  ],
+  ['synced', {}, []],
+  ['syncing', {lastSyncAt: undefined}, []],
+  ['waiting on a question', {confirming: true}, []],
+  ['manual sync', {manualSync: true}, []],
+  ['manual, not synced yet', {manualSync: true, lastSyncAt: undefined}, []]
+] satisfies [string, Partial<FileState>, string[]][])
+  test(`format: file status problems: ${label}`, () => {
+    const stat = formatFileStatus({
+      filename: 'linear.tabs',
+      problems: [],
+      paused: false,
+      confirming: false,
+      lostAccess: false,
+      manualSync: false,
+      lastSyncAt: new Date(2026, 11, 17, 15, 30).getTime(),
+      ...state
+    })
+    expect(problems(stat)).toStrictEqual(want)
   })
 
 test('format: a status name renders as <strong> text, never markup', () => {
@@ -258,7 +320,16 @@ test('format: no file picked shows .tabs as plain <code>, not bold', () => {
   const created: string[] = []
   const doc = {
     createTextNode: (text: string) => ({text}),
-    createElement: (tag: string) => (created.push(tag), {tag, textContent: ''})
+    createElement: (tag: string) => {
+      created.push(tag)
+      const el = {
+        tag,
+        textContent: '',
+        children: [] as unknown[],
+        append: (...nodes: unknown[]) => void el.children.push(...nodes)
+      }
+      return el
+    }
   } as unknown as Document
   const stat = formatFileStatus({
     filename: undefined,
@@ -270,11 +341,17 @@ test('format: no file picked shows .tabs as plain <code>, not bold', () => {
     lastSyncAt: undefined
   })
   expect(statusNodes(stat, doc)).toEqual([
-    {text: 'No file picked. Open or create a '},
-    {tag: 'code', textContent: '.tabs'},
-    {text: ' file to sync.'}
+    expect.objectContaining({
+      tag: 'span',
+      className: 'error',
+      children: [
+        {text: 'No file picked. Open or create a '},
+        expect.objectContaining({tag: 'code', textContent: '.tabs'}),
+        {text: ' file to sync.'}
+      ]
+    })
   ] as unknown as Node[])
-  expect(created).toStrictEqual(['code'])
+  expect(created).toStrictEqual(['span', 'code'])
 })
 
 test('format: lost access names the file in bold, not "No file picked"', () => {
@@ -285,6 +362,7 @@ test('format: lost access names the file in bold, not "No file picked"', () => {
         tag,
         textContent: '',
         children: [] as unknown[],
+        append: (...nodes: unknown[]) => void el.children.push(...nodes),
         appendChild: (child: unknown) => (el.children.push(child), child)
       }
       return el
@@ -301,12 +379,18 @@ test('format: lost access names the file in bold, not "No file picked"', () => {
   })
   expect(statusNodes(stat, doc)).toEqual([
     expect.objectContaining({
-      tag: 'strong',
+      tag: 'span',
+      className: 'error',
       children: [
-        expect.objectContaining({tag: 'code', textContent: 'linear.tabs'})
+        expect.objectContaining({
+          tag: 'strong',
+          children: [
+            expect.objectContaining({tag: 'code', textContent: 'linear.tabs'})
+          ]
+        }),
+        {text: ' lost access: Open File… to pick it again.'}
       ]
-    }),
-    {text: ' lost access: Open File… to pick it again.'}
+    })
   ] as unknown as Node[])
 })
 
@@ -500,26 +584,48 @@ test(
       'Restore writes the backup to ',
       {name: 'linear.tabs'},
       ", after backing up the file's current text, and the browser changes " +
-        'to match it. Cancel changes nothing.'
+        'to match it.',
+      ' Cancel changes nothing.'
     ])
-    expect(statusText(formatConfirmIntro(restore(false)))).toInclude(
-      "It has parse errors, so syncing pauses until they're fixed."
-    )
+    expect(formatConfirmIntro(restore(false))).toStrictEqual([
+      'Restore writes the backup to ',
+      {name: 'linear.tabs'},
+      ", after backing up the file's current text.",
+      {
+        problem: 'Error',
+        parts: [" It has parse errors, so syncing pauses until they're fixed."]
+      },
+      ' Cancel changes nothing.'
+    ])
+    expect(problems(formatConfirmIntro(restore(false, false)))).toStrictEqual([
+      "Error: It has parse errors, so syncing pauses until they're fixed.",
+      "Warning: Backups are off, so the current text won't be saved first."
+    ])
     // with backups off, nothing saves the current text first, so it says so.
     expect(formatConfirmIntro(restore(true, false))).toStrictEqual([
       'Restore writes the backup to ',
       {name: 'linear.tabs'},
-      ', and the browser changes to match it. Backups are off, so the ' +
-        "current text won't be saved first. Cancel changes nothing."
+      ', and the browser changes to match it.',
+      {
+        problem: 'Warning',
+        parts: [" Backups are off, so the current text won't be saved first."]
+      },
+      ' Cancel changes nothing.'
     ])
     // nor with a file that isn't UTF-8, backups on or off.
     for (const backsUp of [true, false])
       expect(formatConfirmIntro(restore(true, backsUp, true))).toStrictEqual([
         'Restore writes the backup to ',
         {name: 'linear.tabs'},
-        ", and the browser changes to match it. The file isn't UTF-8 and " +
-          "can't be read, so the current text won't be saved first. Cancel " +
-          'changes nothing.'
+        ', and the browser changes to match it.',
+        {
+          problem: 'Warning',
+          parts: [
+            " The file isn't UTF-8 and can't be read, so the current text " +
+              "won't be saved first."
+          ]
+        },
+        ' Cancel changes nothing.'
       ])
   }
 )
@@ -678,7 +784,7 @@ test(
           `${statusText(formatConfirm(confirmation).question)} ` +
           `${formatConfirm(confirmation).button}`,
         intro: statusText(formatConfirmIntro(confirmation)),
-        none: formatNoChanges(origin, undefined)
+        none: statusText(formatNoChanges(origin, undefined))
       }
     }
     const filename = 'linear.tabs'
@@ -696,8 +802,10 @@ test(
         "backing it up. The browser doesn't change. Cancel changes nothing.",
       none: "No changes: the file wouldn't change."
     })
-    expect(ask({type: 'Write', filename, backsUp: false}).intro).toInclude(
-      "Backups are off, so the current text won't be saved first."
+    expect(ask({type: 'Write', filename, backsUp: false}).intro).toBe(
+      "Write replaces linear.tabs's text with the browser's. Backups are " +
+        "off, so the current text won't be saved first. The browser doesn't " +
+        'change. Cancel changes nothing.'
     )
     expect(ask({type: 'EndManualSync', filename})).toStrictEqual({
       question:
@@ -829,10 +937,12 @@ test(
   () => {
     const origin = {type: 'FirstApply', filename: 'a.tabs'} as const
     const firstApply = {filename: 'a.tabs', moves: 1}
-    expect(formatNoChanges(origin, firstApply)).toBe('Nothing opens or closes.')
-    expect(formatNoChanges(origin, {...firstApply, moves: 0})).toBe(
+    expect(formatNoChanges(origin, firstApply)).toStrictEqual([
+      'Nothing opens or closes.'
+    ])
+    expect(formatNoChanges(origin, {...firstApply, moves: 0})).toStrictEqual([
       "No changes: the browser wouldn't change."
-    )
+    ])
   }
 )
 
@@ -864,3 +974,9 @@ for (const [line, want] of [
   test(`format: a ${line.kind} line's ${line.mark} in words`, () => {
     expect(formatMark({...line, indent: '', text: ''})).toBe(want)
   })
+
+test('format: a backup with parse errors reads as a warning', () => {
+  expect(formatBackupChange({type: 'Errors'})).toStrictEqual([
+    {text: 'Errors', sign: 'Warning'}
+  ])
+})
