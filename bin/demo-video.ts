@@ -136,7 +136,7 @@ try {
   await x([
     'xdotool',
     'windowmove',
-    await findWin('^Linear Tabs$'),
+    await findWin('^Linear Tabs v'),
     String(screenW + 100),
     '0'
   ])

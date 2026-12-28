@@ -89,8 +89,9 @@ test(
   }
 )
 
-test("options: the heading ends in the manifest's plain version", async () => {
+test("options: the title and heading end in the manifest's plain version", async () => {
   await open()
+  expect(document.title).toBe('Linear Tabs v1.2.3')
   expect(document.querySelector('h1')!.textContent).toBe('Linear Tabs v1.2.3')
 })
 
