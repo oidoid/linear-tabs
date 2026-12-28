@@ -76,6 +76,30 @@ test(
 )
 
 test(
+  'options: Open Extension Details, its mark, and its tip end the File ' +
+    "section, after View File's text, with the sponsor line's gap above",
+  async () => {
+    const text = options.replaceAll(/\s+/g, ' ').replaceAll(/> </g, '><')
+    const row =
+      /<pre id="file-text" hidden><\/pre><p class="file-urls">(.*?)<\/p><\/section><p class="sponsor">/.exec(
+        text
+      )?.[1]
+    expect(
+      [...(row ?? '').matchAll(/<(button|span)\b[^>]*?id="([\w-]+)"/g)].map(
+        ([, tag, id]) => `${tag} ${id}`
+      )
+    ).toStrictEqual([
+      'button extension-details',
+      'span file-urls',
+      'span file-urls-tip'
+    ])
+    expect(await readCSS()).toMatch(
+      /\.file-urls,\s*\.sponsor\s*\{\s*margin-top:\s*2lh;\s*\}/
+    )
+  }
+)
+
+test(
   'options: the static tips and disabled buttons match the no-file state ' +
     'the page renders, in plain text',
   () => {
