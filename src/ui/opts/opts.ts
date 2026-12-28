@@ -160,9 +160,9 @@ browser.runtime.onMessage.addListener((msg: unknown) => {
   fire(render)()
 })
 // before any await, so it's there at the first paint.
-document
-  .querySelector('h1')!
-  .append(` v${browser.runtime.getManifest()['version']}`)
+const versionSuffix: string = ` v${browser.runtime.getManifest()['version']}`
+document.title += versionSuffix
+document.querySelector('h1')!.append(versionSuffix)
 try {
   await Promise.all([renderWaiting(), render()])
 } finally {
