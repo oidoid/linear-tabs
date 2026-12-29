@@ -128,14 +128,14 @@ test('options: a mark says whether file: tabs can open', async () => {
     'tip warning'
   ])
   expect(tip.textContent).toBe(
-    'Off: turn on "Allow access to file URLs" to open file: tabs.'
+    'Enable "Allow access to file URLs" to open file: tabs.'
   )
   page.allowsFileURLs = true
   await page.receive({type: 'Status', status: synced()})
   expect([mark.textContent, mark.ariaLabel]).toStrictEqual(['✓', 'On'])
   expect([mark.className, tip.className]).toStrictEqual(['', 'tip'])
   expect(tip.textContent).toBe(
-    'Optional: "Allow access to file URLs" lets Linear Tabs open file: tabs.'
+    '"Allow access to file URLs" enabled to open file: tabs.'
   )
 })
 
