@@ -20,7 +20,7 @@ function focuser(browser: FakeBrowser, shown: string[]): Focuser {
       return await Promise.resolve(has)
     },
     async focusWin(winID) {
-      if (hasWin(winID)) shown.push(`window ${winID}`)
+      if (hasWin(winID)) shown.push(`win ${winID}`)
       return await Promise.resolve(hasWin(winID))
     }
   }
@@ -51,7 +51,7 @@ test(
     const [first, second] = browser.wins
     expect(shown).toStrictEqual([
       `tab ${first!.tabs[1]!.id}`,
-      `window ${second!.id}`,
+      `win ${second!.id}`,
       `tab ${second!.tabs[0]!.id}`
     ])
   }
