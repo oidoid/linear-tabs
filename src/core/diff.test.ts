@@ -424,9 +424,9 @@ function expectReuse(
 /** the reading without titles, and with every new tab URL alike. */
 function untitled(doc: Readonly<Doc>): string {
   return fmtReading(doc).replace(
-    /^( *tab )"(?:[^"\\]|\\.)*" (\S+)$/gm,
+    /^( *tab )'(?:[^'\\]|\\.)*' (\S+)$/gm,
     (_, tab: string, url: string) =>
-      `${tab}"" ${isNewTab(url) ? 'newtab' : url}`
+      `${tab}'' ${isNewTab(url) ? 'newtab' : url}`
   )
 }
 

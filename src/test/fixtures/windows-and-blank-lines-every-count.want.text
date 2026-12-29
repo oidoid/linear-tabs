@@ -1,23 +1,23 @@
 win
   unnamed
-    tab "A, an unnamed group opening the file" https://a.example/
-  tab "B" https://b.example/
+    tab 'A, an unnamed group opening the file' https://a.example/
+  tab 'B' https://b.example/
 win
-  tab "C, one blank line: a new window" https://c.example/
+  tab 'C, one blank line: a new window' https://c.example/
   unnamed
-    tab "D, one blank line then indented: an unnamed group, same window" https://d.example/
+    tab 'D, one blank line then indented: an unnamed group, same window' https://d.example/
 win
-  tab "E, two blank lines: a new window" https://e.example/
-win
-  unnamed
-    tab "F, two blank lines then indented: a new window" https://f.example/
-win
-  tab "G, five blank lines: a new window" https://g.example/
+  tab 'E, two blank lines: a new window' https://e.example/
 win
   unnamed
-    tab "H, five blank lines then indented: a new window" https://h.example/
-  group "work"
-    tab "I" https://i.example/
+    tab 'F, two blank lines then indented: a new window' https://f.example/
 win
-  group "other"
-    tab "J, one blank line then a group name: a new window" https://j.example/
+  tab 'G, five blank lines: a new window' https://g.example/
+win
+  unnamed
+    tab 'H, five blank lines then indented: a new window' https://h.example/
+  group 'work'
+    tab 'I' https://i.example/
+win
+  group 'other'
+    tab 'J, one blank line then a group name: a new window' https://j.example/
