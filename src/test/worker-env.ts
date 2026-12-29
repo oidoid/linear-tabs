@@ -158,12 +158,12 @@ export class WorkerEnv {
   }
 
   /**
-   * everything the worker ever stored, wrote, backed up, showed, or logged,
-   * even if it's gone since, as text.
+   * everything the worker ever stored, the keys it used, and all it wrote,
+   * backed up, showed, or logged, even if it's gone since, as text.
    */
   trace(): string {
     return JSON.stringify(
-      [this.db.puts, this.file.writes, this.shown],
+      [[...this.db.keys], this.db.puts, this.file.writes, this.shown],
       (_, val: unknown) =>
         val instanceof Map
           ? [...val]

@@ -10,6 +10,8 @@ export class FakeIDB {
   readonly stores: Map<string, Map<string | number, unknown>> = new Map()
   /** every value ever stored, even one since replaced. */
   readonly puts: unknown[] = []
+  /** every key a value was ever read, stored, or deleted by. */
+  readonly keys: Set<string | number> = new Set()
   /** the key of every value read, but for a cursor's. */
   readonly gets: (string | number)[] = []
   /** each transaction so far, as its mode and stores. */
@@ -76,6 +78,7 @@ export class FakeIDB {
       objectStore: (name: string) => {
         const store = this.stores.get(name)!
         const put = (val: unknown, key: string | number): EventTarget => {
+          this.keys.add(key)
           this.puts.push(clone(val))
           this.unreadable.delete(key)
           return request(void store.set(key, clone(val)))
@@ -83,6 +86,7 @@ export class FakeIDB {
         return {
           transaction: tx,
           get: (key: string | number) => {
+            this.keys.add(key)
             this.gets.push(key)
             return read(key, clone(store.get(key)))
           },
@@ -94,6 +98,7 @@ export class FakeIDB {
             return key == null ? request(null) : read(key, {value: clone(val)})
           },
           delete: (key: string | number) => {
+            this.keys.add(key)
             this.unreadable.delete(key)
             return request(void store.delete(key))
           },
