@@ -2,10 +2,10 @@ import type {ParseResult, Tab} from '../core/model.ts'
 
 /**
  * prints a parse in the reading notation, one node per line, indented two
- * spaces a level: `win`, `tab "<title>" <normalized URL>`,
- * `group "<name>"`, `unnamed` (an unnamed group), `pinned` (a window's
- * pinned tabs), `comment "<text>"` (without its tab's levels), or, for a
- * failed parse, `error <line> <code> "<msg>"`. quoted strings escape `"`
+ * spaces a level: `win`, `tab '<title>' <normalized URL>`,
+ * `group '<name>'`, `unnamed` (an unnamed group), `pinned` (a window's
+ * pinned tabs), `comment '<text>'` (without its tab's levels), or, for a
+ * failed parse, `error <line> <code> '<msg>'`. quoted strings escape `'`
  * and `\`, and tests mark a space `␣` and a tab `⇥`.
  */
 export function fmtReading(result: Readonly<ParseResult>): string {
@@ -41,5 +41,5 @@ function fmtTab(lines: string[], tab: Readonly<Tab>, indent: string): void {
 }
 
 function quote(text: string): string {
-  return `"${text.replace(/[\\"]/g, '\\$&')}"`
+  return `'${text.replace(/[\\']/g, '\\$&')}'`
 }

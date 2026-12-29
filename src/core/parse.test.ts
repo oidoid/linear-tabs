@@ -16,13 +16,13 @@ https://d.example/ D␄
 `,
   tabs`
 win
-  tab "A" https://a.example/
-  group "reading"
-    tab "B" https://b.example/
-      comment "comment indented by two spaces and a tab"
-    tab "C" https://c.example/
+  tab 'A' https://a.example/
+  group 'reading'
+    tab 'B' https://b.example/
+      comment 'comment indented by two spaces and a tab'
+    tab 'C' https://c.example/
 win
-  tab "D" https://d.example/
+  tab 'D' https://d.example/
 `
 )
 
@@ -33,7 +33,7 @@ reading
 ␣␣␣https://a.example/ A
 `,
   tabs`
-error 2 E3 "uneven indent: a level is two spaces or one tab"
+error 2 E3 'uneven indent: a level is two spaces or one tab'
 `
 )
 
@@ -52,15 +52,32 @@ https://i.example/Title
 `,
   tabs`
 win
-  tab "" https://a.example/
-  tab "Docs" https://b.example/
-  tab "Tab-separated" https://c.example/
-  tab "Run of whitespace" https://d.example/
-  tab "Two␣␣spaces" https://e.example/
-  tab "a · b https://x.example/" https://f.example/
-  tab "Trailing whitespace" https://g.example/
-  tab "" https://h.example/
-  tab "" https://i.example/Title
+  tab '' https://a.example/
+  tab 'Docs' https://b.example/
+  tab 'Tab-separated' https://c.example/
+  tab 'Run of whitespace' https://d.example/
+  tab 'Two␣␣spaces' https://e.example/
+  tab 'a · b https://x.example/' https://f.example/
+  tab 'Trailing whitespace' https://g.example/
+  tab '' https://h.example/
+  tab '' https://i.example/Title
+`
+)
+
+example(
+  'tab-lines: quotes and apostrophes in titles, names, and comments',
+  tabs`
+https://a.example/ Ann's "A"
+  it's a "comment"
+Bob's "work"
+  https://b.example/ B
+`,
+  tabs`
+win
+  tab 'Ann\'s "A"' https://a.example/
+    comment 'it\'s a "comment"'
+  group 'Bob\'s "work"'
+    tab 'B' https://b.example/
 `
 )
 
@@ -76,12 +93,12 @@ example.com
 `,
   tabs`
 win
-  tab "A" https://a.example/
-    comment "https://b.example/ B is a comment, not a tab"
-  group "Docs https://x.example/"
-    tab "C" https://c.example/
-  group "example.com"
-    tab "D" https://d.example/
+  tab 'A' https://a.example/
+    comment 'https://b.example/ B is a comment, not a tab'
+  group 'Docs https://x.example/'
+    tab 'C' https://c.example/
+  group 'example.com'
+    tab 'D' https://d.example/
 `
 )
 
@@ -92,7 +109,7 @@ https://a.example/ A
 example.com notes
 `,
   tabs`
-error 2 E1 "group \"example.com notes\" has no indented tab after it; URLs need a scheme, eg https://example.com"
+error 2 E1 'group "example.com notes" has no indented tab after it; URLs need a scheme, eg https://example.com'
 `
 )
 
@@ -109,13 +126,13 @@ File: taxes
 `,
   tabs`
 win
-  group "Work:"
-    tab "A" https://a.example/
-  group "Work: Q3"
-    tab "" about:blank
-    tab "B" https://b.example/
-  group "File: taxes"
-    tab "C" https://c.example/
+  group 'Work:'
+    tab 'A' https://a.example/
+  group 'Work: Q3'
+    tab '' about:blank
+    tab 'B' https://b.example/
+  group 'File: taxes'
+    tab 'C' https://c.example/
 `
 )
 
@@ -180,12 +197,12 @@ localhost:3000
 `,
   tabs`
 win
-  tab "" about:blank
-    comment "https://a.example/"
-  tab "" mailto:a@example.com
-    comment "TODO: reply"
-  tab "" localhost:3000
-    comment "https://b.example/ B"
+  tab '' about:blank
+    comment 'https://a.example/'
+  tab '' mailto:a@example.com
+    comment 'TODO: reply'
+  tab '' localhost:3000
+    comment 'https://b.example/ B'
 `
 )
 
@@ -196,7 +213,7 @@ https://a.example/ A
 Work: Q3
 `,
   tabs`
-error 2 E1 "group \"Work: Q3\" has no indented tab after it"
+error 2 E1 'group "Work: Q3" has no indented tab after it'
 `
 )
 
@@ -208,7 +225,7 @@ https://a.example/ A
   https://b.example/ B
 `,
   tabs`
-error 1 E1 "group \"Work: Q3\" has no indented tab after it"
+error 1 E1 'group "Work: Q3" has no indented tab after it'
 `
 )
 
@@ -252,13 +269,13 @@ https://a.example.com
 `,
   tabs`
 win
-  tab "" work:
-  tab "" https://a.example.com/
-    comment "https://b.example.com"
+  tab '' work:
+  tab '' https://a.example.com/
+    comment 'https://b.example.com'
 win
-  tab "" about:
-  tab "" https://a.example.com/
-    comment "todo:read."
+  tab '' about:
+  tab '' https://a.example.com/
+    comment 'todo:read.'
 `
 )
 
@@ -270,8 +287,8 @@ Work:
 `,
   tabs`
 win
-  tab "" work:
-    comment "a.example.com"
+  tab '' work:
+    comment 'a.example.com'
 `
 )
 
@@ -286,7 +303,7 @@ Work:
     https://b.example/
 `,
   tabs`
-error 5 E2 "expected a tab in a group: a URL, then an optional title"
+error 5 E2 'expected a tab in a group: a URL, then an optional title'
 `
 )
 
@@ -305,15 +322,15 @@ https://b.example/ B
 `,
   tabs`
 win
-  group "reading"
-    tab "Bun" https://bun.sh/
-      comment "a comment"
-      comment "https://nodejs.org/ Node, in a comment"
-    tab "Deno" https://deno.com/
-  group "other"
-    tab "A" https://a.example/
-      comment "tab-indented comment"
-  tab "B" https://b.example/
+  group 'reading'
+    tab 'Bun' https://bun.sh/
+      comment 'a comment'
+      comment 'https://nodejs.org/ Node, in a comment'
+    tab 'Deno' https://deno.com/
+  group 'other'
+    tab 'A' https://a.example/
+      comment 'tab-indented comment'
+  tab 'B' https://b.example/
 `
 )
 
@@ -325,7 +342,7 @@ reading
   notes
 `,
   tabs`
-error 3 E2 "expected a tab in a group: a URL, then an optional title"
+error 3 E2 'expected a tab in a group: a URL, then an optional title'
 `
 )
 
@@ -338,7 +355,7 @@ reading
     TODO: y
 `,
   tabs`
-error 2 E2 "expected a tab in a group: a URL, then an optional title"
+error 2 E2 'expected a tab in a group: a URL, then an optional title'
 `
 )
 
@@ -350,7 +367,7 @@ reading
     https://a.example/ A
 `,
   tabs`
-error 2 E2 "expected a tab in a group: a URL, then an optional title"
+error 2 E2 'expected a tab in a group: a URL, then an optional title'
 `
 )
 
@@ -362,7 +379,7 @@ reading
   https://a.example/ A
 `,
   tabs`
-error 2 E3 "comment before the group's first tab"
+error 2 E3 'comment before the group\'s first tab'
 `
 )
 
@@ -374,7 +391,7 @@ https://a.example/ A
   notes
 `,
   tabs`
-error 3 E2 "expected a tab in a group: a URL, then an optional title"
+error 3 E2 'expected a tab in a group: a URL, then an optional title'
 `
 )
 
@@ -396,13 +413,13 @@ https://d.example/ D
 `,
   tabs`
 win
-  tab "A" https://a.example/
+  tab 'A' https://a.example/
 win
-  tab "B" https://b.example/
+  tab 'B' https://b.example/
 win
-  tab "C" https://c.example/
+  tab 'C' https://c.example/
 win
-  tab "D" https://d.example/
+  tab 'D' https://d.example/
 `
 )
 
@@ -442,16 +459,16 @@ Pinned
   tabs`
 win
   pinned
-    tab "Mail" https://mail.example/
-  tab "A" https://a.example/
-  group "pin"
-    tab "B" https://b.example/
+    tab 'Mail' https://mail.example/
+  tab 'A' https://a.example/
+  group 'pin'
+    tab 'B' https://b.example/
 win
   pinned
-    tab "Cal" https://cal.example/
+    tab 'Cal' https://cal.example/
 win
-  group "Pinned"
-    tab "D" https://d.example/
+  group 'Pinned'
+    tab 'D' https://d.example/
 `
 )
 
@@ -477,22 +494,22 @@ Todo:later
 `,
   tabs`
 win
-  group "pin"
-    tab "P" https://p.example/
-  group "Work:"
-    tab "A" https://a.example/
-  group "Todo: later"
-    tab "B" https://b.example/
-  group "https://x.example/ notes"
-    tab "C" https://c.example/
-  group "a\\b and x"
-    tab "D" https://d.example/
-  group "trailing\\"
-    tab "E" https://e.example/
-  group "Todo:later"
-    tab "F" https://f.example/
-  tab "" todo:later
-    comment "https://g.example/ G"
+  group 'pin'
+    tab 'P' https://p.example/
+  group 'Work:'
+    tab 'A' https://a.example/
+  group 'Todo: later'
+    tab 'B' https://b.example/
+  group 'https://x.example/ notes'
+    tab 'C' https://c.example/
+  group 'a\\b and x'
+    tab 'D' https://d.example/
+  group 'trailing\\'
+    tab 'E' https://e.example/
+  group 'Todo:later'
+    tab 'F' https://f.example/
+  tab '' todo:later
+    comment 'https://g.example/ G'
 `
 )
 
@@ -502,7 +519,7 @@ example(
 `,
   tabs`
 win
-  tab "" about:blank
+  tab '' about:blank
 `
 )
 
@@ -515,7 +532,7 @@ example(
 `,
   tabs`
 win
-  tab "" about:blank
+  tab '' about:blank
 `
 )
 
@@ -529,9 +546,9 @@ https://a.example/ A
 ␣stray
 `,
   tabs`
-error 1 E1 "group \"example.com\" has no indented tab after it; URLs need a scheme, eg https://example.com"
-error 3 E2 "expected a tab in a group: a URL, then an optional title"
-error 5 E3 "indented line under a tab with no whole indent level"
+error 1 E1 'group "example.com" has no indented tab after it; URLs need a scheme, eg https://example.com'
+error 3 E2 'expected a tab in a group: a URL, then an optional title'
+error 5 E3 'indented line under a tab with no whole indent level'
 `
 )
 
@@ -551,12 +568,12 @@ reading␍
   tabs`
 win
   pinned
-    tab "Mail" https://mail.example/
-  tab "A" https://a.example/
-    comment "note with trailing spaces␣␣"
+    tab 'Mail' https://mail.example/
+  tab 'A' https://a.example/
+    comment 'note with trailing spaces␣␣'
 win
-  group "reading"
-    tab "B" https://b.example/
+  group 'reading'
+    tab 'B' https://b.example/
 `,
   tabs`
 Pin␍
@@ -578,9 +595,9 @@ https://c.example/ C␄
 `,
   tabs`
 win
-  tab "A" https://a.example/
-  tab "B" https://b.example/
-  tab "C" https://c.example/
+  tab 'A' https://a.example/
+  tab 'B' https://b.example/
+  tab 'C' https://c.example/
 `,
   tabs`
 https://a.example/ A
@@ -711,18 +728,18 @@ reading
   tabs`
 win
   pinned
-    tab "Mail" https://mail.example/
-  tab "" https://a.example/
-  tab "Docs" data:text/plain,hi%20there
-    comment "my comment"
-  group "reading"
-    tab "B" https://b.example/
-      comment "note under a grouped tab"
+    tab 'Mail' https://mail.example/
+  tab '' https://a.example/
+  tab 'Docs' data:text/plain,hi%20there
+    comment 'my comment'
+  group 'reading'
+    tab 'B' https://b.example/
+      comment 'note under a grouped tab'
   unnamed
-    tab "C" https://c.example/
+    tab 'C' https://c.example/
 win
   unnamed
-    tab "D" https://d.example/
+    tab 'D' https://d.example/
 `
 )
 
@@ -733,7 +750,7 @@ chrome://newtab/ New Tab
 `,
   tabs`
 win
-  tab "New Tab" chrome://newtab/
+  tab 'New Tab' chrome://newtab/
 `,
   tabs`
 `
@@ -746,7 +763,7 @@ about:blank
 `,
   tabs`
 win
-  tab "" about:blank
+  tab '' about:blank
 `,
   tabs`
 `
@@ -761,7 +778,7 @@ Pin
   tabs`
 win
   pinned
-    tab "" about:blank
+    tab '' about:blank
 `
 )
 
@@ -773,7 +790,7 @@ example(
   tabs`
 win
   unnamed
-    tab "" about:blank
+    tab '' about:blank
 `
 )
 
@@ -784,6 +801,6 @@ work
   \
 `,
   tabs`
-error 2 E2 "expected a tab in a group: a URL, then an optional title"
+error 2 E2 'expected a tab in a group: a URL, then an optional title'
 `
 )

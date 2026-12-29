@@ -31,6 +31,6 @@ example(
     https://a.example/ A
     `,
   tabs`
-    error 1 E1 "group \"data: T\" has no indented tab after it"
+    error 1 E1 'group "data: T" has no indented tab after it'
     `
 )
