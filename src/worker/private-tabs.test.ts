@@ -102,6 +102,22 @@ for (const row of [
   test(`private: an ID leaked in ${row.name} is caught`, () =>
     expect(row.in).toMatch(marker))
 
+for (const row of [
+  {name: 'an ID', key: 777_000_001},
+  {name: 'a URL', key: 'https://secret.test/'}
+])
+  for (const op of ['get', 'put', 'delete'] as const)
+    test(`private: ${row.name} leaked as the key of a ${op} is caught`, async () => {
+      await using env = await WorkerEnv.new(text, 'private', ignoredText)
+      expect(env.trace()).not.toMatch(marker)
+      const store = env.db.api
+        .transaction('session', 'readwrite')
+        .objectStore('session')
+      if (op === 'put') store.put(true, row.key)
+      else store[op](row.key)
+      expect(env.trace()).toMatch(marker)
+    })
+
 test("private: a backup's timestamp isn't taken for a leaked ID", () => {
   const millis = 3534.049554
   // what failed once, by chance.
