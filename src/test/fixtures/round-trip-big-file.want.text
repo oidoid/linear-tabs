@@ -1,4 +1,4 @@
-window
+win
   pinned
     tab "Inbox (3)" https://docs.example/1
     tab "Calendar – Week 51" https://mail.example/2
@@ -28,7 +28,7 @@ window
   tab "Video 19" https://video.example/19
   tab "Notes 20" https://notes.example/20
   tab "Docs 21" https://docs.example/21
-window
+win
   pinned
     tab "a second window, tab-indented" https://mail.example/22
   tab "News 23" https://news.example/23
@@ -43,7 +43,7 @@ window
   tab "Notes 30" https://notes.example/30
   tab "Docs 31" https://docs.example/31
   tab "Mail 32" https://mail.example/32
-window
+win
   unnamed
     tab "News 33" https://news.example/33
     tab "Shop 34" https://shop.example/34
@@ -64,7 +64,7 @@ window
   tab "Music 48" https://music.example/48
   tab "Video 49" https://video.example/49
   tab "Notes 50" https://notes.example/50
-window
+win
   tab "a data URL" data:text/html,%3Ch1%3Ehi%3C/h1%3E
   tab "" about:blank
   tab "New Tab" chrome://newtab/

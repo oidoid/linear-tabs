@@ -1,4 +1,4 @@
-window
+win
   unnamed
     tab "A" https://a.example/
   tab "B" https://b.example/
@@ -12,9 +12,9 @@ window
   unnamed
     tab "G" https://g.example/
   tab "H" https://h.example/
-window
+win
   unnamed
     tab "I" https://i.example/
-window
+win
   unnamed
     tab "J" https://j.example/
