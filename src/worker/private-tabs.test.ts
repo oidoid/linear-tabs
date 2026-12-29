@@ -5,7 +5,7 @@
 // `fireAll()`.
 import {expect, test} from 'bun:test'
 import {tabs} from '../test/examples.ts'
-import {WorkerEnv} from '../test/worker-env.ts'
+import {WorkerEnv, workerMillis} from '../test/worker-env.ts'
 import {confirmScope} from './confirm-scope.ts'
 import type {Confirmation} from './store.ts'
 
@@ -90,6 +90,23 @@ test('private: a listener added to any event with no check is caught', async () 
     await fireClosing(env, id)
     expect([name, marker.test(env.trace())]).toStrictEqual([name, true])
   }
+})
+
+for (const row of [
+  {name: 'a value', in: JSON.stringify({tabID: 777_000_001})},
+  {name: 'a list', in: JSON.stringify([1, 777_000_001, 2])},
+  {name: 'a key', in: JSON.stringify({777_000_001: 'a'})},
+  {name: 'text', in: 'no tab 777000001.'},
+  {name: 'a longer name', in: 'tab-1777000001'}
+])
+  test(`private: an ID leaked in ${row.name} is caught`, () =>
+    expect(row.in).toMatch(marker))
+
+test("private: a backup's timestamp isn't taken for a leaked ID", () => {
+  const millis = 3534.049554
+  // what failed once, by chance.
+  expect(String(millis * 50)).toBe('176702.47770000002')
+  expect(String(workerMillis(millis))).not.toMatch(marker)
 })
 
 test("private: a private tab's URL that 0.1.6 stored is gone once updated", async () => {

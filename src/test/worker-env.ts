@@ -261,7 +261,7 @@ export class WorkerEnv {
         warn: show('log')
       },
       reportError: show('error'),
-      Date: {now: () => performance.now() * speedup},
+      Date: {now: () => workerMillis(performance.now())},
       setTimeout: (run: () => void, millis: number) =>
         setTimeout(run, millis / speedup)
     }
@@ -278,6 +278,14 @@ export class WorkerEnv {
       'the first sync'
     )
   }
+}
+
+/**
+ * the worker's `Date.now()`, whole like the real one: a fraction's digits can
+ * look like an ignored window's ID, and whole millis take hours to.
+ */
+export function workerMillis(millis: number): number {
+  return Math.trunc(millis * speedup)
 }
 
 async function build(): Promise<string> {
