@@ -15,13 +15,13 @@ reading
 https://d.example/ D␄
 `,
   tabs`
-window
+win
   tab "A" https://a.example/
   group "reading"
     tab "B" https://b.example/
       comment "comment indented by two spaces and a tab"
     tab "C" https://c.example/
-window
+win
   tab "D" https://d.example/
 `
 )
@@ -51,7 +51,7 @@ https://h.example/␣␣
 https://i.example/Title
 `,
   tabs`
-window
+win
   tab "" https://a.example/
   tab "Docs" https://b.example/
   tab "Tab-separated" https://c.example/
@@ -75,7 +75,7 @@ example.com
   https://d.example/ D
 `,
   tabs`
-window
+win
   tab "A" https://a.example/
     comment "https://b.example/ B is a comment, not a tab"
   group "Docs https://x.example/"
@@ -108,7 +108,7 @@ File: taxes
   https://c.example/ C
 `,
   tabs`
-window
+win
   group "Work:"
     tab "A" https://a.example/
   group "Work: Q3"
@@ -179,7 +179,7 @@ localhost:3000
   https://b.example/ B
 `,
   tabs`
-window
+win
   tab "" about:blank
     comment "https://a.example/"
   tab "" mailto:a@example.com
@@ -251,11 +251,11 @@ https://a.example.com
   todo:read.
 `,
   tabs`
-window
+win
   tab "" work:
   tab "" https://a.example.com/
     comment "https://b.example.com"
-window
+win
   tab "" about:
   tab "" https://a.example.com/
     comment "todo:read."
@@ -269,7 +269,7 @@ Work:
   a.example.com
 `,
   tabs`
-window
+win
   tab "" work:
     comment "a.example.com"
 `
@@ -304,7 +304,7 @@ other
 https://b.example/ B
 `,
   tabs`
-window
+win
   group "reading"
     tab "Bun" https://bun.sh/
       comment "a comment"
@@ -395,13 +395,13 @@ https://d.example/ D
 
 `,
   tabs`
-window
+win
   tab "A" https://a.example/
-window
+win
   tab "B" https://b.example/
-window
+win
   tab "C" https://c.example/
-window
+win
   tab "D" https://d.example/
 `
 )
@@ -440,16 +440,16 @@ Pinned
   https://d.example/ D
 `,
   tabs`
-window
+win
   pinned
     tab "Mail" https://mail.example/
   tab "A" https://a.example/
   group "pin"
     tab "B" https://b.example/
-window
+win
   pinned
     tab "Cal" https://cal.example/
-window
+win
   group "Pinned"
     tab "D" https://d.example/
 `
@@ -476,7 +476,7 @@ Todo:later
   https://g.example/ G
 `,
   tabs`
-window
+win
   group "pin"
     tab "P" https://p.example/
   group "Work:"
@@ -501,7 +501,7 @@ example(
   tabs`
 `,
   tabs`
-window
+win
   tab "" about:blank
 `
 )
@@ -514,7 +514,7 @@ example(
 
 `,
   tabs`
-window
+win
   tab "" about:blank
 `
 )
@@ -549,12 +549,12 @@ reading␍
 
 `,
   tabs`
-window
+win
   pinned
     tab "Mail" https://mail.example/
   tab "A" https://a.example/
     comment "note with trailing spaces␣␣"
-window
+win
   group "reading"
     tab "B" https://b.example/
 `,
@@ -577,7 +577,7 @@ https://b.example/ B
 https://c.example/ C␄
 `,
   tabs`
-window
+win
   tab "A" https://a.example/
   tab "B" https://b.example/
   tab "C" https://c.example/
@@ -709,7 +709,7 @@ reading
   https://d.example/ D
 `,
   tabs`
-window
+win
   pinned
     tab "Mail" https://mail.example/
   tab "" https://a.example/
@@ -720,7 +720,7 @@ window
       comment "note under a grouped tab"
   unnamed
     tab "C" https://c.example/
-window
+win
   unnamed
     tab "D" https://d.example/
 `
@@ -732,7 +732,7 @@ example(
 chrome://newtab/ New Tab
 `,
   tabs`
-window
+win
   tab "New Tab" chrome://newtab/
 `,
   tabs`
@@ -745,7 +745,7 @@ example(
 about:blank
 `,
   tabs`
-window
+win
   tab "" about:blank
 `,
   tabs`
@@ -759,7 +759,7 @@ Pin
   about:blank
 `,
   tabs`
-window
+win
   pinned
     tab "" about:blank
 `
@@ -771,7 +771,7 @@ example(
 ␣␣about:blank
 `,
   tabs`
-window
+win
   unnamed
     tab "" about:blank
 `

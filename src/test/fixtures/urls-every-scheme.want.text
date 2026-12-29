@@ -1,4 +1,4 @@
-window
+win
   tab "https" https://a.example/
   tab "http" http://a.example/
   tab "upper" https://a.example/

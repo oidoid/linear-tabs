@@ -1,4 +1,4 @@
-window
+win
   pinned
     tab "Mail" https://mail.example/
       comment "pinned note"

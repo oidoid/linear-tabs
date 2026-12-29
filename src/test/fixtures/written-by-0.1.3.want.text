@@ -1,4 +1,4 @@
-window
+win
   pinned
     tab "Mail (3)" https://a.example/mail
     tab "Calendar – Week 51" https://a.example/calendar
@@ -37,12 +37,12 @@ window
   tab "Settings" chrome://settings/
   tab "" data:
   tab "notes.text" file:///home/me/notes.text
-window
+win
   group "Reading “list”"
     tab "Page 15" https://a.example/15
     tab "Page 16" https://a.example/16
   tab "a title with odd   spaces" https://a.example/long
-window
+win
   unnamed
     tab "Page 17" https://a.example/17
   tab "" https://a.example/last

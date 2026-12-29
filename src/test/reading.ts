@@ -2,7 +2,7 @@ import type {ParseResult, Tab} from '../core/model.ts'
 
 /**
  * prints a parse in the reading notation, one node per line, indented two
- * spaces a level: `window`, `tab "<title>" <normalized URL>`,
+ * spaces a level: `win`, `tab "<title>" <normalized URL>`,
  * `group "<name>"`, `unnamed` (an unnamed group), `pinned` (a window's
  * pinned tabs), `comment "<text>"` (without its tab's levels), or, for a
  * failed parse, `error <line> <code> "<msg>"`. quoted strings escape `"`
@@ -15,7 +15,7 @@ export function fmtReading(result: Readonly<ParseResult>): string {
       .join('\n')
   const lines: string[] = []
   for (const win of result.wins) {
-    lines.push('window')
+    lines.push('win')
     for (const node of win.nodes) {
       if (node.type === 'Tab') {
         fmtTab(lines, node, '  ')
