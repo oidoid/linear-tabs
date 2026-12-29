@@ -171,8 +171,7 @@ dialog h2 {
   margin-top: 0;
 }
 
-/* an empty line above each, setting it apart from the file buttons. */
-.file-urls,
+/* an empty line above, setting it apart from the file buttons. */
 .sponsor {
   margin-top: 2lh;
 }

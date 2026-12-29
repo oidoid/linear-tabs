@@ -82,16 +82,15 @@ test(
 )
 
 test(
-  'options: Open Extension Details, its mark, and its tip end the File ' +
-    "section, after View File's text, with the sponsor line's gap above",
-  async () => {
-    const text = options.replaceAll(/\s+/g, ' ').replaceAll(/> </g, '><')
-    const row =
-      /<pre id="file-text" hidden><\/pre><p class="file-urls">(.*?)<\/p><\/section><p class="sponsor">/.exec(
-        text
-      )?.[1]
+  'options: Open Extension Details, its mark, and its tip end Settings, ' +
+    'after Disable backups',
+  () => {
+    const settings = /<h2>Settings<\/h2>([\s\S]*?)<\/section>/.exec(
+      options
+    )![1]!
+    const last = settings.slice(settings.lastIndexOf('<p'))
     expect(
-      [...(row ?? '').matchAll(/<(button|span)\b[^>]*?id="([\w-]+)"/g)].map(
+      [...last.matchAll(/<(button|span)\b[^>]*?id="([\w-]+)"/g)].map(
         ([, tag, id]) => `${tag} ${id}`
       )
     ).toStrictEqual([
@@ -99,9 +98,6 @@ test(
       'span file-urls',
       'span file-urls-tip'
     ])
-    expect(await readCSS()).toMatch(
-      /\.file-urls,\s*\.sponsor\s*\{\s*margin-top:\s*2lh;\s*\}/
-    )
   }
 )
 
