@@ -115,7 +115,7 @@ test(
         `<span id="${id}-tip" class="tip">${buttons[id].tip}</span>`
       )
     expect(text).toInclude(
-      `<span id="file-urls-tip" class="tip">${fileURLsTips.On}</span>`
+      `<span id="file-urls-tip" class="tip">${fileURLsTips.Off}</span>`
     )
     // disabled in the HTML too, so nothing clicks before the first render.
     for (const id of fileButtonIDs) {

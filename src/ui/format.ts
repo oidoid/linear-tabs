@@ -90,11 +90,12 @@ export const manualSyncOffTip: string = 'Turn on manual sync to use.'
 
 /**
  * the tip beside Open Extension Details, by whether the setting is on. the
- * HTML has the On one, which is true either way, should the first render fail.
+ * HTML has the Off one, which reads fine either way, should the first render
+ * fail.
  */
 export const fileURLsTips: {readonly [state in 'On' | 'Off']: string} = {
-  On: 'Optional: "Allow access to file URLs" lets Linear Tabs open file: tabs.',
-  Off: 'Off: turn on "Allow access to file URLs" to open file: tabs.'
+  On: '"Allow access to file URLs" enabled to open file: tabs.',
+  Off: 'Enable "Allow access to file URLs" to open file: tabs.'
 }
 
 /** without it, access is only for this visit. */
