@@ -508,82 +508,27 @@ export class Chromium {
   }
 
   /**
-   * a WebP of the whole page at a width, its height fitted to the content, as
-   * the page really renders.
-   */
-  /** emulates the system's light or dark mode for a page. */
-  async colorScheme(session: string, scheme: 'light' | 'dark'): Promise<void> {
-    await this.#send(
-      'Emulation.setEmulatedMedia',
-      {features: [{name: 'prefers-color-scheme', value: scheme}]},
-      session
-    )
-  }
-
-  /**
-   * a screenshot at width, as tall as the page unless height fixes it, as a
-   * window does.
-   */
-  /**
-   * scale is device pixels per CSS pixel, eg 2 for a sharp image on
+   * a PNG of a page at a size.
+   * @arg scale is device pixels per CSS pixel, eg 2 for a sharp image on
    * high-density screens.
    */
   async capture(
     session: string,
-    width: number,
-    fixedHeight?: number,
-    scale = 1,
-    opts: {format?: 'webp' | 'png'; scrollTo?: string | undefined} = {}
+    w: number,
+    h: number,
+    scale: number
   ): Promise<Uint8Array> {
-    const metrics = {deviceScaleFactor: scale, mobile: false, width}
     await this.#send(
       'Emulation.setDeviceMetricsOverride',
-      {...metrics, height: 600},
+      {width: w, height: h, deviceScaleFactor: scale, mobile: false},
       session
-    )
-    const height =
-      fixedHeight ??
-      Number(
-        await this.evalIn(
-          session,
-          'Math.ceil(document.body.getBoundingClientRect().bottom + ' +
-            'parseFloat(getComputedStyle(document.body).marginBottom))'
-        )
-      )
-    await this.#send(
-      'Emulation.setDeviceMetricsOverride',
-      {...metrics, height},
-      session
-    )
-    // a store shot shows the page, not a headless scrollbar beside it, and
-    // blank room below lets a section scroll to the top; both undone after.
-    // only a shot that scrolls gets the room: the confirm is a full-height
-    // column, which the room would squeeze to its smallest.
-    const framed = opts.format === 'png'
-    if (framed)
-      await this.evalIn(
-        session,
-        `document.documentElement.style.scrollbarWidth = 'none'; ${opts.scrollTo ? "document.body.style.paddingBottom = '100vh'" : ''}`
-      )
-    await this.evalIn(
-      session,
-      opts.scrollTo
-        ? `(el => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 16))(document.querySelector(${JSON.stringify(opts.scrollTo)}))`
-        : 'window.scrollTo(0, 0)'
     )
     const rsp = (await this.#send(
       'Page.captureScreenshot',
-      opts.format === 'png' ? {format: 'png'} : {format: 'webp', quality: 90},
+      {format: 'png'},
       session
-    )) as {
-      result?: {data?: string}
-    }
-    if (framed)
-      await this.evalIn(
-        session,
-        `document.documentElement.style.scrollbarWidth = ''; document.body.style.paddingBottom = ''; window.scrollTo(0, 0)`
-      )
-    if (!rsp.result?.data) throw Error('no screenshot')
+    )) as {result?: {data?: string}}
+    if (!rsp.result?.data) throw Error('no capture')
     return Uint8Array.fromBase64(rsp.result.data)
   }
 

@@ -33,15 +33,15 @@ If you like [Linear Text](https://lineartext.com/), you'll like Linear Tabs.
 
 ## Screenshots
 
-The options page and the prompt window asking before a newly opened file changes the browser, each in light and dark.
+Chromium, with its tabs as lines of a `.tabs` file in VS Code, then the options page, in light and dark.
 
-<img src="docs/opts-backups.webp" width="760" alt="The options page syncing weekend.tabs: the file buttons, each with a short tip; an Open Extension Details button marked ✗, for off, with its tip in amber, as a warning; a line about sponsoring; the settings checkboxes; no errors; and the current file above three backups, the newest with its Diff open, Shop marked - and Maps marked +.">
+<img src="docs/1-sync.webp" width="1280" alt="Chromium, with 16 tabs open, beside linear.tabs in VS Code, with a line for each tab: its URL and title. Caption: Your tabs, as one plaintext file.">
 
-<img src="docs/opts-backups-dark.webp" width="760" alt="The same options page in dark mode.">
+<img src="docs/2-delete.webp" width="1280" alt="The file in VS Code, down to five lines. Over Chromium, Linear Tabs' prompt asks to close 11 tabs, listing each lamp and rug marked -, above Cancel and Apply buttons. Caption: Delete lines to close tabs.">
 
-<img src="docs/prompt-first-apply.webp" width="520" alt="The prompt window asking to apply weekend.tabs to the browser: a diff that closes the blank tab, marked -, and opens a window of pinned, grouped, and loose tabs, marked +, then Cancel and Apply buttons.">
+<img src="docs/5-backups.webp" width="1280" alt="The options page in a Chromium tab, at Backups: the current file above its earlier versions, each with its time, size, and what changed, and View, Diff, and Restore… buttons. The current file's Diff is open, with To Lisbon marked - and Trail Map marked +. Caption: Backs up your file before changing it.">
 
-<img src="docs/prompt-first-apply-dark.webp" width="520" alt="The same prompt window in dark mode.">
+<img src="docs/5-backups-dark.webp" width="1280" alt="The same options page in dark mode.">
 
 ## Terminology
 

@@ -38,13 +38,13 @@ Text to paste into the developer dashboard, field by field. See the readme's Pub
 
 **Icon:** [`public/icon-128.png`](../public/icon-128.png).
 
-**Screenshots** (1280 by 800, from `bun run screenshots`: each page laid out at 1280 by 800 as in a browser at 100%, captured at 2x, and downsampled once), in order:
+**Screenshots** (1280 by 800, from `bun run screenshots`: the demo video's desktop laid out for this size, with the real extension and editor captured at 2x and downsampled once), in order:
 
-1. [`screenshots/1-prompt-first-apply.jpg`](screenshots/1-prompt-first-apply.jpg): opening a file asks before the browser changes to match it.
-2. [`screenshots/2-prompt-big-close.jpg`](screenshots/2-prompt-big-close.jpg): a big close asks first, with each change in context.
-3. [`screenshots/3-opts-backups.jpg`](screenshots/3-opts-backups.jpg): the options page, with the file's backups.
-4. [`screenshots/4-opts-parse-error.jpg`](screenshots/4-opts-parse-error.jpg): a file with errors pauses syncing and lists them.
-5. [`screenshots/5-opts-backups-dark.jpg`](screenshots/5-opts-backups-dark.jpg): dark mode.
+1. [`screenshots/1-sync.jpg`](screenshots/1-sync.jpg): "Your tabs, as one plaintext file." Chromium's tabs beside the same tabs as lines in VS Code.
+2. [`screenshots/2-delete.jpg`](screenshots/2-delete.jpg): "Delete lines to close tabs." 11 lines deleted, and Linear Tabs' prompt asking first.
+3. [`screenshots/3-paste.jpg`](screenshots/3-paste.jpg): "Paste links to open them." A pasted Trip group, open in Chromium.
+4. [`screenshots/4-sort.jpg`](screenshots/4-sort.jpg): "Sort lines to sort tabs." The lines and the tabs, both A to Z.
+5. [`screenshots/5-backups.jpg`](screenshots/5-backups.jpg): "Backs up your file before changing it." The options page's backups, with a Diff open. It isn't "every change": Linear Tabs backs up the file before its own writes, not before your edits.
 
 **Promo video:** the store only takes a YouTube URL. Upload [`docs/linear-tabs-demo.mp4`](../docs/linear-tabs-demo.mp4) to YouTube under the publishing account, with:
 

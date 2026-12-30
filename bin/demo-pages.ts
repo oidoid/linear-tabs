@@ -249,6 +249,16 @@ export function pageHTML(title: string): string {
       section { padding: 14px 18px; border-radius: 12px; background: ${color(96)} }
       h2 { margin: 0 0 4px; font-size: 21px }
       section p { margin: 0 }
+      /* a narrow window, as in the screenshots. */
+      @media (max-width: 640px) {
+        header { padding: 8px 24px }
+        main { padding: 14px 24px }
+        h1 { font-size: 34px }
+        main > p { font-size: 18px; margin: 4px 0 14px }
+        a { margin: 0 0 14px }
+        section { padding: 12px 14px; font-size: 17px }
+        h2 { font-size: 18px }
+      }
     </style>
     <header>${icon}${site}</header>
     <svg class="art" viewBox="0 0 1080 210" preserveAspectRatio="none" aria-hidden="true">
