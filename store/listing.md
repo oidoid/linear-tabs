@@ -65,19 +65,28 @@ Re-record the video with `bun run demo-video`; the plan is in [Demo Video](#demo
 
 ## Demo Video
 
-A 26-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs on the left, the `.tabs` file in VS Code on the right.
+A 44-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs on the left, and its `.tabs` file in VS Code on the right. Both stay in view the whole time, and the view never zooms, pans, or crops.
 
 ### Storyboard
 
-Each caption is one short line at the bottom, and every key and click shows as a label above it. The recording starts with `linear.tabs` already linked.
+One edit in the browser, then three in the file, each saved and then applied by a click into Chromium, since Linear Tabs reads the file when the browser gains focus. The recording starts with `linear.tabs` already linked.
 
-| Beat | Time    | Shows                                                                                                                                                                                                                        | Caption                                                                         |
-| ---- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1    | 0-3.5s  | Chromium (left) with four tabs, two in a Recipes group, and the same tabs as lines of `linear.tabs` in the editor (right).                                                                                                   | Your tabs, as one plaintext file.                                               |
-| 2    | 3.5-13s | In the editor, a Trip group with two URLs typed at the end of the file, then File › Save, pausing on Save.                                                                                                                   | Add a group to the file and save it…                                            |
-| 3    | 13-18s  | A click into Chromium (Linear Tabs reads the file when the browser gains focus); a Trip group opens with both tabs, and a click on Flights shows its page. The editor reloads the tabs' titles that Linear Tabs writes back. | …And the browser syncs.                                                         |
-| 4    | 18-23s  | The Bread tab closed by its ✕; Bread's line leaves the file in the editor.                                                                                                                                                   | Close a tab, and its line leaves the file.                                      |
-| 5    | 23-26s  | A card: icon, name, tagline, and URL.                                                                                                                                                                                        | Linear Tabs · Your tabs, as one plaintext file. · github.com/oidoid/linear-tabs |
+| Beat | Time       | Shows                                                                                                                                                                                | Narration and caption                                                                            |
+| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| 1    | 0-6s       | Both windows: Chromium with 18 tabs, and the same tabs as lines of `linear.tabs`. The pointer goes from one to the other.                                                            | I have many tabs open in Chrome on the left. On the right, are the same tab URLs as a textfile.  |
+| 2    | 6-11s      | A click on a page's link opens a tab, and its line appears in the file.                                                                                                              | They stay in sync. Open a new tab and it automatically saves to the textfile.                    |
+| 3    | 11-18.5s   | The cleanup: Ctrl+Shift+End selects the 12 shopping tabs' lines, Delete removes them, and File > Save saves. A click into Chromium, and Linear Tabs asks before it closes that many. | It works both ways. Delete some lines from the textfile and click save.                          |
+| 4    | 18.5-21.5s | A click on Apply, and the tabs vanish.                                                                                                                                               | Hit Apply and those tabs are now gone from Chrome.                                               |
+| 5    | 21.5-28.5s | A Trip group typed at the end of the file, three links pasted under it, and File > Save. A click into Chromium, and the group opens.                                                 | Let’s make a new group, paste in a few links from a friend, click save, and they open in Chrome. |
+| 6    | 28.5-34.5s | The seven tabs above the group selected, sorted with VS Code's Sort Lines Ascending, and saved. A click into Chromium, and the tabs shuffle into order.                              | Sort the lines, save, and the tabs sort too.                                                     |
+| 7    | 34.5-39s   | A click into each window, which changes nothing but the focus.                                                                                                                       | Switching between the Chrome GUI and text makes tabs easy to manage.                             |
+| 8    | 39-44.5s   | A card: icon, name, tagline, and github.com/oidoid/linear-tabs.                                                                                                                      | Linear Tabs. Your tabs, as one plaintext file.                                                   |
+
+- **Narration:** a clip for each beat in [`narration/`](narration/), as recorded. The script cleans them: it repairs clipped peaks, cuts rumble and room noise, and evens out the loudness. To redo a line, replace its file, and its words in [`script.json`](narration/script.json), which the captions come from. A beat lasts at least as long as its clip, and its clicks land on the words that name them, so check the beat's times in [`demo-video.ts`](../bin/demo-video.ts) too.
+- **Sound:** a press for every real key, cut from a recording of a real keyboard, [`keys.flac`](narration/keys.flac), and a made-up click for every mouse press, all well under the voice. No music.
+- **Text on screen:** the caption says what the narration does, since social plays muted. Every key and click shows as a label above it. Everything that matters is big enough to read at half size.
+- **Shape:** 1920 by 1080.
+- **Honesty:** nothing is staged. The prompt is Linear Tabs' own, for an edit that closes more than ten tabs, and the other edits are too small to ask. Only the desktop, title bars, and pointer are drawn, and the windows placed, since no window manager runs on the hidden screen. The pages are made up.
 
 ## Privacy
 

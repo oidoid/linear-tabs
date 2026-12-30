@@ -7,7 +7,9 @@ import {waitFor} from './chromium.ts'
 
 /** an Xvfb screen; dispose to stop it. needs Xvfb and xdotool. */
 export class HiddenDisplay {
-  static async new(): Promise<HiddenDisplay> {
+  static async new(
+    size: {readonly w: number; readonly h: number} = {w: 1280, h: 800}
+  ): Promise<HiddenDisplay> {
     const home = await mkdtemp(join(tmpdir(), 'linear-tabs-display-'))
     const name = freeDisplay()
     const cmd = [
@@ -15,7 +17,7 @@ export class HiddenDisplay {
       name,
       '-screen',
       '0',
-      '1280x800x24',
+      `${size.w}x${size.h}x24`,
       '-nolisten',
       'tcp'
     ]
@@ -147,7 +149,7 @@ export class HiddenDisplay {
 }
 
 /** the lowest display number with no X server, eg, `:99`. */
-export function freeDisplay(): string {
+function freeDisplay(): string {
   for (let num = 99; ; num++)
     if (
       !existsSync(toSocketPath(`:${num}`)) &&

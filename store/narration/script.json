@@ -1,0 +1,53 @@
+[
+  {
+    "name": "1-tabs",
+    "captions": {
+      "0": "I have many tabs open in Chrome on the left.",
+      "3.1": "On the right, are the same tab URLs as a textfile."
+    }
+  },
+  {
+    "name": "2-sync",
+    "captions": {
+      "0": "They stay in sync.",
+      "1.6": "Open a new tab and it automatically saves to the textfile."
+    }
+  },
+  {
+    "name": "3-delete",
+    "captions": {
+      "0": "It works both ways.",
+      "2.3": "Delete some lines from the textfile and click save."
+    }
+  },
+  {
+    "name": "4-apply",
+    "captions": {
+      "0": "Hit Apply and those tabs are now gone from Chrome."
+    }
+  },
+  {
+    "name": "5-paste",
+    "captions": {
+      "0": "Let’s make a new group, paste in a few links from a friend, click save, and they open in Chrome."
+    }
+  },
+  {
+    "name": "6-sort",
+    "captions": {
+      "0": "Sort the lines, save, and the tabs sort too."
+    }
+  },
+  {
+    "name": "7-switch",
+    "captions": {
+      "0": "Switching between the Chrome GUI and text makes tabs easy to manage."
+    }
+  },
+  {
+    "name": "8-end",
+    "captions": {
+      "0": "Linear Tabs. Your tabs, as one plaintext file."
+    }
+  }
+]

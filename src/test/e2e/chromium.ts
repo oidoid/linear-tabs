@@ -446,11 +446,7 @@ export class Chromium {
     ).result?.sessionId
     if (!session) throw Error('no session to render in')
     try {
-      await this.#send(
-        'Emulation.setDeviceMetricsOverride',
-        {width: w, height: h, deviceScaleFactor: 1, mobile: false},
-        session
-      )
+      await this.fixSize(session, w, h)
       if (format === 'png')
         await this.#send(
           'Emulation.setDefaultBackgroundColorOverride',
@@ -475,6 +471,26 @@ export class Chromium {
     } finally {
       await this.#send('Target.closeTarget', {targetId: target})
     }
+  }
+
+  /** fixes the size a page lays out and is captured at, in pixels. */
+  async fixSize(session: string, w: number, h: number): Promise<void> {
+    await this.#send(
+      'Emulation.setDeviceMetricsOverride',
+      {width: w, height: h, deviceScaleFactor: 1, mobile: false},
+      session
+    )
+  }
+
+  /** a JPEG of a page as it is, at its size from `fixSize()`. */
+  async screenshot(session: string): Promise<Uint8Array> {
+    const rsp = (await this.#send(
+      'Page.captureScreenshot',
+      {format: 'jpeg', quality: 100},
+      session
+    )) as {result?: {data?: string}}
+    if (!rsp.result?.data) throw Error('no screenshot')
+    return Uint8Array.fromBase64(rsp.result.data)
   }
 
   /** reloads a page and waits for its new document. */
