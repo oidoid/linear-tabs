@@ -65,19 +65,25 @@ Re-record the video with `bun run demo-video`; the plan is in [Demo Video](#demo
 
 ## Demo Video
 
-A 26-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs on the left, the `.tabs` file in VS Code on the right.
+A 33-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs, and its `.tabs` file in VS Code, as two windows on a desktop. The view zooms in on the one in use, which comes to the front.
 
 ### Storyboard
 
-Each caption is one short line at the bottom, and every key and click shows as a label above it. The recording starts with `linear.tabs` already linked.
+Three edits to the file in a row, each saved and then applied by a click into Chromium, since Linear Tabs reads the file when the browser gains focus. The recording starts with `linear.tabs` already linked.
 
-| Beat | Time    | Shows                                                                                                                                                                                                                        | Caption                                                                         |
-| ---- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1    | 0-3.5s  | Chromium (left) with four tabs, two in a Recipes group, and the same tabs as lines of `linear.tabs` in the editor (right).                                                                                                   | Your tabs, as one plaintext file.                                               |
-| 2    | 3.5-13s | In the editor, a Trip group with two URLs typed at the end of the file, then File › Save, pausing on Save.                                                                                                                   | Add a group to the file and save it…                                            |
-| 3    | 13-18s  | A click into Chromium (Linear Tabs reads the file when the browser gains focus); a Trip group opens with both tabs, and a click on Flights shows its page. The editor reloads the tabs' titles that Linear Tabs writes back. | …And the browser syncs.                                                         |
-| 4    | 18-23s  | The Bread tab closed by its ✕; Bread's line leaves the file in the editor.                                                                                                                                                   | Close a tab, and its line leaves the file.                                      |
-| 5    | 23-26s  | A card: icon, name, tagline, and URL.                                                                                                                                                                                        | Linear Tabs · Your tabs, as one plaintext file. · github.com/oidoid/linear-tabs |
+| Beat | Time       | Shows                                                                                                                                                                                                                     | Narration and caption                                          |
+| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 1    | 0-5.5s     | The desktop, then a closer look at Chromium, crammed with 38 tabs. Then the same tabs as lines of `linear.tabs` in the editor, with a click where the shopping tabs start.                                                | These are my tabs. And this is the same thing, as a text file. |
+| 2    | 5.5-14.5s  | The cleanup: Ctrl+Shift+End selects the 30 shopping tabs' lines, and Delete and Ctrl+S remove them. A click into Chromium, and Linear Tabs asks before it closes that many. A click on Apply, and the tabs vanish.        | Delete some lines, save, and those tabs are gone.              |
+| 3    | 14.5-20s   | The paste: a Trip group with three links, pasted at the end of the file and saved. A click into Chromium, and the group opens.                                                                                            | Paste in a few links, and they open as a group.                |
+| 4    | 20-29.5s   | The sort: the eight tabs above the group selected, sorted with VS Code's Sort Lines Ascending, and saved. A click into Chromium, and the tabs shuffle into order, A to Z and through the rainbow. Then the whole desktop. | Sort the lines, and the tabs sort too.                         |
+| 5    | 29.5-33.5s | A card: icon, name, tagline, and github.com/oidoid/linear-tabs.                                                                                                                                                           | Linear Tabs. Your tabs, as one plaintext file.                 |
+
+- **Sound:** a click for every real key and mouse press, and the narration. No music.
+- **Narration:** a clip for each beat, in a folder as `1.wav` to `5.wav`, added with `bun run demo-video --narration=<folder>/`. A beat lasts at least as long as its clip, so the times above shift with it. Without a clip, a beat is silent.
+- **Text on screen:** the caption says what the narration does, since social plays muted. Every key and click shows as a label above it.
+- **Shape:** 1920 by 1080. Captions stay in the middle, so the sides can be cropped for social.
+- **Honesty:** nothing is staged. The prompt is Linear Tabs' own, for an edit that closes more than ten tabs, and the other two edits are too small to ask. Only the desktop, title bars, and pointer are drawn, and the windows placed, since no window manager runs on the hidden screen. The pages are made up.
 
 ## Privacy
 
