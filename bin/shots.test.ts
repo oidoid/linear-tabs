@@ -1,5 +1,13 @@
 import {expect, test} from 'bun:test'
-import {captureScale, jpegSize, storeSize, webpSize} from './shots.ts'
+import {
+  captureScale,
+  jpegSize,
+  optsLayout,
+  shotLayout,
+  shots,
+  storeSize,
+  webpSize
+} from './shots.ts'
 
 const readme: string = await Bun.file(
   new URL('../readme.md', import.meta.url)
@@ -34,11 +42,11 @@ test(
     expect(
       paths.map(path => path.replace('store/screenshots/', ''))
     ).toStrictEqual([
-      '1-prompt-first-apply.jpg',
-      '2-prompt-big-close.jpg',
-      '3-opts-backups.jpg',
-      '4-opts-parse-error.jpg',
-      '5-opts-backups-dark.jpg'
+      '1-sync.jpg',
+      '2-delete.jpg',
+      '3-paste.jpg',
+      '4-sort.jpg',
+      '5-backups.jpg'
     ])
     for (const path of paths)
       expect({path, ...jpegSize(await Bun.file(path).bytes())}).toStrictEqual({
@@ -48,14 +56,28 @@ test(
   }
 )
 
-test('shots: every readme shot comes in light and dark, and docs/ holds no other', () => {
+test('shots: docs/ holds just the shots the readme shows', () => {
   const shown = [...readme.matchAll(/<img src="docs\/([^"]+)\.webp"/g)].map(
     match => match[1]!
   )
-  for (const name of shown.filter(name => !name.endsWith('-dark')))
-    expect(shown).toContain(`${name}-dark`)
   const saved = [...new Bun.Glob('docs/*.webp').scanSync()].map(path =>
     path.replace(/^docs\/|\.webp$/g, '')
   )
-  expect(saved.sort()).toStrictEqual([...shown].sort())
+  expect(saved.sort()).toStrictEqual(shown.sort())
+  const want = Object.values(shots)
+    .filter(shot => shot.dirs.includes('docs/'))
+    .map(shot => shot.name)
+  expect(saved).toStrictEqual(want.sort())
 })
+
+for (const [name, layout] of Object.entries({shotLayout, optsLayout}))
+  test(`shots: ${name}'s windows fit, above the caption`, () => {
+    const {w, h, titleBarH, captionPx, winRects} = layout
+    // the caption's one line, its padding, and its gap from the bottom.
+    const captionTop = h - 14 - captionPx * 1.65
+    for (const rect of Object.values(winRects)) {
+      expect(Math.min(rect.x, rect.y - titleBarH)).toBeGreaterThan(0)
+      expect(rect.x + rect.w).toBeLessThan(w)
+      expect(rect.y + rect.h).toBeLessThan(captionTop)
+    }
+  })

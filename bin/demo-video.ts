@@ -6,53 +6,33 @@
 // folder, a new one in the OS temp folder by default.
 //
 // store/narration/ holds the script, a clip for each of its lines, and the
-// keyboard's sound. each beat lasts at least as long as its clip, and its actions land on
-// the words that name them, at times measured in the clip. so after replacing a
-// clip with a new take, check its beat's times.
-//
-// every program starts with an empty environment besides DISPLAY (`env
-// --ignore-environment`): no WAYLAND_DISPLAY, or Chromium draws on the
-// owner's desktop, and no session bus, or its file picker opens there through
-// the desktop portal. the editor gets a private bus that starts no services,
-// a throwaway profile and data folders, and a plaintext password store, so
-// it never touches the owner's keyring. copy and paste use the hidden screen's
-// own clipboard.
+// keyboard's sound. each beat lasts at least as long as its clip, and its
+// actions land on the words that name them, at times measured in the clip. so
+// after replacing a clip with a new take, check its beat's times.
 import {mkdir, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Chromium, waitFor} from '../src/test/e2e/chromium.ts'
-import {HiddenDisplay} from '../src/test/e2e/hidden-display.ts'
-import {
-  clickPromptButton,
-  nativePromptsArg,
-  readPromptButtons
-} from '../src/test/e2e/native-prompts.ts'
+import {DemoDesktop, readImage, readSceneHTML} from './demo-desktop.ts'
 import {
   activeURL,
-  findTitle,
   groupName,
   keptURLs,
   linksText,
   mapPage,
-  pageHTML,
   startPages,
   tripPages
 } from './demo-pages.ts'
 import {
-  browserScale,
   drawScene,
   ease,
-  editorScale,
   type Log,
   type Point,
   sceneAt,
-  sceneHTML,
-  screenRects,
+  screenRectsOf,
   toScreen,
-  videoH,
-  videoW,
+  videoLayout,
   type Win,
-  winRects,
   wins
 } from './demo-scene.ts'
 import {
@@ -92,23 +72,16 @@ const clickLeadSec: number = (moveMillis + settleMillis) / 1000
 
 /**
  * the editor is native, with no DOM to ask, so these are measured from stills,
- * from its window's top left: the first line's middle, a line's height, and
- * where lines start, then its menu.
+ * from its window's top left: the first line's middle, and where lines start,
+ * then its menu.
  */
-const editorLines = {x: 24, y: 67, h: 25 * editorScale} as const
+const editorLines = {x: 24, y: 67} as const
 const editorMenu = {file: {x: 26, y: 20}, save: {x: 70, y: 622}} as const
 /** places with nothing to click, to focus a window. */
 const idleAt = {
   browser: {x: 620, y: 182},
   editor: {x: 1780, y: 780}
 } as const satisfies {readonly [win: string]: Point}
-/** the editor's window, for the title it's found by. */
-const tabsFilename: string = 'linear.tabs'
-
-/** the hidden screen's width, up to the editor, the last window on it. */
-const recordW: number = screenRects.editor.x + screenRects.editor.w
-/** its height, down to the bottom of the editor, the tallest window. */
-const recordH: number = screenRects.editor.h
 
 /** a line of the script being said: when its clip starts, and it's over. */
 type Beat = {name: string; at: number; clipAt: number; until: number}
@@ -117,6 +90,13 @@ const outDir = readFlag('out')
 const out = outDir ?? `${await mkdtemp(join(tmpdir(), 'linear-tabs-demo-'))}/`
 await mkdir(out, {recursive: true})
 const work = `${await mkdtemp(`${out}work-`)}/`
+// removed last, once nothing's running in it.
+await using _work = {
+  async [Symbol.asyncDispose](): Promise<void> {
+    if (!process.argv.includes('--keep-work'))
+      await rm(work, {recursive: true, force: true})
+  }
+}
 const script = (await Bun.file(
   `${narrationDir}script.json`
 ).json()) as readonly Line[]
@@ -140,44 +120,18 @@ const hold = {from: 0, until: 0}
 let start = epochSec()
 
 await Bun.$`./bin/build.ts`
-await using display = await HiddenDisplay.new({
-  // room under the windows for the options page's.
-  w: recordW,
-  h: recordH + 1200
+await using desktop = await DemoDesktop.new({
+  layout: videoLayout,
+  work,
+  urls: startPages.map(page => page.url),
+  activeURL,
+  copied: linksText,
+  theme: 'Light'
 })
-console.info(`recording on hidden display ${display.name} into ${out}`)
-let editor: Bun.Subprocess | undefined
-let editorWin = ''
-let browserWin = ''
+const {editorWin, tabsPath} = desktop
+console.info(`recording on hidden display ${desktop.display.name} into ${out}`)
 let ffmpeg: Bun.Subprocess<'pipe', 'ignore', 'inherit'> | undefined
 try {
-  await using chromium = await Chromium.launch({
-    display: display.name,
-    args: [
-      nativePromptsArg,
-      '--password-store=basic',
-      `--force-device-scale-factor=${browserScale}`,
-      '--disable-sync',
-      '--hide-crash-restore-bubble'
-    ]
-  })
-  browserWin = await findWin('Chromium$')
-  await placeWin(browserWin, 'browser')
-  await chromium.servePages(findTitle, pageHTML)
-  await pinToToolbar(chromium)
-  await setUpTabs(chromium)
-  // in the editor's throwaway home folder.
-  const tabsPath = `${work}home/${tabsFilename}`
-  await mkdir(`${work}home/`)
-  // the editor starts first, and opens the file once it's linked: Chromium
-  // revokes the extension's file access about 30 s after linking, once its
-  // popup is out of sight, so linking waits until just before the recording.
-  editor = await startEditor()
-  await copyInEditor(linksText)
-  await linkFile(chromium, tabsPath)
-  editorWin = await openInEditor(tabsFilename)
-  await Bun.sleep(1000)
-
   ffmpeg = record(`${work}raw.mkv`)
   await Bun.sleep(1500) // x11grab's first frame comes a moment after spawn.
   start = epochSec()
@@ -196,7 +150,7 @@ try {
 
   // 2: open a tab, and its line shows in the file.
   startBeat()
-  const link = await findPoint(chromium, activeURL, 'a', 'browser')
+  const link = await desktop.findPoint(activeURL, 'a', 'browser')
   await clickAt(2, 'browser', `Open the ${mapPage.title}`, link)
   await waitFor(
     async () =>
@@ -230,10 +184,10 @@ try {
   // 4: say yes, and they close.
   startBeat()
   mark('4-prompt', 0.3)
-  const apply = await findPoint(chromium, 'prompt.html', '#yes', 'prompt')
+  const apply = await desktop.findPoint('prompt.html', '#yes', 'prompt')
   await clickAt(0.75, 'prompt', 'Apply', apply)
   await hidePrompt(prompt)
-  await waitForTabs(chromium, keptURLs)
+  await desktop.waitForTabs(keptURLs)
   await cue(2.4)
   mark('4-gone')
   await endBeat()
@@ -255,7 +209,7 @@ try {
   await saveByMenu(2.95, 3.6, tabsPath, text => text.endsWith(linksText))
   await click('browser', 'the browser', idleAt.browser)
   const tripURLs = tripPages.map(page => page.url)
-  await waitForTabs(chromium, [...keptURLs, ...tripURLs])
+  await desktop.waitForTabs([...keptURLs, ...tripURLs])
   await Bun.sleep(1200)
   mark('5-group')
   await endBeat()
@@ -280,7 +234,7 @@ try {
     async () => await chord('ctrl', 's', 'Ctrl+S')
   )
   await click('browser', 'the browser', idleAt.browser)
-  await waitForTabs(chromium, [...sorted, ...tripURLs])
+  await desktop.waitForTabs([...sorted, ...tripURLs])
   await Bun.sleep(1000)
   mark('6-sorted')
   await endBeat()
@@ -310,12 +264,7 @@ try {
 } finally {
   ffmpeg?.kill()
   await ffmpeg?.exited
-  editor?.kill()
-  await editor?.exited
-  await killEditorTree()
 }
-if (!process.argv.includes('--keep-work'))
-  await rm(work, {recursive: true, force: true})
 
 /** a folder flag's path, ending in a slash. */
 function readFlag(name: string): string | undefined {
@@ -401,7 +350,7 @@ async function logTitle(win: Win, id: string): Promise<void> {
   log.titles.push({
     at,
     win,
-    text: await xOut(['xdotool', 'getwindowname', id])
+    text: await desktop.xOut(['xdotool', 'getwindowname', id])
   })
 }
 
@@ -415,72 +364,9 @@ function mark(name: string, inSec: number = -0.1): void {
   marks.push({name, at: now() + inSec})
 }
 
-/** pins linear-tabs' toolbar button, so the video shows it. */
-async function pinToToolbar(chromium: Chromium): Promise<void> {
-  const page = await chromium.openPage('chrome://extensions/')
-  await chromium.evalIn(
-    page,
-    `chrome.developerPrivate.updateExtensionConfiguration({extensionId: '${chromium.extensionID}', pinnedToToolbar: true})`
-  )
-  await chromium.closePage('chrome://extensions/')
-}
-
-/** opens the made-up tabs the video starts with, before any file is linked. */
-async function setUpTabs(chromium: Chromium): Promise<void> {
-  const urls = startPages.map(page => page.url)
-  await chromium.evalWorker(`(async () => {
-    const urls = ${JSON.stringify(urls)}
-    const [win] = await chrome.windows.getAll({windowTypes: ['normal']})
-    const [first] = await chrome.tabs.query({windowId: win.id})
-    await chrome.tabs.update(first.id, {url: urls[0]})
-    for (const url of urls.slice(1))
-      await chrome.tabs.create({windowId: win.id, url, active: url === ${JSON.stringify(activeURL)}})
-  })()`)
-  await waitForTabs(chromium, urls)
-}
-
-/** links a new file through Create File…'s real picker, on the hidden screen. */
-async function linkFile(chromium: Chromium, path: string): Promise<void> {
-  // the options page's popup sends the script's messages, and stays on screen,
-  // under what's recorded.
-  await x([
-    'xdotool',
-    'windowmove',
-    await findWin('^Linear Tabs v'),
-    '0',
-    String(recordH + 20)
-  ])
-  await chromium.click(chromium.page, '#create')
-  await display.pickFile(path, 'Save')
-  // Chromium then asks for access, and the file links only once it's allowed.
-  const everyVisit = 'Allow on every visit'
-  await waitFor(
-    async () =>
-      (await readPromptButtons(chromium)).some(
-        button => button.text === everyVisit
-      ) || undefined,
-    'the access prompt'
-  )
-  await clickPromptButton(
-    chromium,
-    {
-      // the prompt's place is in unscaled pixels.
-      click: async (toX, toY) =>
-        await display.click(
-          Math.round(toX * browserScale),
-          Math.round(toY * browserScale)
-        )
-    },
-    everyVisit
-  )
-  await waitFor(async () => {
-    const file = Bun.file(path)
-    return ((await file.exists()) && file.size > 0) || undefined
-  }, 'the browser to fill the file')
-}
-
 /** records the windows' part of the hidden screen, until q is written to it. */
 function record(path: string): Bun.Subprocess<'pipe', 'ignore', 'inherit'> {
+  const {editor} = screenRectsOf(videoLayout)
   return Bun.spawn(
     [
       'env',
@@ -497,9 +383,9 @@ function record(path: string): Bun.Subprocess<'pipe', 'ignore', 'inherit'> {
       '-framerate',
       String(fps),
       '-video_size',
-      `${recordW}x${recordH}`,
+      `${editor.x + editor.w}x${editor.h}`,
       '-i',
-      display.name,
+      desktop.display.name,
       // keeps each frame's time on the clock, to line up with keys and clicks.
       '-copyts',
       '-c:v',
@@ -514,240 +400,12 @@ function record(path: string): Bun.Subprocess<'pipe', 'ignore', 'inherit'> {
   )
 }
 
-/**
- * VS Code with a light theme, a large font, and no extras (tabs, minimap,
- * status bar, line numbers, auto-indent), so pasted lines land as they are.
- * setup happens before the recording.
- */
-async function startEditor(): Promise<Bun.Subprocess> {
-  for (const dir of ['config', 'data', 'cache', 'state', 'run', 'code/User'])
-    await mkdir(`${work}${dir}/`, {recursive: true, mode: 0o700})
-  await Bun.write(
-    `${work}code/User/settings.json`,
-    JSON.stringify(
-      {
-        // no network chatter or prompts on camera.
-        'update.mode': 'none',
-        'telemetry.telemetryLevel': 'off',
-        'extensions.autoCheckUpdates': false,
-        'extensions.autoUpdate': false,
-        'extensions.ignoreRecommendations': true,
-        'workbench.enableExperiments': false,
-        'workbench.startupEditor': 'none',
-        'workbench.tips.enabled': false,
-        'security.workspace.trust.enabled': false,
-        'chat.disableAIFeatures': true,
-        'git.enabled': false,
-        'npm.fetchOnlinePackageInfo': false,
-        'window.restoreWindows': 'none',
-        // a plain window: just the menu, since the video draws its title bar.
-        'workbench.colorTheme': 'Default Light Modern',
-        'window.titleBarStyle': 'native',
-        'window.menuBarVisibility': 'classic',
-        'window.commandCenter': false,
-        // its unsaved dot, name, and app, as by default.
-        'window.title': '${dirty}${activeEditorShort}${separator}${appName}',
-        'workbench.layoutControl.enabled': false,
-        'workbench.activityBar.location': 'hidden',
-        'workbench.statusBar.visible': false,
-        'workbench.editor.showTabs': 'none',
-        'workbench.editor.editorActionsLocation': 'hidden',
-        'editor.scrollBeyondLastLine': false,
-        'editor.scrollbar.vertical': 'hidden',
-        'editor.scrollbar.horizontal': 'hidden',
-        'editor.hideCursorInOverviewRuler': true,
-        'editor.overviewRulerBorder': false,
-        'editor.renderWhitespace': 'none',
-        'breadcrumbs.enabled': false,
-        'editor.minimap.enabled': false,
-        'editor.fontSize': 21,
-        'editor.lineHeight': editorLines.h / editorScale,
-        'editor.lineNumbers': 'off',
-        'editor.glyphMargin': false,
-        'editor.folding': false,
-        'editor.renderLineHighlight': 'none',
-        'editor.occurrencesHighlight': 'off',
-        'editor.selectionHighlight': false,
-        'editor.guides.indentation': false,
-        'editor.stickyScroll.enabled': false,
-        'editor.links': false,
-        'editor.unicodeHighlight.ambiguousCharacters': false,
-        // pasted lines land as they are, and only a save writes.
-        'editor.autoIndent': 'none',
-        'editor.detectIndentation': false,
-        // Return took a suggested word instead of starting a new line.
-        'editor.quickSuggestions': false,
-        'files.autoSave': 'off',
-        'files.autoGuessEncoding': false
-      },
-      undefined,
-      2
-    )
-  )
-  // a bus with no service folders, so nothing activates on it: no portals,
-  // gvfs, keyring, or accessibility bus.
-  await Bun.write(
-    `${work}bus.conf`,
-    `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:dir=${work}run</listen>
-  <auth>EXTERNAL</auth>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-`
-  )
-  const proc = Bun.spawn(
-    [
-      ...editorEnv(),
-      'dbus-run-session',
-      `--config-file=${work}bus.conf`,
-      '--',
-      ...editorCmd(),
-      '--disable-workspace-trust',
-      '--skip-welcome',
-      '--skip-release-notes',
-      '--disable-telemetry',
-      '--disable-updates',
-      '--disable-crash-reporter',
-      '--disable-gpu', // Xvfb has no GPU.
-      `--force-device-scale-factor=${editorScale}`,
-      '--new-window',
-      '--wait' // so the process lives as long as the window.
-    ],
-    {cwd: `${work}home`, stdout: 'ignore', stderr: 'ignore'}
-  )
-  // no file open yet, so no title to find it by.
-  const win = await waitFor(
-    async () =>
-      (
-        await xOut(['xdotool', 'search', '--onlyvisible', '--class', 'code'])
-      ).split('\n')[0] || undefined,
-    'the editor window'
-  )
-  await placeWin(win, 'editor')
-  return proc
-}
-
-/**
- * opens a file from its home folder in the running editor, which takes a second.
- * returns the window's ID.
- */
-async function openInEditor(name: string): Promise<string> {
-  const proc = Bun.spawn(
-    [...editorEnv(), ...editorCmd(), '--reuse-window', name],
-    {cwd: `${work}home`, stdout: 'ignore', stderr: 'ignore'}
-  )
-  await proc.exited
-  return await findWin(`^${name.replaceAll('.', String.raw`\.`)} - `)
-}
-
-/** copies text from another file in the editor, for the video to paste. */
-async function copyInEditor(text: string): Promise<void> {
-  await Bun.write(`${work}home/links.text`, text)
-  await openInEditor('links.text')
-  const {x: l, y: top, w, h} = screenRects.editor
-  await display.click(l + w / 2, top + h / 2)
-  await Bun.sleep(500)
-  await x(['xdotool', 'key', 'ctrl+a'])
-  await x(['xdotool', 'key', 'ctrl+c'])
-  await Bun.sleep(500)
-}
-
-/** the editor's sandbox: throwaway home and data folders, and a private bus. */
-function editorEnv(): string[] {
-  return [
-    'env',
-    '--ignore-environment',
-    `HOME=${work}home`,
-    `XDG_CONFIG_HOME=${work}config`,
-    `XDG_DATA_HOME=${work}data`,
-    `XDG_CACHE_HOME=${work}cache`,
-    `XDG_STATE_HOME=${work}state`,
-    `XDG_RUNTIME_DIR=${work}run`,
-    'GSETTINGS_BACKEND=memory', // never the owner's dconf.
-    `DISPLAY=${display.name}`,
-    'PATH=/usr/bin:/bin'
-  ]
-}
-
-/** VS Code with a throwaway profile. */
-function editorCmd(): string[] {
-  return [
-    'code-insiders',
-    `--user-data-dir=${work}code`,
-    `--extensions-dir=${work}code-extensions`,
-    '--password-store=basic' // never the keyring.
-  ]
-}
-
-/**
- * stops everything on the editor's private bus, found by its runtime folder
- * in their environments, should any outlive the bus.
- */
-async function killEditorTree(): Promise<void> {
-  const marker = `XDG_RUNTIME_DIR=${work}run`
-  for (const pid of await Array.fromAsync(
-    new Bun.Glob('[0-9]*').scan({cwd: '/proc', onlyFiles: false})
-  )) {
-    const environ = await Bun.file(`/proc/${pid}/environ`)
-      .text()
-      .catch(() => '')
-    // a process gone since the scan throws, which is fine.
-    if (environ.split('\0').includes(marker))
-      await Bun.$`kill ${pid}`.nothrow().quiet()
-  }
-}
-
-/** waits until the browser has just these tabs, in order. */
-async function waitForTabs(
-  chromium: Chromium,
-  urls: readonly string[]
-): Promise<void> {
-  await waitFor(
-    async () => {
-      const open = await chromium.evalWorker(
-        `chrome.tabs.query({windowType: 'normal'}).then(tabs => tabs.filter(tab => tab.status === 'complete').map(tab => tab.url))`
-      )
-      return JSON.stringify(open) === JSON.stringify(urls) || undefined
-    },
-    `the tabs ${urls.join(' ')}`
-  )
-}
-
 /** a place on a line of the file, from 0: its start, or further along. */
 function lineAt(line: number, inX: number = 0): Point {
-  const {x: l, y: top} = winRects.editor
+  const {x: l, y: top} = videoLayout.winRects.editor
   return {
     x: l + editorLines.x + inX,
-    y: top + editorLines.y + line * editorLines.h
-  }
-}
-
-/** the middle of an element on a page, on the desktop. */
-async function findPoint(
-  chromium: Chromium,
-  url: string,
-  selector: string,
-  win: Win
-): Promise<Point> {
-  const point = (await chromium.evalIn(
-    await chromium.attach(url),
-    `(() => {
-      const rect = document.querySelector('${selector}').getBoundingClientRect()
-      return {
-        x: rect.x + rect.width / 2 + (outerWidth - innerWidth) / 2,
-        y: rect.y + rect.height / 2 + outerHeight - innerHeight
-      }
-    })()`
-  )) as Point
-  return {
-    x: winRects[win].x + point.x * browserScale,
-    y: winRects[win].y + point.y * browserScale
+    y: top + editorLines.y + line * videoLayout.linePx
   }
 }
 
@@ -774,7 +432,7 @@ async function saveByMenu(
   path: string,
   check: (text: string) => boolean
 ): Promise<void> {
-  const {x: l, y: top} = winRects.editor
+  const {x: l, y: top} = videoLayout.winRects.editor
   const {file, save: item} = editorMenu
   await logTitle('editor', editorWin)
   await clickAt(fileSec, 'editor', 'File', {x: l + file.x, y: top + file.y})
@@ -791,18 +449,10 @@ async function saveByMenu(
 
 /** shows Linear Tabs' question about a big change; returns its window's ID. */
 async function showPrompt(): Promise<string> {
-  // it opens over the browser, so it's moved to its own part of the screen, and
-  // the browser holds still in the video until it has.
-  const others = await findChromiumWins()
-  let id: string | undefined
-  while (!id) {
+  // the browser holds still in the video until the prompt's out of its way.
+  const id = await desktop.takePrompt(() => {
     hold.from = now()
-    id = (await findChromiumWins()).find(id => !others.includes(id))
-  }
-  const {x: l, y: top} = screenRects.prompt
-  await x(['xdotool', 'windowmove', '--sync', id, `${l}`, `${top}`])
-  await findWin('^Linear Tabs: Close') // filled in.
-  await Bun.sleep(100)
+  })
   hold.until = now()
   await logTitle('prompt', id)
   const under = log.stacks.at(-1)!.wins
@@ -814,12 +464,12 @@ async function showPrompt(): Promise<string> {
 async function hidePrompt(id: string): Promise<void> {
   // watched closely, since the recording is black there once it's gone.
   let openAt = now()
-  while (await hasWin(id)) openAt = now()
+  while (await desktop.hasWin(id)) openAt = now()
   const under = log.stacks.at(-1)!.wins.filter(win => win !== 'prompt')
   log.stacks.push({at: openAt, wins: under})
   // no window manager runs to focus the next window, and VS Code's menus won't
   // open while none has it.
-  await x(['xdotool', 'windowfocus', '--sync', browserWin])
+  await desktop.x(['xdotool', 'windowfocus', '--sync', desktop.browserWin])
 }
 
 /** presses a key while others, joined with +, are held. */
@@ -827,12 +477,12 @@ async function chord(held: string, key: string, label: string): Promise<void> {
   const mods = held.split('+')
   for (const mod of mods) await keyDown(mod)
   await press(key, label)
-  for (const mod of mods) await x(['xdotool', 'keyup', mod])
+  for (const mod of mods) await desktop.x(['xdotool', 'keyup', mod])
 }
 
 async function keyDown(key: string): Promise<void> {
   sounds.push({at: now(), kind: 'Key'})
-  await x(['xdotool', 'keydown', key])
+  await desktop.x(['xdotool', 'keydown', key])
   await Bun.sleep(80)
 }
 
@@ -858,7 +508,7 @@ async function send(
   const at = now()
   log.keys.push({at, label, typed, click: false})
   sounds.push({at, kind: 'Key'})
-  await x(['xdotool', ...args])
+  await desktop.x(['xdotool', ...args])
 }
 
 /** glides the pointer to a point on the desktop, as a hand would. */
@@ -874,8 +524,9 @@ async function move(to: Readonly<Point>, millis: number): Promise<void> {
       y: from.y + (to.y - from.y) * ease(frac)
     }
     log.pointers.push({at: now(), ...point})
-    const screen = toScreen(point, log.stacks.at(-1)!.wins)
-    if (screen) await x(['xdotool', 'mousemove', `${screen.x}`, `${screen.y}`])
+    const screen = toScreen(videoLayout, point, log.stacks.at(-1)!.wins)
+    if (screen)
+      await desktop.x(['xdotool', 'mousemove', `${screen.x}`, `${screen.y}`])
     await Bun.sleep(12)
   }
 }
@@ -900,14 +551,14 @@ async function click(
   await move(to, moveMillis)
   await Bun.sleep(settleMillis)
   // the window's own pixel there, even if the other covered it until now.
-  const screen = toScreen(to, [win])
+  const screen = toScreen(videoLayout, to, [win])
   if (!screen) throw Error(`nothing to click at ${to.x}, ${to.y}`)
   const at = now()
   const under = log.stacks.at(-1)!.wins.filter(other => other !== win)
   log.stacks.push({at, wins: [win, ...under]})
   log.keys.push({at, label: `Click ${label}`, typed: false, click: true})
   sounds.push({at, kind: 'MouseDown'})
-  await x([
+  await desktop.x([
     'xdotool',
     'mousemove',
     `${screen.x}`,
@@ -917,76 +568,7 @@ async function click(
   ])
   await Bun.sleep(80)
   sounds.push({at: now(), kind: 'MouseUp'})
-  await x(['xdotool', 'mouseup', '1'])
-}
-
-/** moves and sizes a window to its place on the hidden screen. */
-async function placeWin(id: string, win: Win): Promise<void> {
-  const {x: l, y: top, w, h} = screenRects[win]
-  await x(['xdotool', 'windowsize', '--sync', id, `${w}`, `${h}`])
-  await x(['xdotool', 'windowmove', id, `${l}`, `${top}`])
-}
-
-/** the first visible window whose name matches. */
-async function findWin(name: string): Promise<string> {
-  return await waitFor(
-    async () =>
-      (
-        await xOut(['xdotool', 'search', '--onlyvisible', '--name', name])
-      ).split('\n')[0] || undefined,
-    `a window named ${name}`
-  )
-}
-
-/** Chromium's visible windows' IDs. */
-async function findChromiumWins(): Promise<string[]> {
-  for (;;)
-    try {
-      const ids = await xOut([
-        'xdotool',
-        'search',
-        '--onlyvisible',
-        '--class',
-        'chromium'
-      ])
-      return ids.split('\n')
-    } catch {
-      // xdotool fails if any window closes as it looks, so it looks again.
-    }
-}
-
-/** whether a window is still open, by its ID. */
-async function hasWin(id: string): Promise<boolean> {
-  try {
-    await x(['xdotool', 'getwindowname', id])
-    return true
-  } catch {
-    return false // xdotool fails for a closed one.
-  }
-}
-
-async function x(cmd: readonly string[]): Promise<void> {
-  await xOut(cmd)
-}
-
-async function xOut(cmd: readonly string[]): Promise<string> {
-  const proc = Bun.spawn(
-    [
-      'env',
-      '--ignore-environment',
-      `HOME=${work}`,
-      `DISPLAY=${display.name}`,
-      ...cmd
-    ],
-    {cwd: work, stdout: 'pipe', stderr: 'pipe'}
-  )
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited
-  ])
-  if (code) throw Error(`${cmd.join(' ')}: exit ${code}: ${stderr}`)
-  return stdout.trim()
+  await desktop.x(['xdotool', 'mouseup', '1'])
 }
 
 /** the end card: icon, name, the line, and the URL. */
@@ -997,11 +579,6 @@ async function cardHTML(): Promise<string> {
     <div style="font-size: 50px">Your tabs, as one plaintext file.</div>
     <div style="font-size: 40px; color: #59636e">github.com/oidoid/linear-tabs</div>
   </div>`
-}
-
-/** a PNG as a URL to embed. */
-async function readImage(path: string): Promise<string> {
-  return `data:image/png;base64,${(await Bun.file(path).bytes()).toBase64()}`
 }
 
 /**
@@ -1042,7 +619,7 @@ async function splitRecording(end: number): Promise<void> {
     await Bun.$`ffprobe -loglevel error -show_entries format=start_time -of csv=p=0 ${raw}`.text()
   )
   const crop = (win: Win): string => {
-    const {x: l, y: top, w, h} = screenRects[win]
+    const {x: l, y: top, w, h} = screenRectsOf(videoLayout)[win]
     return `crop=${w}:${h}:${l}:${top}`
   }
   const filter = [
@@ -1065,22 +642,13 @@ async function splitRecording(end: number): Promise<void> {
 async function drawFrames(frames: number): Promise<void> {
   await Bun.write(
     `${work}scene.html`,
-    sceneHTML(
-      {
-        browser: await readImage(
-          '/usr/share/icons/hicolor/128x128/apps/chromium.png'
-        ),
-        editor: await readImage('/usr/share/pixmaps/vscode-insiders.png'),
-        prompt: await readImage('public/icon-32.png')
-      },
-      await cardHTML()
-    )
+    await readSceneHTML(videoLayout, await cardHTML())
   )
   await Promise.all(
     Array.from({length: drawers}, async (_, drawer) => {
       await using chromium = await Chromium.launch()
       const page = await chromium.openPage(`file://${work}scene.html`)
-      await chromium.fixSize(page, videoW, videoH)
+      await chromium.fixSize(page, videoLayout.w, videoLayout.h)
       for (let i = drawer; i < frames; i += drawers) {
         const sec = i / fps
         const shots = Object.fromEntries(

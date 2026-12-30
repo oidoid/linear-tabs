@@ -4,11 +4,8 @@ import {
   type KeyEvent,
   type Log,
   sceneAt,
-  titleBarH,
   toScreen,
-  videoH,
-  videoW,
-  winRects
+  videoLayout
 } from './demo-scene.ts'
 
 const log: Readonly<Log> = {
@@ -91,27 +88,36 @@ test('keycast: typed text runs together, and repeats are counted', () => {
 
 test('toScreen: a point is on the front window there', () => {
   const point = {x: 300, y: 300}
-  expect(toScreen(point, ['browser', 'editor'])).toStrictEqual({
+  expect(toScreen(videoLayout, point, ['browser', 'editor'])).toStrictEqual({
     x: 936,
     y: 228
   })
-  expect(toScreen(point, ['prompt', 'browser', 'editor'])).toStrictEqual({
+  expect(
+    toScreen(videoLayout, point, ['prompt', 'browser', 'editor'])
+  ).toStrictEqual({
     x: 126,
     y: 130
   })
-  expect(toScreen({x: 1000, y: 100}, ['browser', 'editor'])).toStrictEqual({
+  expect(
+    toScreen(videoLayout, {x: 1000, y: 100}, ['browser', 'editor'])
+  ).toStrictEqual({
     x: 1630,
     y: 36
   })
 })
 
 test('toScreen: the wallpaper and title bars are not on screen', () => {
-  expect(toScreen({x: 5, y: 5}, ['browser', 'editor'])).toBeUndefined()
+  expect(
+    toScreen(videoLayout, {x: 5, y: 5}, ['browser', 'editor'])
+  ).toBeUndefined()
   // the prompt's title bar, over the browser.
-  expect(toScreen({x: 300, y: 150}, ['prompt', 'browser'])).toBeUndefined()
+  expect(
+    toScreen(videoLayout, {x: 300, y: 150}, ['prompt', 'browser'])
+  ).toBeUndefined()
 })
 
 test('windows: Chromium is on the left, clear of the editor and the edges', () => {
+  const {h: videoH, titleBarH, w: videoW, winRects} = videoLayout
   const {browser, editor} = winRects
   expect(browser.x + browser.w).toBeLessThan(editor.x)
   for (const {x, y, w, h} of Object.values(winRects)) {

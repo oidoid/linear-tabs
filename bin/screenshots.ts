@@ -1,255 +1,316 @@
 #!/usr/bin/env bun
-// captures each screen of the built extension, running for real in a
-// headless Chromium with a throwaway profile, into docs/ for the readme, and
-// the store's five, each rendered natively at its 1280 by 800, into
-// store/screenshots/ (readme: Publish).
-import {mkdir} from 'node:fs/promises'
+// captures the store's screenshots into store/screenshots/ (readme: Publish),
+// and the readme's into docs/: the demo video's desktop, with the built
+// extension running for real in Chromium, and its file in VS Code. usage:
+// `screenshots.ts`.
+import {mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {Chromium, waitFor} from '../src/test/e2e/chromium.ts'
-import {captureScale, pngSize, storeSize} from './shots.ts'
+import {DemoDesktop, readSceneHTML} from './demo-desktop.ts'
+import {
+  activeURL,
+  groupName,
+  linksText,
+  mapPage,
+  startPages,
+  tripPages
+} from './demo-pages.ts'
+import {
+  drawScene,
+  type Layout,
+  type Scene,
+  screenRectsOf,
+  type Win
+} from './demo-scene.ts'
+import {
+  captureScale,
+  optsLayout,
+  pngSize,
+  type Shot,
+  type ShotDir,
+  shotLayout,
+  shots,
+  storeSize
+} from './shots.ts'
 
-const outDir: string = 'docs/'
-const storeDir: string = 'store/screenshots/'
-const pageWidth: number = 760
-// the prompt window opens 520 by 560 px, less its title bar.
-const promptWidth: number = 520
-const promptHeight: number = 530
-// device pixels per CSS pixel, so the readme's images stay sharp on
-// high-density screens.
-const scale: number = captureScale
-
-const tabs: readonly string[] = [
-  'Pin',
-  '  https://mail.example.com/ Mail',
-  'https://docs.example.com/ Docs',
-  '  read before Friday',
-  'Reading',
-  ...Array.from(
-    {length: 12},
-    (_, i) => `  https://news.example.com/${i + 1} Story ${i + 1}`
-  ),
-  '',
-  'https://example.org/ Example'
+/** how far the options page is zoomed in, so its text reads. */
+const optsZoom: number = 1.3
+/** tabs left out, so the file's lines fit the editor. */
+const skipped: readonly string[] = [
+  'https://chess.example.com/',
+  'https://rugs.example.com/pads'
 ]
-const shop: string = 'https://shop.example.com/ Shop'
-const maps: string = 'https://maps.example.com/ Maps'
-const posts: readonly string[] = Array.from(
-  {length: 12},
-  (_, i) => `https://blog.example.com/${i + 1} Post ${i + 1}`
-)
-// every page loads at once with its line's title, so no write replaces one.
-const pageTitles: {readonly [url: string]: string} = Object.fromEntries(
-  [...tabs, shop, maps, ...posts].flatMap(ln => {
-    const [url, ...title] = ln.trim().split(' ')
-    return url?.includes('://') ? [[url, title.join(' ')] as const] : []
-  })
-)
+const urls: readonly string[] = startPages
+  .map(page => page.url)
+  .filter(url => !skipped.includes(url))
+const isShop = (url: string): boolean => /\/(?:lamps|rugs)\./.test(url)
+/** the tabs left once the shops' are deleted. */
+const keptURLs: readonly string[] = urls.filter(url => !isShop(url))
+const tripURLs: readonly string[] = tripPages.map(page => page.url)
 
 await Bun.$`./bin/build.ts`
-await mkdir(outDir, {recursive: true})
-await mkdir(storeDir, {recursive: true})
-await using chromium = await Chromium.launch()
-chromium.filename = 'weekend.tabs'
-await chromium.servePages(url => pageTitles[url])
+await capture('Light')
+await capture('Dark')
 
-// a picked file asks before its first change to the browser.
-await chromium.pick(`${tabs.join('\n')}\n`)
-let confirm: string = await attachPrompt()
-await shoot(confirm, 'prompt-first-apply', promptWidth, false)
-await chromium.colorScheme(confirm, 'dark')
-await shoot(confirm, 'prompt-first-apply-dark', promptWidth, false)
-await chromium.colorScheme(confirm, 'light')
-await storeShot(confirm, 1, 'prompt-first-apply')
-await chromium.evalIn(confirm, `document.getElementById('yes').click()`)
-await waitForSync()
+/**
+ * edits the file step by step, with a shot of each; in dark, just of the
+ * options page, for the readme.
+ */
+async function capture(theme: 'Light' | 'Dark'): Promise<void> {
+  const work = `${await mkdtemp(join(tmpdir(), 'linear-tabs-shots-'))}/`
+  await using _work = {
+    async [Symbol.asyncDispose](): Promise<void> {
+      await rm(work, {recursive: true, force: true})
+    }
+  }
+  await using desktop = await DemoDesktop.new({
+    layout: shotLayout,
+    work,
+    urls,
+    activeURL,
+    copied: linksText,
+    theme
+  })
+  await using painter = await Chromium.launch()
+  const shoot = async (shot: Readonly<Shot>, front: Win): Promise<void> => {
+    if (theme === 'Light')
+      await saveShot(desktop, painter, work, shotLayout, shot, front)
+  }
 
-// a hand edit with errors: an uneven indent and a group with no tab.
-await chromium.writeFile(`${tabs.slice(0, 5).join('\n')}\n   ${shop}\nlater\n`)
-await chromium.resume()
-await waitFor(
-  async () => (await chromium.status())?.problems.length || undefined,
-  'the parse errors'
-)
-await storeShot(chromium.page, 4, 'opts-parse-error')
+  await shoot(shots.sync, 'browser')
 
-// fixed, as it was.
-const before: number | undefined = (await chromium.status())?.lastSyncAt
-await chromium.writeFile(`${tabs.join('\n')}\n`)
-await chromium.resume()
-await waitFor(async () => {
-  const stat = await chromium.status()
-  return (stat?.lastSyncAt !== before && !stat?.problems.length) || undefined
-}, 'the fixed file to sync')
-// three browser changes, each written, for three backups: the newest's Diff
-// shows Shop closed and Maps opened. titles never change, so none of the
-// backups is only a title.
-const shopURL: string = shop.split(' ')[0]!
-const mapsURL: string = maps.split(' ')[0]!
-await browserChange(`open('${shopURL}')`, text => text.includes(shopURL))
-await browserChange(
-  `close('${shopURL}'); await open('${mapsURL}')`,
-  text => !text.includes(shopURL) && text.includes(mapsURL)
-)
-await browserChange(`open('${shopURL}')`, text => text.includes(shopURL))
-// no later write re-renders the table and closes the Diff between the light
-// and dark shots.
-await chromium.waitForQuiet()
-await chromium.reload(chromium.page)
-await waitFor(
-  async () =>
-    Number(
-      await chromium.evalPage(
-        `document.querySelectorAll('#backups tr.backup').length`
-      )
-    ) || undefined,
-  'the backups'
-)
-// the newest backup's Diff, open under its row.
-await chromium.evalPage(
-  `document.querySelector('#backups tr.backup').querySelectorAll('button')[1].click()`
-)
-await shoot(chromium.page, 'opts-backups', pageWidth, false)
-// from Backups, so the open Diff and the rows and button below it fit in 800.
-const backupsHeading: string = 'section:has(#backups) h2'
-await storeShot(chromium.page, 3, 'opts-backups', backupsHeading)
-await chromium.colorScheme(chromium.page, 'dark')
-await shoot(chromium.page, 'opts-backups-dark', pageWidth, false)
-await storeShot(chromium.page, 5, 'opts-backups-dark', backupsHeading)
-await chromium.colorScheme(chromium.page, 'light')
-// the browser back as the file was before the changes: the tabs and Maps.
-await browserChange(`close('${shopURL}')`, text => !text.includes(shopURL))
+  await focusEditor(desktop)
+  await keys(desktop, 'ctrl+Home')
+  for (const _url of keptURLs) await keys(desktop, 'Down')
+  await keys(desktop, 'ctrl+shift+End', 'Delete')
+  await save(desktop, text => !text.includes('lamps'))
+  const prompting = desktop.takePrompt(() => {})
+  await focusBrowser(desktop)
+  await prompting
+  await shoot(shots.delete, 'prompt')
+  const prompt = await desktop.chromium.attach('prompt.html')
+  await desktop.chromium.click(prompt, '#yes')
+  await desktop.waitForTabs(keptURLs)
 
-// an edit closing most of the reading group asks first. the tabs the last
-// edit opened settle first: a browser change newer than the edit would win.
-await chromium.waitForQuiet()
-await chromium.writeFile(`${tabs.slice(0, 6).join('\n')}\n`)
-await chromium.resume()
-confirm = await attachPrompt()
-await storeShot(confirm, 2, 'prompt-big-close')
+  await focusEditor(desktop)
+  await keys(desktop, 'ctrl+End')
+  await desktop.x(['xdotool', 'type', `${groupName}\n`])
+  await keys(desktop, 'ctrl+v')
+  await save(desktop, text => text.endsWith(linksText))
+  await focusBrowser(desktop)
+  await desktop.waitForTabs([...keptURLs, ...tripURLs])
+  await showTab(desktop, tripURLs[0]!)
+  await waitForText(desktop, text => text.includes(tripPages.at(-1)!.title))
+  await shoot(shots.paste, 'browser')
 
-/** the prompt window, once it lists the changes and its buttons work. */
-async function attachPrompt(): Promise<string> {
-  const session = await chromium.attach('prompt.html')
+  await focusEditor(desktop)
+  await keys(desktop, 'ctrl+Home')
+  // by line starts, so the group's name isn't sorted too.
+  for (const _url of keptURLs) await keys(desktop, 'shift+Down')
+  await keys(desktop, 'ctrl+shift+p')
+  await Bun.sleep(500)
+  await desktop.x(['xdotool', 'type', '--delay', '50', 'sort lines asc'])
+  await Bun.sleep(500)
+  await keys(desktop, 'Return')
+  const sorted = keptURLs.toSorted()
+  await Bun.sleep(300)
+  await keys(desktop, 'ctrl+Home') // drops the selection.
+  await save(desktop, text => text.startsWith(sorted[0]!))
+  await focusBrowser(desktop)
+  await desktop.waitForTabs([...sorted, ...tripURLs])
+  await showTab(desktop, sorted[0]!)
+  await shoot(shots.sort, 'browser')
+
+  await showBackups(desktop)
+  await saveShot(
+    desktop,
+    painter,
+    work,
+    optsLayout,
+    theme === 'Light' ? shots.backups : shots.backupsDark,
+    'browser'
+  )
+}
+
+/**
+ * opens the options page in a tab, as Linear Tabs' toolbar button does, at the
+ * backups, with the current file's Diff open.
+ */
+async function showBackups(desktop: DemoDesktop): Promise<void> {
+  const {chromium} = desktop
+  const {browser} = screenRectsOf(optsLayout)
+  const win = desktop.browserWin
+  await desktop.x(['xdotool', 'windowraise', win])
+  await desktop.x([
+    'xdotool',
+    'windowsize',
+    '--sync',
+    win,
+    `${browser.w}`,
+    `${browser.h}`
+  ])
+  // not openOptionsPage(), which would show the popup that linked the file.
+  // a change in the browser then makes a backup, and a Diff to show.
+  await chromium.evalWorker(`(async () => {
+    const [win] = await chrome.windows.getAll({windowTypes: ['normal']})
+    const tab = await chrome.tabs.create({windowId: win.id, url: 'opts.html'})
+    // zooming fails until it loads.
+    while ((await chrome.tabs.get(tab.id)).status !== 'complete')
+      await new Promise(resolve => setTimeout(resolve, 50))
+    await chrome.tabs.setZoom(tab.id, ${optsZoom})
+  })()`)
+  await waitForText(desktop, text => text.includes('opts.html'))
+  await chromium.waitForQuiet()
+  await chromium.evalWorker(`(async () => {
+    const [flights] = await chrome.tabs.query({url: ${JSON.stringify(tripURLs[0])}})
+    await chrome.tabs.update(flights.id, {url: ${JSON.stringify(mapPage.url)}})
+  })()`)
+  await waitForText(desktop, text => text.includes(mapPage.title))
+  await chromium.waitForQuiet()
+  // the popup finds the tab's page, since both have the same URL.
+  await chromium.evalPage(`(() => {
+    const page = chrome.extension.getViews().find(view => view !== window && view.location.pathname === '/opts.html')
+    const doc = page.document
+    doc.querySelector('#backups').querySelectorAll('button')[1].click()
+    doc.querySelector('section:has(#backups) h2').scrollIntoView()
+  })()`)
+}
+
+async function focusBrowser(desktop: DemoDesktop): Promise<void> {
+  // the page's blank bottom.
+  const {x, y, w, h} = screenRectsOf(shotLayout).browser
+  await desktop.display.click(x + w / 2, y + h - 10)
+}
+
+async function focusEditor(desktop: DemoDesktop): Promise<void> {
+  const {x, y, w, h} = screenRectsOf(shotLayout).editor
+  await desktop.display.click(x + w / 2, y + h - 20)
+  await Bun.sleep(300)
+}
+
+async function keys(
+  desktop: DemoDesktop,
+  ...names: readonly string[]
+): Promise<void> {
+  for (const name of names) {
+    await desktop.x(['xdotool', 'key', name])
+    await Bun.sleep(100)
+  }
+}
+
+async function save(
+  desktop: DemoDesktop,
+  check: (text: string) => boolean
+): Promise<void> {
+  await keys(desktop, 'ctrl+s')
+  await waitForText(desktop, check)
+}
+
+async function waitForText(
+  desktop: DemoDesktop,
+  check: (text: string) => boolean
+): Promise<void> {
   await waitFor(
-    async () =>
-      ((await chromium.evalIn(
-        session,
-        `document.querySelectorAll('.line').length > 0 && !document.getElementById('yes').disabled`
-      )) as boolean) || undefined,
-    'the prompt window'
+    async () => check(await Bun.file(desktop.tabsPath).text()) || undefined,
+    'the file to change'
   )
-  return session
 }
 
-/**
- * saves the session's page as docs/<name>.webp, reloading it first so it shows
- * the latest status.
- */
-async function shoot(
-  session: string,
-  name: string,
-  width: number,
-  reload = true
-): Promise<void> {
-  if (reload) await chromium.reload(session)
-  await Bun.sleep(300) // the pages render after reading IndexedDB.
-  // a confirm grows by what its list scrolls at its usual size, so every change
-  // shows.
-  if (width === promptWidth)
-    await chromium.capture(session, width, promptHeight, scale)
-  const height =
-    width === promptWidth
-      ? promptHeight +
-        Number(
-          await chromium.evalIn(
-            session,
-            `(list => list ? Math.max(0, list.scrollHeight - list.clientHeight) : 0)(document.querySelector('#changes .list'))`
-          )
-        )
-      : undefined
-  const path = `${outDir}${name}.webp`
-  await Bun.write(path, await chromium.capture(session, width, height, scale))
-  console.info(path)
+async function showTab(desktop: DemoDesktop, url: string): Promise<void> {
+  await desktop.chromium.evalWorker(
+    `chrome.tabs.query({url: ${JSON.stringify(url)}}).then(([tab]) => chrome.tabs.update(tab.id, {active: true}))`
+  )
 }
 
-/**
- * a store shot: the page laid out in a 1280 by 800 viewport, as it is in a
- * browser at 100%, captured at 2 device pixels per CSS pixel and downsampled
- * once by exactly that, never shrunk to fit. a tall page shows from the
- * selector's section, at full size.
- */
-async function storeShot(
-  session: string,
-  order: number,
-  name: string,
-  scrollTo?: string
+/** captures the windows, and draws them on the desktop with the caption. */
+async function saveShot(
+  desktop: DemoDesktop,
+  painter: Chromium,
+  work: string,
+  layout: Readonly<Layout>,
+  shot: Readonly<Shot>,
+  front: Win
 ): Promise<void> {
-  const png = await chromium.capture(
-    session,
-    storeSize.w,
-    storeSize.h,
-    captureScale,
-    {format: 'png', scrollTo}
-  )
-  const size = pngSize(png)
-  if (
-    size.w !== storeSize.w * captureScale ||
-    size.h !== storeSize.h * captureScale
-  )
-    throw Error(`${name}: captured ${size.w} by ${size.h}`)
-  // a confirm's list fills the frame's height, as in a window that size.
-  const listHeight = Number(
-    await chromium.evalIn(
-      session,
-      `document.querySelector('.confirm #changes .list')?.clientHeight ?? -1`
-    )
-  )
-  if (listHeight >= 0 && listHeight < storeSize.h / 2)
-    throw Error(`${name}: the confirm's list is only ${listHeight} px tall`)
-  const path = `${storeDir}${order}-${name}.jpg`
-  // a JPEG has no alpha, as the store asks.
-  const ffmpeg = Bun.spawn(
-    [
+  await Bun.sleep(1500) // hover cards, ripples, and tab animations end.
+  const stack: Win[] =
+    layout === optsLayout
+      ? ['browser']
+      : front === 'prompt'
+        ? ['prompt', 'browser', 'editor']
+        : ['browser', 'editor']
+  const files: {[win in Win]?: string} = {}
+  for (const win of stack) {
+    const {x, y, w, h} = screenRectsOf(layout)[win]
+    files[win] = `${shot.name}-${win}.png`
+    await desktop.x([
       'ffmpeg',
       '-loglevel',
       'error',
       '-y',
       '-f',
-      'png_pipe',
+      'x11grab',
+      '-draw_mouse',
+      '0',
+      '-video_size',
+      `${w}x${h}`,
       '-i',
-      '-',
-      '-vf',
-      `scale=${storeSize.w}:${storeSize.h}:flags=lanczos`,
-      '-q:v',
-      '2',
-      path
-    ],
-    {stdin: png}
+      `${desktop.display.name}+${x},${y}`,
+      '-frames:v',
+      '1',
+      files[win]
+    ])
+  }
+  const titleOf = async (id: string): Promise<string> =>
+    await desktop.xOut(['xdotool', 'getwindowname', id])
+  const scene: Scene = {
+    stack,
+    titles: {
+      browser: 'Chromium',
+      editor: await titleOf(desktop.editorWin),
+      prompt: stack.includes('prompt')
+        ? await titleOf(await desktop.findWin('^Linear Tabs: Close'))
+        : ''
+    },
+    pointer: undefined,
+    ripple: undefined,
+    caption: shot.caption,
+    keys: '',
+    card: 0
+  }
+  const pagePath = `${work}${shot.name}.html`
+  await Bun.write(pagePath, await readSceneHTML(layout, ''))
+  const page = await painter.openPage(`file://${pagePath}`)
+  await painter.evalIn(
+    page,
+    `${drawScene.name}(...${JSON.stringify([scene, files])})`
   )
-  if ((await ffmpeg.exited) !== 0) throw Error(`ffmpeg failed on ${path}`)
-  console.info(path)
-}
-
-/**
- * runs a change in the worker, with open(url) and close(url) acting on the
- * last window, and waits for its write.
- */
-async function browserChange(
-  change: string,
-  written: (text: string) => boolean
-): Promise<void> {
-  await chromium.waitForQuiet()
-  await chromium.evalWorker(`(async () => {
-    const [win] = (await chrome.windows.getAll({windowTypes: ['normal']})).slice(-1)
-    const open = url => chrome.tabs.create({url, windowId: win.id, active: false})
-    const close = async url => chrome.tabs.remove((await chrome.tabs.query({url})).map(tab => tab.id))
-    ${change}
-  })()`)
-  await waitFor(
-    async () => written(await chromium.readFile()) || undefined,
-    'the browser change to be written'
+  const png = await painter.capture(page, layout.w, layout.h, layout.scale)
+  const size = pngSize(png)
+  if (
+    size.w !== storeSize.w * captureScale ||
+    size.h !== storeSize.h * captureScale
   )
-}
-
-async function waitForSync(): Promise<void> {
-  await waitFor(async () => (await chromium.status())?.lastSyncAt, 'a sync')
+    throw Error(`${shot.name}: captured ${size.w} by ${size.h}`)
+  const pngPath = `${work}${shot.name}.png`
+  await Bun.write(pngPath, png)
+  // the store's is a JPEG, since that has no alpha, as it asks.
+  const saves: {readonly [dir in ShotDir]: {ext: string; args: string[]}} = {
+    'docs/': {ext: 'webp', args: ['-quality', '90']},
+    'store/screenshots/': {
+      ext: 'jpg',
+      args: [
+        '-vf',
+        `scale=${storeSize.w}:${storeSize.h}:flags=lanczos`,
+        '-q:v',
+        '2'
+      ]
+    }
+  }
+  for (const dir of shot.dirs) {
+    const {ext, args} = saves[dir]
+    const path = `${dir}${shot.name}.${ext}`
+    await Bun.$`ffmpeg -loglevel error -y -i ${pngPath} ${args} ${path}`
+    console.info(path)
+  }
 }

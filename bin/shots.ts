@@ -1,14 +1,86 @@
-// sizes shared by screenshots.ts and its test: every capture is at 2 device
-// pixels per CSS pixel; the readme keeps that, and a store shot is that
-// capture downsampled once, by exactly the scale, to the store's one size.
+// what's in each screenshot, and sizes shared by screenshots.ts and its test:
+// every capture is at 2 device pixels per CSS pixel; the readme keeps that, and
+// a store shot is that capture downsampled once, by exactly the scale, to the
+// store's one size.
+import type {Layout} from './demo-scene.ts'
+
+export type Size = {w: number; h: number}
+export type ShotDir = 'docs/' | 'store/screenshots/'
+export type Shot = {
+  /** its file's, less the extension. the store's start with their order. */
+  name: string
+  caption: string
+  /** the readme shows the ones in docs/. */
+  dirs: readonly ShotDir[]
+}
+type Step = 'sync' | 'delete' | 'paste' | 'sort' | 'backups' | 'backupsDark'
 
 /** device pixels per CSS pixel for every capture. */
 export const captureScale: number = 2
 
 /** the Chrome Web Store's screenshot size, in CSS and output pixels alike. */
-export const storeSize: {w: number; h: number} = {w: 1280, h: 800}
+export const storeSize: Readonly<Size> = {w: 1280, h: 800}
 
-export type Size = {w: number; h: number}
+export const shots: {readonly [step in Step]: Readonly<Shot>} = {
+  sync: {
+    name: '1-sync',
+    caption: 'Your tabs, as one plaintext file.',
+    dirs: ['docs/', 'store/screenshots/']
+  },
+  delete: {
+    name: '2-delete',
+    caption: 'Delete lines to close tabs.',
+    dirs: ['docs/', 'store/screenshots/']
+  },
+  paste: {
+    name: '3-paste',
+    caption: 'Paste links to open them.',
+    dirs: ['store/screenshots/']
+  },
+  sort: {
+    name: '4-sort',
+    caption: 'Sort lines to sort tabs.',
+    dirs: ['store/screenshots/']
+  },
+  backups: {
+    name: '5-backups',
+    caption: 'Backs up your file before changing it.',
+    dirs: ['docs/', 'store/screenshots/']
+  },
+  backupsDark: {
+    name: '5-backups-dark',
+    caption: 'Backs up your file before changing it.',
+    dirs: ['docs/']
+  }
+}
+
+/** the demo video's scene, laid out for the store's shape. */
+export const shotLayout: Readonly<Layout> = {
+  ...storeSize,
+  scale: captureScale,
+  titleBarH: 36,
+  browserScale: 1,
+  editorScale: 1.25,
+  fontPx: 22.5,
+  linePx: 33.75,
+  captionPx: 46,
+  captionMaxW: 1180,
+  winRects: {
+    browser: {x: 14, y: 54, w: 600, h: 630},
+    editor: {x: 628, y: 50, w: 638, h: 640},
+    // over the page, just under the tab strip.
+    prompt: {x: 54, y: 132, w: 520, h: 560}
+  }
+}
+
+/** just the browser, for the options page. */
+export const optsLayout: Readonly<Layout> = {
+  ...shotLayout,
+  winRects: {
+    ...shotLayout.winRects,
+    browser: {x: 50, y: 54, w: 1180, h: 634}
+  }
+}
 
 /** a WebP's size in pixels, from its first chunk's header. */
 export function webpSize(bin: Uint8Array): Size {
