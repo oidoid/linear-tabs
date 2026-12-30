@@ -1,16 +1,16 @@
-// the demo video's picture: a desktop with both windows on it, and a camera
-// that zooms in on the one in use. what happened when is logged as the screen
-// records, and each frame of the video is drawn from that log as a page.
+// the demo video's picture: a desktop with both windows on it, side by side.
+// what happened when is logged as the screen records, and each frame of the
+// video is drawn from that log as a page.
 
 export const videoW: number = 1920
 export const videoH: number = 1080
-/** how sharply the windows are recorded, so zooming in doesn't blur them. */
-export const recordScale: number = 2
 /** the title bar drawn over each window, since no window manager runs. */
-export const titleBarH: number = 36
+export const titleBarH: number = 44
+/** how big each program draws, so its text reads on a phone. */
+export const browserScale: number = 1.25
+export const editorScale: number = 1.5
 /** how long a key label stays up after its key. */
 const keyHoldSec: number = 1.2
-const cameraSec: number = 0.8
 const rippleSec: number = 0.45
 const cardFadeSec: number = 0.5
 
@@ -18,9 +18,6 @@ const cardFadeSec: number = 0.5
 export type Win = 'browser' | 'editor' | 'prompt'
 export type Point = {x: number; y: number}
 export type Rect = {x: number; y: number; w: number; h: number}
-/** where the camera points, and how close. */
-export type View = {x: number; y: number; zoom: number}
-
 /** a key or click as it's sent, for the on-screen labels. */
 export type KeyEvent = {
   at: number
@@ -32,7 +29,6 @@ export type KeyEvent = {
 
 /** everything a frame is drawn from, in order, in seconds since the start. */
 export type Log = {
-  views: {at: number; view: View}[]
   /** the open windows, from front to back. */
   stacks: {at: number; wins: readonly Win[]}[]
   pointers: {at: number; x: number; y: number}[]
@@ -45,7 +41,6 @@ export type Log = {
 
 /** one frame of the video. */
 export type Scene = {
-  view: View
   stack: readonly Win[]
   titles: {[win in Win]: string}
   pointer: Point
@@ -59,27 +54,18 @@ export type Scene = {
 
 /** each window's contents on the desktop, below its title bar. */
 export const winRects: {readonly [win in Win]: Readonly<Rect>} = {
-  browser: {x: 90, y: 96, w: 1080, h: 720},
-  editor: {x: 1010, y: 256, w: 820, h: 620},
-  // the size Linear Tabs opens it at, just under the tab strip.
-  prompt: {x: 370, y: 178, w: 520, h: 560}
+  browser: {x: 24, y: 72, w: 950, h: 772},
+  editor: {x: 990, y: 64, w: 906, h: 806},
+  // over the page, just under the tab strip. its size is how Linear Tabs opens
+  // it.
+  prompt: {x: 174, y: 170, w: 520 * browserScale, h: 560 * browserScale}
 }
 
 /** where each window's contents are on the hidden screen, which is recorded. */
 export const screenRects: {readonly [win in Win]: Readonly<Rect>} = {
-  prompt: {x: 0, y: 0, w: 520 * recordScale, h: 560 * recordScale},
-  browser: {
-    x: 540 * recordScale,
-    y: 0,
-    w: 1080 * recordScale,
-    h: 720 * recordScale
-  },
-  editor: {
-    x: 1640 * recordScale,
-    y: 0,
-    w: 820 * recordScale,
-    h: 620 * recordScale
-  }
+  prompt: {...winRects.prompt, x: 0, y: 0},
+  browser: {...winRects.browser, x: 660, y: 0},
+  editor: {...winRects.editor, x: 1620, y: 0}
 }
 export const wins: readonly Win[] = ['browser', 'editor', 'prompt']
 
@@ -98,10 +84,7 @@ export function toScreen(
     if (x < 0 || x >= rect.w || y < -titleBarH || y >= rect.h) continue
     if (y < 0) return undefined
     const screen = screenRects[win]
-    return {
-      x: Math.round(screen.x + x * recordScale),
-      y: Math.round(screen.y + y * recordScale)
-    }
+    return {x: Math.round(screen.x + x), y: Math.round(screen.y + y)}
   }
   return undefined
 }
@@ -116,7 +99,6 @@ export function sceneAt(log: Readonly<Log>, sec: number): Scene {
     )
   const ripple = click ? (sec - click.at) / rippleSec : 1
   return {
-    view: viewAt(log.views, sec),
     stack: log.stacks.findLast(stack => stack.at <= sec)?.wins ?? [],
     titles: {
       browser: 'Chromium',
@@ -132,7 +114,7 @@ export function sceneAt(log: Readonly<Log>, sec: number): Scene {
   }
 }
 
-/** eases from 0 to 1, as a hand or a camera moves. */
+/** eases from 0 to 1, as a hand moves. */
 export function ease(frac: number): number {
   return (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, frac)))) / 2
 }
@@ -154,26 +136,29 @@ export function sceneHTML(
       * { box-sizing: border-box }
       body { margin: 0; width: ${videoW}px; height: ${videoH}px; overflow: hidden; font-family: 'DejaVu Sans', sans-serif; color: #1f2328 }
       #desk, #card { position: absolute; inset: 0 }
-      #desk { transform-origin: 0 0; background: radial-gradient(circle at 78% 12%, #ffd9a8 0, transparent 42%), radial-gradient(circle at 12% 88%, #2c5f8a 0, transparent 52%), linear-gradient(150deg, #6fb1c9, #7d7fc0 55%, #c97f9d) }
+      /* keeps the windows' order to themselves, under the card. */
+      #desk { isolation: isolate }
+      #desk { background: radial-gradient(circle at 78% 12%, #ffd9a8 0, transparent 42%), radial-gradient(circle at 12% 88%, #2c5f8a 0, transparent 52%), linear-gradient(150deg, #6fb1c9, #7d7fc0 55%, #c97f9d) }
       .win { position: absolute; overflow: hidden; border-radius: 12px; background: white; box-shadow: 0 0 0 1px #0004, 0 10px 24px #0005 }
       .win.front { box-shadow: 0 0 0 1px #0005, 0 26px 70px #000a }
-      .bar { display: flex; align-items: center; gap: 9px; height: ${titleBarH}px; padding: 0 14px; font-size: 16px; background: #e4e6ea; color: #7a828b }
-      .bar img { width: 22px; height: 22px }
+      .bar { display: flex; align-items: center; gap: 11px; height: ${titleBarH}px; padding: 0 16px; font-size: 21px; background: #e4e6ea; color: #7a828b }
+      .bar img { width: 28px; height: 28px }
       .bar b { flex: 1 }
-      .bar span { width: 24px; text-align: center; font-family: 'DejaVu Sans', sans-serif }
+      .bar span { width: 28px; text-align: center; font-family: 'DejaVu Sans', sans-serif }
       .front .bar { background: #2f3640; color: white }
       .shot { display: block }
-      #pointer { position: absolute; z-index: 9; width: 26px }
+      #pointer { position: absolute; z-index: 9; width: 40px }
       #ripple { position: absolute; z-index: 9; border: 4px solid #e5484d; border-radius: 50% }
-      #words { position: absolute; inset: auto 0 32px; display: grid; justify-items: center; gap: 10px }
-      #keys { padding: 6px 20px 8px; border-radius: 10px; background: white; border: 2px solid #1f2328; border-bottom-width: 6px; font: 600 34px 'DejaVu Sans Mono', monospace; white-space: pre }
-      #caption { max-width: 860px; padding: 10px 28px 12px; border-radius: 16px; background: #14181ee8; color: white; font-size: 42px; line-height: 1.2; text-align: center; text-wrap: balance }
+      #keys, #caption { position: absolute; left: 50%; translate: -50% }
+      #keys { top: 882px; padding: 5px 20px 7px; border-radius: 10px; background: white; border: 2px solid #1f2328; border-bottom-width: 6px; font: 700 32px 'DejaVu Sans Mono', monospace; white-space: pre }
+      #caption { bottom: 14px; width: max-content; max-width: 1260px; padding: 8px 28px 10px; border-radius: 16px; background: #14181ee8; color: white; font-size: 40px; line-height: 1.2; text-align: center; text-wrap: balance }
     </style>
     <div id="desk">${wins.map(win).join('')}
       <div id="ripple"></div>
       <svg id="pointer" viewBox="0 0 26 38"><path d="M2 2 V29 L8.5 23 L13 34 L18 32 L13.5 21.5 H22 Z" fill="black" stroke="white" stroke-width="2.5" stroke-linejoin="round"/></svg>
     </div>
-    <div id="words"><div id="keys"></div><div id="caption"></div></div>
+    <div id="keys"></div>
+    <div id="caption"></div>
     <div id="card">${card}</div>
     <script>${drawScene.toString()}</script>`
 }
@@ -184,8 +169,7 @@ export function sceneHTML(
  */
 export async function drawScene(
   scene: Scene,
-  shots: {readonly [win in Win]: string},
-  center: Point
+  shots: {readonly [win in Win]: string}
 ): Promise<void> {
   const find = (id: string): HTMLElement => document.getElementById(id)!
   for (const win of Object.keys(shots) as Win[]) {
@@ -200,13 +184,11 @@ export async function drawScene(
     img.src = shots[win]
     await img.decode()
   }
-  const {view, pointer, ripple} = scene
-  find('desk').style.transform =
-    `translate(${center.x}px, ${center.y}px) scale(${view.zoom}) translate(${-view.x}px, ${-view.y}px)`
-  // the arrow's tip is 2 in from its image's corner.
-  find('pointer').style.translate = `${pointer.x - 2}px ${pointer.y - 2}px`
+  const {pointer, ripple} = scene
+  // the arrow's tip is 3 in from its image's corner.
+  find('pointer').style.translate = `${pointer.x - 3}px ${pointer.y - 3}px`
   const ring = find('ripple').style
-  const size = 14 + (ripple ?? 0) * 50
+  const size = 20 + (ripple ?? 0) * 70
   ring.opacity = String(ripple == null ? 0 : 1 - ripple)
   ring.width = ring.height = `${size}px`
   ring.translate = `${pointer.x - size / 2}px ${pointer.y - size / 2}px`
@@ -277,25 +259,4 @@ function textAt(
   sec: number
 ): string {
   return texts.findLast(text => text.at <= sec)?.text ?? ''
-}
-
-function viewAt(
-  views: readonly {readonly at: number; readonly view: Readonly<View>}[],
-  sec: number
-): View {
-  const [first] = views
-  if (!first) throw Error('no view logged')
-  let view: View = first.view
-  // each move starts from wherever the one before it got to.
-  for (const [i, {at, view: to}] of views.entries()) {
-    if (at > sec) break
-    const until = Math.min(sec, views[i + 1]?.at ?? sec)
-    const frac = ease((until - at) / cameraSec)
-    view = {
-      x: view.x + (to.x - view.x) * frac,
-      y: view.y + (to.y - view.y) * frac,
-      zoom: view.zoom + (to.zoom - view.zoom) * frac
-    }
-  }
-  return view
 }

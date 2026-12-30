@@ -1,5 +1,5 @@
-// the demo video's sound: made-up key and mouse clicks, and narration clips,
-// mixed into one track.
+// the demo video's sound: recorded key presses, made-up mouse clicks, and
+// narration clips, mixed into one track.
 
 export const sampleRate: number = 48_000
 
@@ -17,17 +17,9 @@ type Click = {
   noise: {fadeSec: number; gain: number}
 }
 
-const clicks: {readonly [kind in SoundKind]: Click} = {
-  // a dull thock with a little click on top.
-  Key: {
-    tones: [
-      {hz: 190, fadeSec: 0.014, gain: 0.2},
-      {hz: 1150, fadeSec: 0.005, gain: 0.1},
-      {hz: 2900, fadeSec: 0.002, gain: 0.05}
-    ],
-    noise: {fadeSec: 0.004, gain: 0.12}
-  },
-  // sharper than a key, and the release is lighter than the press.
+/** made up, since none is in the keyboard's recording. */
+const clicks: {readonly [kind in Exclude<SoundKind, 'Key'>]: Click} = {
+  // the release is lighter than the press.
   MouseDown: {
     tones: [
       {hz: 900, fadeSec: 0.004, gain: 0.12},
@@ -44,16 +36,54 @@ const clicks: {readonly [kind in SoundKind]: Click} = {
   }
 }
 const clickSec: number = 0.09
+/** the loudest a key or click gets, well under the narration. */
+const pressPeak: number = 0.11
+/**
+ * single presses in the keyboard's recording, each with its release and quiet
+ * around it: where each starts, and for how long.
+ */
+const keyPresses: readonly {at: number; sec: number}[] = [
+  {at: 7.105, sec: 0.28},
+  {at: 7.42, sec: 0.2},
+  {at: 7.65, sec: 0.3},
+  {at: 11.93, sec: 0.3},
+  {at: 14.615, sec: 0.3},
+  {at: 20.96, sec: 0.2},
+  {at: 23.41, sec: 0.24},
+  {at: 31.85, sec: 0.26},
+  {at: 36.665, sec: 0.22}
+]
+const fadeSec: number = 0.01
+
+/** each single press in the keyboard's recording, at one volume. */
+export function cutPresses(recording: Float32Array): Float32Array[] {
+  return keyPresses.map(({at, sec}) => {
+    const samples = recording.slice(
+      Math.round((at - fadeSec) * sampleRate),
+      Math.round((at + sec) * sampleRate)
+    )
+    const fade = fadeSec * sampleRate
+    const gain = pressPeak / peakOf(samples)
+    return samples.map(
+      (sample, i) =>
+        sample * gain * Math.min(1, i / fade, (samples.length - 1 - i) / fade)
+    )
+  })
+}
 
 /** one track with every sound and clip at its time, silent elsewhere. */
 export function mix(
   sec: number,
   sounds: readonly Readonly<Sound>[],
-  clips: readonly Readonly<Clip>[]
+  clips: readonly Readonly<Clip>[],
+  presses: readonly Float32Array[]
 ): Float32Array {
   const track = new Float32Array(Math.round(sec * sampleRate))
   for (const [i, sound] of sounds.entries())
-    add(track, sound.at, newClick(sound.kind, i))
+    if (sound.kind === 'Key')
+      // a press is loudest just after it starts, so it starts that much sooner.
+      add(track, sound.at - fadeSec, presses[i % presses.length]!)
+    else add(track, sound.at, newClick(sound.kind, i))
   for (const clip of clips) add(track, clip.at, clip.samples)
   return track.map(sample => Math.max(-1, Math.min(1, sample)))
 }
@@ -89,11 +119,10 @@ function add(track: Float32Array, at: number, samples: Float32Array): void {
     if (start + i >= 0 && start + i < track.length) track[start + i]! += sample
 }
 
-/** a click, its pitch and volume varied by the seed, as real keys' are. */
-function newClick(kind: SoundKind, seed: number): Float32Array {
+/** a click, its pitch varied by the seed, as real ones' are. */
+function newClick(kind: keyof typeof clicks, seed: number): Float32Array {
   const rnd = newRandom(seed)
   const pitch = 0.9 + rnd() * 0.2
-  const volume = 0.8 + rnd() * 0.2
   const {tones, noise} = clicks[kind]
   const samples = new Float32Array(Math.round(clickSec * sampleRate))
   for (const i of samples.keys()) {
@@ -104,9 +133,10 @@ function newClick(kind: SoundKind, seed: number): Float32Array {
         gain *
         Math.cos(2 * Math.PI * hz * pitch * sec) *
         Math.exp(-sec / fadeSec)
-    samples[i] = sample * volume
+    samples[i] = sample
   }
-  return samples
+  const gain = pressPeak / peakOf(samples)
+  return samples.map(sample => sample * gain)
 }
 
 /** repeatable random numbers from 0 to 1, so a video's sound can be remade. */
@@ -117,4 +147,8 @@ function newRandom(seed: number): () => number {
     state = (state * 48_271) % 2_147_483_647
     return state / 2_147_483_647
   }
+}
+
+function peakOf(samples: Float32Array): number {
+  return samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)
 }

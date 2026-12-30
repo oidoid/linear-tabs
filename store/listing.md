@@ -65,25 +65,28 @@ Re-record the video with `bun run demo-video`; the plan is in [Demo Video](#demo
 
 ## Demo Video
 
-A 33-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs, and its `.tabs` file in VS Code, as two windows on a desktop. The view zooms in on the one in use, which comes to the front.
+A 44-second screen recording of the real extension, made by `bun run demo-video`: Chromium with Linear Tabs on the left, and its `.tabs` file in VS Code on the right. Both stay in view the whole time, and the view never zooms, pans, or crops.
 
 ### Storyboard
 
-Three edits to the file in a row, each saved and then applied by a click into Chromium, since Linear Tabs reads the file when the browser gains focus. The recording starts with `linear.tabs` already linked.
+One edit in the browser, then three in the file, each saved and then applied by a click into Chromium, since Linear Tabs reads the file when the browser gains focus. The recording starts with `linear.tabs` already linked.
 
-| Beat | Time       | Shows                                                                                                                                                                                                                     | Narration and caption                                          |
-| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 1    | 0-5.5s     | The desktop, then a closer look at Chromium, crammed with 38 tabs. Then the same tabs as lines of `linear.tabs` in the editor, with a click where the shopping tabs start.                                                | These are my tabs. And this is the same thing, as a text file. |
-| 2    | 5.5-14.5s  | The cleanup: Ctrl+Shift+End selects the 30 shopping tabs' lines, and Delete and Ctrl+S remove them. A click into Chromium, and Linear Tabs asks before it closes that many. A click on Apply, and the tabs vanish.        | Delete some lines, save, and those tabs are gone.              |
-| 3    | 14.5-20s   | The paste: a Trip group with three links, pasted at the end of the file and saved. A click into Chromium, and the group opens.                                                                                            | Paste in a few links, and they open as a group.                |
-| 4    | 20-29.5s   | The sort: the eight tabs above the group selected, sorted with VS Code's Sort Lines Ascending, and saved. A click into Chromium, and the tabs shuffle into order, A to Z and through the rainbow. Then the whole desktop. | Sort the lines, and the tabs sort too.                         |
-| 5    | 29.5-33.5s | A card: icon, name, tagline, and github.com/oidoid/linear-tabs.                                                                                                                                                           | Linear Tabs. Your tabs, as one plaintext file.                 |
+| Beat | Time       | Shows                                                                                                                                                                                | Narration and caption                                                                            |
+| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| 1    | 0-6s       | Both windows: Chromium with 18 tabs, and the same tabs as lines of `linear.tabs`. The pointer goes from one to the other.                                                            | I have many tabs open in Chrome on the left. On the right, are the same tab URLs as a textfile.  |
+| 2    | 6-11s      | A click on a page's link opens a tab, and its line appears in the file.                                                                                                              | They stay in sync. Open a new tab and it automatically saves to the textfile.                    |
+| 3    | 11-18.5s   | The cleanup: Ctrl+Shift+End selects the 12 shopping tabs' lines, Delete removes them, and File > Save saves. A click into Chromium, and Linear Tabs asks before it closes that many. | It works both ways. Delete some lines from the textfile and click save.                          |
+| 4    | 18.5-21.5s | A click on Apply, and the tabs vanish.                                                                                                                                               | Hit Apply and those tabs are now gone from Chrome.                                               |
+| 5    | 21.5-28.5s | A Trip group typed at the end of the file, three links pasted under it, and File > Save. A click into Chromium, and the group opens.                                                 | Let’s make a new group, paste in a few links from a friend, click save, and they open in Chrome. |
+| 6    | 28.5-34.5s | The seven tabs above the group selected, sorted with VS Code's Sort Lines Ascending, and saved. A click into Chromium, and the tabs shuffle into order.                              | Sort the lines, save, and the tabs sort too.                                                     |
+| 7    | 34.5-39s   | A click into each window, which changes nothing but the focus.                                                                                                                       | Switching between the Chrome GUI and text makes tabs easy to manage.                             |
+| 8    | 39-44.5s   | A card: icon, name, tagline, and github.com/oidoid/linear-tabs.                                                                                                                      | Linear Tabs. Your tabs, as one plaintext file.                                                   |
 
-- **Sound:** a click for every real key and mouse press, and the narration. No music.
-- **Narration:** a clip for each beat, in a folder as `1.wav` to `5.wav`, added with `bun run demo-video --narration=<folder>/`. A beat lasts at least as long as its clip, so the times above shift with it. Without a clip, a beat is silent.
-- **Text on screen:** the caption says what the narration does, since social plays muted. Every key and click shows as a label above it.
-- **Shape:** 1920 by 1080. Captions stay in the middle, so the sides can be cropped for social.
-- **Honesty:** nothing is staged. The prompt is Linear Tabs' own, for an edit that closes more than ten tabs, and the other two edits are too small to ask. Only the desktop, title bars, and pointer are drawn, and the windows placed, since no window manager runs on the hidden screen. The pages are made up.
+- **Narration:** a clip for each beat in [`narration/`](narration/), as recorded. The script cleans them: it repairs clipped peaks, cuts rumble and room noise, and evens out the loudness. To redo a line, replace its file, and its words in [`script.json`](narration/script.json), which the captions come from. A beat lasts at least as long as its clip, and its clicks land on the words that name them, so check the beat's times in [`demo-video.ts`](../bin/demo-video.ts) too.
+- **Sound:** a press for every real key, cut from a recording of a real keyboard, [`keys.flac`](narration/keys.flac), and a made-up click for every mouse press, all well under the voice. No music.
+- **Text on screen:** the caption says what the narration does, since social plays muted. Every key and click shows as a label above it. Everything that matters is big enough to read at half size.
+- **Shape:** 1920 by 1080.
+- **Honesty:** nothing is staged. The prompt is Linear Tabs' own, for an edit that closes more than ten tabs, and the other edits are too small to ask. Only the desktop, title bars, and pointer are drawn, and the windows placed, since no window manager runs on the hidden screen. The pages are made up.
 
 ## Privacy
 

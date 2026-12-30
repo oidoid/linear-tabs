@@ -8,6 +8,22 @@ export type DemoPage = {
   hue: number
   /** the page's text: an opening line, then a heading and text by turns. */
   text: readonly string[]
+  /** a page it links to, which opens in a new tab. */
+  link?: DemoPage
+}
+
+/** the tab opened as the video plays. */
+export const mapPage: DemoPage = {
+  url: 'https://maps.example.com/',
+  title: 'Trail Map',
+  hue: 190,
+  text: [
+    'Every path around the lake, and where to park.',
+    'North Lot',
+    'Forty spaces, and the closest to the beach.',
+    'Fern Ridge Lot',
+    'Smaller and shadier. It fills by nine on weekends.'
+  ]
 }
 
 /**
@@ -17,8 +33,8 @@ export type DemoPage = {
 const kept: readonly DemoPage[] = [
   {
     url: 'https://news.example.com/',
-    title: 'News: Ferry Returns Friday',
-    hue: 195,
+    title: 'Ferry Returns',
+    hue: 235,
     text: [
       'The island ferry is back in service after six weeks of repairs.',
       'Two Boats by Summer',
@@ -40,9 +56,22 @@ const kept: readonly DemoPage[] = [
     ]
   },
   {
+    url: 'https://hikes.example.com/',
+    title: 'Alder Lake Hikes',
+    hue: 145,
+    text: [
+      'Four walks from the same trailhead, shortest first.',
+      'Lakeshore Loop: 2 Miles',
+      'Flat all the way around, with a sandy beach at the far end.',
+      'Fern Ridge: 5 Miles',
+      'A steady climb through old cedars to the best view of the lake.'
+    ],
+    link: mapPage
+  },
+  {
     url: 'https://weather.example.com/',
-    title: 'Weather This Week',
-    hue: 320,
+    title: 'Weekend Rain',
+    hue: 300,
     text: [
       'Cool and clear through Thursday, then a wet weekend.',
       'Today: 58 and Sunny',
@@ -53,7 +82,7 @@ const kept: readonly DemoPage[] = [
   },
   {
     url: 'https://books.example.com/',
-    title: 'Book Club: April Picks',
+    title: 'Book Club Picks',
     hue: 5,
     text: [
       'Three short novels, one long evening.',
@@ -64,44 +93,8 @@ const kept: readonly DemoPage[] = [
     ]
   },
   {
-    url: 'https://recipes.example.com/',
-    title: 'Recipes: Tomato Soup',
-    hue: 235,
-    text: [
-      'Forty minutes, one pot, and no cream.',
-      'Roast',
-      'Halve two pounds of tomatoes and roast them with garlic until soft.',
-      'Simmer',
-      'Add stock and basil, cook for ten minutes, and blend.'
-    ]
-  },
-  {
-    url: 'https://hikes.example.com/',
-    title: 'Hikes Near Alder Lake',
-    hue: 145,
-    text: [
-      'Four walks from the same trailhead, shortest first.',
-      'Lakeshore Loop: 2 Miles',
-      'Flat all the way around, with a sandy beach at the far end.',
-      'Fern Ridge: 5 Miles',
-      'A steady climb through old cedars to the best view of the lake.'
-    ]
-  },
-  {
-    url: 'https://typing.example.com/',
-    title: 'Typing Practice',
-    hue: 275,
-    text: [
-      'Ten minutes a day, one row at a time.',
-      'Lesson 4: The Top Row',
-      'Keep your wrists level and reach with your fingers.',
-      'Your Best So Far',
-      '62 words a minute, last Tuesday.'
-    ]
-  },
-  {
     url: 'https://chess.example.com/',
-    title: 'Chess Puzzle of the Day',
+    title: 'Daily Puzzle',
     hue: 32,
     text: [
       'White to move and win in three.',
@@ -123,48 +116,24 @@ const shops: readonly {
     site: 'lamps',
     hue: 48,
     items: {
-      arc: 'Arc Floor Lamp',
-      banker: 'Banker’s Desk Lamp',
-      clip: 'Clip-On Reading Lamp',
-      globe: 'Globe Table Lamp',
-      gooseneck: 'Gooseneck Desk Lamp',
-      lantern: 'Paper Lantern',
-      mushroom: 'Mushroom Night Light',
-      piano: 'Piano Lamp',
-      tripod: 'Tripod Floor Lamp',
-      used: 'Used Lamps Near You'
+      arc: 'Arc Lamp',
+      brass: 'Brass Lamp',
+      clip: 'Clip-On Lamp',
+      globe: 'Globe Lamp',
+      paper: 'Paper Lantern',
+      piano: 'Piano Lamp'
     }
   },
   {
     site: 'rugs',
     hue: 12,
     items: {
-      braided: 'Braided Oval Rug',
-      checkered: 'Checkered Wool Rug',
-      cotton: 'Washable Cotton Rug',
-      hallway: 'Hallway Runner',
       jute: 'Round Jute Rug',
       kitchen: 'Kitchen Mat',
-      pads: 'Do You Need a Rug Pad?',
-      shag: 'Shag Rug, Moss Green',
-      sizes: 'Rug Size Guide',
-      striped: 'Striped Flatweave Rug'
-    }
-  },
-  {
-    site: 'chairs',
-    hue: 175,
-    items: {
-      bentwood: 'Bentwood Café Chair',
-      canvas: 'Canvas Sling Chair',
-      desk: 'Desk Chair With Arms',
-      folding: 'Folding Chairs, Set of 4',
-      reading: 'Deep Reading Chair',
-      rocker: 'Porch Rocker',
-      slipper: 'Slipper Chair',
-      stool: 'Kitchen Stool',
-      swivel: 'Swivel Armchair',
-      wingback: 'Wingback Chair'
+      pads: 'About Rug Pads',
+      runner: 'Hall Runner',
+      shag: 'Shag Rug',
+      wool: 'Wool Rug'
     }
   }
 ]
@@ -191,7 +160,7 @@ const shopPages: readonly DemoPage[] = shops.flatMap(({site, hue, items}) =>
 export const tripPages: readonly DemoPage[] = [
   {
     url: 'https://flights.example.com/',
-    title: 'Flights to Lisbon',
+    title: 'To Lisbon',
     hue: 205,
     text: [
       'Three nonstops a day in May.',
@@ -203,7 +172,7 @@ export const tripPages: readonly DemoPage[] = [
   },
   {
     url: 'https://hotels.example.com/',
-    title: 'Hotels by the River',
+    title: 'River Hotels',
     hue: 345,
     text: [
       'Small places within a short walk of the water.',
@@ -215,7 +184,7 @@ export const tripPages: readonly DemoPage[] = [
   },
   {
     url: 'https://museums.example.com/',
-    title: 'Museums Open Late',
+    title: 'Open Late',
     hue: 260,
     text: [
       'Thursday nights, until ten.',
@@ -233,16 +202,18 @@ export const activeURL: string = 'https://hikes.example.com/'
 /** the tabs the video starts with. */
 export const startPages: readonly DemoPage[] = [...kept, ...shopPages]
 
-export const keptURLs: readonly string[] = kept.map(page => page.url)
+/** the tabs left after the cleanup, the opened one beside its opener. */
+export const keptURLs: readonly string[] = kept.flatMap(page =>
+  page.link ? [page.url, page.link.url] : [page.url]
+)
 
-/** the group to paste, as lines of a .tabs file. */
-export const tripText: string = [
-  'Trip',
-  ...tripPages.map(page => `  ${page.url}`),
-  ''
-].join('\n')
+export const groupName: string = 'Trip'
+/** the links to paste under the group's name, as lines of a .tabs file. */
+export const linksText: string = tripPages
+  .map(page => `  ${page.url}\n`)
+  .join('')
 
-const pages: readonly DemoPage[] = [...startPages, ...tripPages]
+const pages: readonly DemoPage[] = [...startPages, mapPage, ...tripPages]
 
 export function findTitle(url: string): string | undefined {
   return pages.find(page => page.url === url)?.title
@@ -261,17 +232,21 @@ export function pageHTML(title: string): string {
     blocks.push(
       `<section><h2>${sections[i]}</h2><p>${sections[i + 1]}</p></section>`
     )
+  const link = page.link
+    ? `<a href="${page.link.url}" target="_blank">Open the ${page.link.title}</a>`
+    : ''
   return `<meta charset="utf-8"><link rel="icon" href="data:image/svg+xml;base64,${btoa(icon)}">
     <style>
-      body { margin: 0; background: white; color: #1f2328; font: 18px/1.5 'DejaVu Sans', sans-serif }
-      header { display: flex; align-items: center; gap: 12px; padding: 14px 48px; font-weight: 600; text-transform: capitalize }
+      body { margin: 0; background: white; color: #1f2328; font: 19px/1.4 'DejaVu Sans', sans-serif }
+      header { display: flex; align-items: center; gap: 12px; padding: 10px 32px; font-weight: 600; text-transform: capitalize }
       header svg { width: 28px }
-      .art { display: block; width: 100%; height: 210px }
-      main { padding: 24px 48px }
+      .art { display: block; width: 100%; height: 120px }
+      main { padding: 18px 32px }
       h1 { margin: 0; font-size: 40px; line-height: 1.2 }
-      main > p { margin: 8px 0 24px; font-size: 21px; color: #59636e }
-      div { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }
-      section { padding: 18px 22px; border-radius: 12px; background: ${color(96)} }
+      main > p { margin: 6px 0 16px; font-size: 21px; color: #59636e }
+      a { display: inline-block; margin: 0 0 20px; padding: 10px 22px; border-radius: 10px; background: ${color(34)}; color: white; font-weight: 700; font-size: 21px; text-decoration: none }
+      div { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+      section { padding: 14px 18px; border-radius: 12px; background: ${color(96)} }
       h2 { margin: 0 0 4px; font-size: 21px }
       section p { margin: 0 }
     </style>
@@ -283,5 +258,5 @@ export function pageHTML(title: string): string {
       <path d="M0 180 Q200 110 420 165 T820 150 T1080 175 V210 H0Z" fill="${color(52)}"/>
       <path d="M0 200 Q300 160 600 192 T1080 188 V210 H0Z" fill="${color(34)}"/>
     </svg>
-    <main><h1>${Bun.escapeHTML(page.title)}</h1><p>${lede}</p><div>${blocks.join('')}</div></main>`
+    <main><h1>${Bun.escapeHTML(page.title)}</h1><p>${lede}</p>${link}<div>${blocks.join('')}</div></main>`
 }

@@ -1,27 +1,46 @@
 import {expect, test} from 'bun:test'
-import {mix, sampleRate, type SoundKind, toWAV} from './demo-sound.ts'
+import {cutPresses, mix, sampleRate, toWAV} from './demo-sound.ts'
 
-const kinds: readonly SoundKind[] = ['Key', 'MouseDown', 'MouseUp']
+const press = new Float32Array([0.1, 0.05])
 
-for (const kind of kinds)
+for (const kind of ['MouseDown', 'MouseUp'] as const)
   test(`mix: a ${kind} starts at its time and fades out`, () => {
-    const track = mix(1, [{at: 0.5, kind}], [])
+    const track = mix(1, [{at: 0.5, kind}], [], [])
     expect(track.length).toBe(sampleRate)
     expect(track.findIndex(sample => sample !== 0)).toBe(sampleRate / 2)
-    expect(peak(track)).toBeGreaterThan(0.1)
+    expect(peak(track)).toBeCloseTo(0.11)
     expect(peak(track.subarray(0.58 * sampleRate))).toBeLessThan(0.01)
   })
 
-test('mix: the same presses make the same sound, and two keys differ', () => {
-  const sounds = [
-    {at: 0, kind: 'Key'},
-    {at: 0.5, kind: 'Key'}
-  ] as const
-  const track = mix(1, sounds, [])
-  expect(mix(1, sounds, [])).toStrictEqual(track)
-  expect(track.slice(0, 1000)).not.toStrictEqual(
-    track.slice(sampleRate / 2, sampleRate / 2 + 1000)
+test('mix: keys take turns with the recorded presses, each loud at its time', () => {
+  const track = mix(
+    1,
+    [
+      {at: 0.25, kind: 'Key'},
+      {at: 0.5, kind: 'Key'},
+      {at: 0.75, kind: 'Key'}
+    ],
+    [],
+    [press, new Float32Array([0.3])]
   )
+  const at = (sec: number): number => track[(sec - 0.01) * sampleRate]!
+  expect(at(0.25)).toBeCloseTo(0.1)
+  expect(at(0.5)).toBeCloseTo(0.3)
+  expect(at(0.75)).toBeCloseTo(0.1)
+})
+
+test('presses: each is cut at one volume, silent at both ends', () => {
+  const recording = new Float32Array(39 * sampleRate).map(
+    (_, i) => Math.sin(i / 7) / (1 + (i % 1000))
+  )
+  const presses = cutPresses(recording)
+  expect(presses.length).toBeGreaterThan(5)
+  for (const press of presses) {
+    expect(peak(press)).toBeLessThanOrEqual(0.1101)
+    expect(peak(press)).toBeGreaterThan(0.02)
+    expect(Math.abs(press[0]!)).toBe(0)
+    expect(Math.abs(press.at(-1)!)).toBe(0)
+  }
 })
 
 test('mix: narration plays at its time, cut off at the end and at full volume', () => {
@@ -34,7 +53,8 @@ test('mix: narration plays at its time, cut off at the end and at full volume', 
       {at: 2 / sampleRate, samples},
       {at: 4 / sampleRate, samples},
       {at: 9 / sampleRate, samples}
-    ]
+    ],
+    []
   )
   expect([...track]).toStrictEqual([0, 0, 0.25, 0.5, 1, 0.5, 0.75, 0, 0, 0.25])
 })

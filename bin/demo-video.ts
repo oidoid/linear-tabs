@@ -1,15 +1,14 @@
 #!/usr/bin/env bun
 // records the store's demo video, per store/listing.md's Demo Video: Chromium
-// with linear-tabs and VS Code, on a hidden Xvfb screen. the two are recorded
-// side by side at twice their size, then drawn as windows on a desktop, with a
-// camera that zooms in on the one in use. every key and click is labeled and
-// makes a sound. usage: `demo-video.ts [--narration=dir/] [--out=dir/]`. the
-// videos and stills land in the out folder, a new one in the OS temp folder by
-// default.
+// with linear-tabs and VS Code, on a hidden Xvfb screen. the two are recorded,
+// then drawn as windows on a desktop, with every key and click labeled and
+// heard. usage: `demo-video.ts [--out=dir/]`. the videos and stills land in the
+// folder, a new one in the OS temp folder by default.
 //
-// the narration folder holds a clip for each line of the script, named by its
-// number, eg `1.wav`. each plays at its own beat, which lasts at least as long.
-// a line with no clip is silent, for about as long as it takes to say.
+// store/narration/ holds the script, a clip for each of its lines, and the
+// keyboard's sound. each beat lasts at least as long as its clip, and its actions land on
+// the words that name them, at times measured in the clip. so after replacing a
+// clip with a new take, check its beat's times.
 //
 // every program starts with an empty environment besides DISPLAY (`env
 // --ignore-environment`): no WAYLAND_DISPLAY, or Chromium draws on the
@@ -31,83 +30,98 @@ import {
 import {
   activeURL,
   findTitle,
+  groupName,
   keptURLs,
+  linksText,
+  mapPage,
   pageHTML,
   startPages,
-  tripPages,
-  tripText
+  tripPages
 } from './demo-pages.ts'
 import {
+  browserScale,
   drawScene,
   ease,
+  editorScale,
   type Log,
   type Point,
-  recordScale,
   sceneAt,
   sceneHTML,
   screenRects,
   toScreen,
   videoH,
   videoW,
-  type View,
   type Win,
   winRects,
   wins
 } from './demo-scene.ts'
-import {type Clip, mix, sampleRate, type Sound, toWAV} from './demo-sound.ts'
+import {
+  type Clip,
+  cutPresses,
+  mix,
+  sampleRate,
+  type Sound,
+  toWAV
+} from './demo-sound.ts'
 
-/** what's said and shown at each beat. the last is the end card's. */
-const script: readonly string[] = [
-  'These are my tabs. And this is the same thing, as a text file.',
-  'Delete some lines, save, and those tabs are gone.',
-  'Paste in a few links, and they open as a group.',
-  'Sort the lines, and the tabs sort too.',
-  'Linear Tabs. Your tabs, as one plaintext file.'
-]
-/** how long a line without a clip takes to say. */
-const wordSec: number = 0.36
+/** a line of the script. */
+type Line = {
+  /** its clip's name, and its beat's. */
+  name: string
+  /** what's said, as captions, by when each starts in the clip. */
+  captions: {[sec: number]: string}
+}
+
+const narrationDir: string = 'store/narration/'
 /** quiet after a line, before the next beat. */
-const pauseSec: number = 0.5
+const pauseSec: number = 0.25
+/** how loud the narration is made. */
+const narrationLUFS: number = -16
 const fps: number = 30
 /**
  * browsers drawing frames at once. not tabs of one, since captures of tabs
  * in the background can hang.
  */
 const drawers: number = 8
-/** the end card's shortest length. */
-const cardMinSec: number = 3.5
-
-/** where the camera goes: the whole desktop, or a window and what's near it. */
-const views = {
-  desk: {x: videoW / 2, y: videoH / 2, zoom: 1},
-  // the tab strip and the top of the page.
-  browser: {x: 630, y: 372, zoom: 1.6},
-  editor: {x: 1340, y: 542, zoom: 1.65},
-  // with the tab strip above it, to see the tabs go.
-  prompt: {x: 630, y: 482, zoom: 1.38}
-} as const satisfies {readonly [name: string]: View}
+/** how long the end card stays after its line. */
+const cardPauseSec: number = 1.2
+/** how long a click takes to get to, and to press once there. */
+const moveMillis: number = 600
+const settleMillis: number = 100
+const clickLeadSec: number = (moveMillis + settleMillis) / 1000
 
 /**
- * the editor is native, with no DOM to ask, so these are measured from stills:
- * the first line's middle, a line's height, and where lines start.
+ * the editor is native, with no DOM to ask, so these are measured from stills,
+ * from its window's top left: the first line's middle, a line's height, and
+ * where lines start, then its menu.
  */
-const editorLines = {x: 15, y: 43, h: 24} as const
+const editorLines = {x: 24, y: 67, h: 25 * editorScale} as const
+const editorMenu = {file: {x: 26, y: 20}, save: {x: 70, y: 622}} as const
+/** places with nothing to click, to focus a window. */
+const idleAt = {
+  browser: {x: 620, y: 182},
+  editor: {x: 1780, y: 780}
+} as const satisfies {readonly [win: string]: Point}
 /** the editor's window, for the title it's found by. */
 const tabsFilename: string = 'linear.tabs'
 
 /** the hidden screen's width, up to the editor, the last window on it. */
 const recordW: number = screenRects.editor.x + screenRects.editor.w
+/** its height, down to the bottom of the editor, the tallest window. */
+const recordH: number = screenRects.editor.h
 
-/** a line of the script being said. */
-type Beat = {name: string; at: number; until: number}
+/** a line of the script being said: when its clip starts, and it's over. */
+type Beat = {name: string; at: number; clipAt: number; until: number}
 
 const outDir = readFlag('out')
 const out = outDir ?? `${await mkdtemp(join(tmpdir(), 'linear-tabs-demo-'))}/`
 await mkdir(out, {recursive: true})
 const work = `${await mkdtemp(`${out}work-`)}/`
-const narration = await readNarration(readFlag('narration'))
+const script = (await Bun.file(
+  `${narrationDir}script.json`
+).json()) as readonly Line[]
+const narration = await readNarration()
 const log: Log = {
-  views: [],
   stacks: [],
   pointers: [],
   titles: [],
@@ -129,11 +143,12 @@ await Bun.$`./bin/build.ts`
 await using display = await HiddenDisplay.new({
   // room under the windows for the options page's.
   w: recordW,
-  h: screenRects.browser.h + 1200
+  h: recordH + 1200
 })
 console.info(`recording on hidden display ${display.name} into ${out}`)
 let editor: Bun.Subprocess | undefined
 let editorWin = ''
+let browserWin = ''
 let ffmpeg: Bun.Subprocess<'pipe', 'ignore', 'inherit'> | undefined
 try {
   await using chromium = await Chromium.launch({
@@ -141,12 +156,13 @@ try {
     args: [
       nativePromptsArg,
       '--password-store=basic',
-      `--force-device-scale-factor=${recordScale}`,
+      `--force-device-scale-factor=${browserScale}`,
       '--disable-sync',
       '--hide-crash-restore-bubble'
     ]
   })
-  await placeWin(await findWin('Chromium$'), 'browser')
+  browserWin = await findWin('Chromium$')
+  await placeWin(browserWin, 'browser')
   await chromium.servePages(findTitle, pageHTML)
   await pinToToolbar(chromium)
   await setUpTabs(chromium)
@@ -157,7 +173,7 @@ try {
   // revokes the extension's file access about 30 s after linking, once its
   // popup is out of sight, so linking waits until just before the recording.
   editor = await startEditor()
-  await copyInEditor(tripText)
+  await copyInEditor(linksText)
   await linkFile(chromium, tabsPath)
   editorWin = await openInEditor(tabsFilename)
   await Bun.sleep(1000)
@@ -165,86 +181,124 @@ try {
   ffmpeg = record(`${work}raw.mkv`)
   await Bun.sleep(1500) // x11grab's first frame comes a moment after spawn.
   start = epochSec()
-  log.pointers.push({at: 0, x: 860, y: 620})
+  log.pointers.push({at: 0, x: 940, y: 860})
   log.stacks.push({at: 0, wins: ['browser', 'editor']})
-  log.views.push({at: 0, view: views.desk})
   await logTitle('editor', editorWin)
 
+  // each action's time is in its beat's clip, on the words that name it.
   // 1: what it is.
-  const intro = script[0]!
-  const introSec = startBeat('1-tabs')
-  await Bun.sleep(400)
-  look('browser')
-  await waitUntil((introSec * intro.indexOf('And')) / intro.length - 0.3)
-  mark('1-browser')
-  look('editor')
-  await clickLine(keptURLs.length)
-  await waitUntil(now() + 0.6)
-  mark('1-editor')
+  startBeat()
+  await cue(0.4)
+  await move({x: 480, y: 480}, 900)
+  await clickAt(3.7, 'editor', 'the editor', idleAt.editor)
+  mark('1-tabs')
   await endBeat()
 
-  // 2: delete lines, say yes to closing that many, and their tabs close.
-  startBeat('2-delete')
+  // 2: open a tab, and its line shows in the file.
+  startBeat()
+  const link = await findPoint(chromium, activeURL, 'a', 'browser')
+  await clickAt(2, 'browser', `Open the ${mapPage.title}`, link)
+  await waitFor(
+    async () =>
+      (await Bun.file(tabsPath).text()).includes(mapPage.url) || undefined,
+    'the new tab in the file'
+  )
+  const mapLine = keptURLs.indexOf(mapPage.url)
+  await move(lineAt(mapLine, 700), moveMillis)
+  await cue(4.2)
+  mark('2-sync')
+  await endBeat()
+
+  // 3: delete lines, and Linear Tabs asks before it closes that many tabs.
+  startBeat()
+  await clickAt(
+    1.1,
+    'editor',
+    `line ${keptURLs.length + 1}`,
+    lineAt(keptURLs.length)
+  )
+  await cue(1.9)
   await chord('ctrl+shift', 'End', 'Ctrl+Shift+End')
-  await Bun.sleep(700)
-  mark('2-select')
+  await cue(2.6)
+  mark('3-select')
   await press('Delete', 'Delete')
-  await Bun.sleep(500)
-  await save(tabsPath, text => !text.includes('lamps'))
-  await showBrowser()
-  await acceptPrompt(chromium)
+  await saveByMenu(3.6, 4.4, tabsPath, text => !text.includes('lamps'))
+  await click('browser', 'the browser', idleAt.browser)
+  const prompt = await showPrompt()
+  await waitUntil(now() + 1.2)
+
+  // 4: say yes, and they close.
+  startBeat()
+  mark('4-prompt', 0.3)
+  const apply = await findPoint(chromium, 'prompt.html', '#yes', 'prompt')
+  await clickAt(0.75, 'prompt', 'Apply', apply)
+  await hidePrompt(prompt)
   await waitForTabs(chromium, keptURLs)
-  await Bun.sleep(1400)
-  mark('2-gone')
+  await cue(2.4)
+  mark('4-gone')
   await endBeat()
 
-  // 3: paste a group, and it opens.
-  startBeat('3-paste')
-  look('editor')
-  await clickLine(keptURLs.length)
-  await Bun.sleep(400)
+  // 5: add a group, and it opens.
+  startBeat()
+  await clickAt(
+    0.75,
+    'editor',
+    `line ${keptURLs.length + 1}`,
+    lineAt(keptURLs.length)
+  )
+  await type(groupName)
+  await press('Return', '⏎')
+  await cue(1.8)
   await chord('ctrl', 'v', 'Ctrl+V')
-  await Bun.sleep(700)
-  mark('3-paste')
-  await save(tabsPath, text => text.endsWith(tripText))
-  await showBrowser()
+  await Bun.sleep(300)
+  mark('5-paste')
+  await saveByMenu(2.95, 3.6, tabsPath, text => text.endsWith(linksText))
+  await click('browser', 'the browser', idleAt.browser)
   const tripURLs = tripPages.map(page => page.url)
   await waitForTabs(chromium, [...keptURLs, ...tripURLs])
-  await Bun.sleep(1600)
-  mark('3-group')
+  await Bun.sleep(1200)
+  mark('5-group')
   await endBeat()
 
-  // 4: sort the lines, and the tabs move.
-  startBeat('4-sort')
-  look('editor')
-  await clickLine(0)
-  await selectDown(keptURLs.length)
-  await Bun.sleep(300)
+  // 6: sort the lines, and the tabs move. it's quick to say, so the lines are
+  // selected first.
+  startBeat(1.5)
+  await click('editor', `line ${keptURLs.length + 1}`, lineAt(keptURLs.length))
+  await chord('ctrl+shift', 'Home', 'Ctrl+Shift+Home')
+  await cue(-0.4)
   await chord('ctrl+shift', 'p', 'Ctrl+Shift+P')
-  await Bun.sleep(500)
-  await type('sort lines asc')
-  await Bun.sleep(400)
-  mark('4-command')
+  await cue(0)
+  await type('sort lines')
+  await cue(1)
+  mark('6-command')
   await press('Return', '⏎')
-  await Bun.sleep(700)
-  mark('4-sorted')
+  await cue(1.5)
   const sorted = keptURLs.toSorted()
-  await save(tabsPath, text => text.startsWith(sorted[0]!))
-  await showBrowser()
+  await save(
+    tabsPath,
+    text => text.startsWith(sorted[0]!),
+    async () => await chord('ctrl', 's', 'Ctrl+S')
+  )
+  await click('browser', 'the browser', idleAt.browser)
   await waitForTabs(chromium, [...sorted, ...tripURLs])
-  await Bun.sleep(1200)
-  mark('4-tabs')
-  look('desk')
-  await Bun.sleep(1200)
-  mark('4-desk')
+  await Bun.sleep(1000)
+  mark('6-sorted')
   await endBeat()
 
-  // 5: the end card.
+  // 7: both windows, one after the other.
+  startBeat()
+  await clickAt(1.3, 'browser', 'the browser', {x: 720, y: 182})
+  await clickAt(2.4, 'editor', 'the editor', idleAt.editor)
+  mark('7-switch')
+  await endBeat()
+
+  // 8: the end card.
   log.cardAt = now()
-  const cardSec = startBeat('5-card')
-  const end = now() + Math.max(cardMinSec, cardSec + 1)
-  mark('5-card', 1.5)
-  beats.at(-1)!.until = end
+  startBeat()
+  mark('8-end', 1.5)
+  const last = beats.at(-1)!
+  last.until += cardPauseSec
+  const end = last.until
   console.info(await Bun.file(tabsPath).text())
   // the card covers the windows once it's in.
   await Bun.sleep(1000)
@@ -271,20 +325,36 @@ function readFlag(name: string): string | undefined {
     .replace(/\/?$/, '/')
 }
 
-/** each script line's clip, or undefined for one not recorded yet. */
-async function readNarration(
-  dir: string | undefined
-): Promise<(Float32Array | undefined)[]> {
-  if (!dir) return []
-  const names = await Array.fromAsync(new Bun.Glob('*').scan({cwd: dir}))
+/**
+ * each script line's clip, cleaned: its clipped peaks redrawn, the rumble and
+ * room noise cut, and all at the same loudness.
+ */
+async function readNarration(): Promise<Float32Array[]> {
   return await Promise.all(
-    script.map(async (_line, i) => {
-      const name = names.find(name => name.startsWith(`${i + 1}.`))
-      if (!name) return
-      const bin =
-        await Bun.$`ffmpeg -loglevel error -i ${dir + name} -ac 1 -ar ${sampleRate} -f f32le -`.arrayBuffer()
-      return new Float32Array(bin)
+    script.map(async ({name}) => {
+      const path = `${narrationDir}${name}.flac`
+      const clean = 'adeclip,highpass=f=90,afftdn=nr=12:nf=-45'
+      // printed last, as "I: -15.3 LUFS".
+      const {stderr} =
+        await Bun.$`ffmpeg -hide_banner -i ${path} -af ${`${clean},ebur128`} -f null -`.quiet()
+      const lufs = [...stderr.toString().matchAll(/I: +(-[\d.]+) LUFS/g)].at(-1)
+      if (!lufs) throw Error(`no loudness for ${path}`)
+      const gain = narrationLUFS - Number(lufs[1])
+      return await readSamples(
+        path,
+        `${clean},volume=${gain}dB,alimiter=limit=0.84:level=false`
+      )
     })
+  )
+}
+
+/** an audio file's samples, filtered by ffmpeg. */
+async function readSamples(
+  path: string,
+  filter: string
+): Promise<Float32Array> {
+  return new Float32Array(
+    await Bun.$`ffmpeg -loglevel error -i ${path} -af ${filter} -ac 1 -ar ${sampleRate} -f f32le -`.arrayBuffer()
   )
 }
 
@@ -301,27 +371,28 @@ async function waitUntil(sec: number): Promise<void> {
   await Bun.sleep(Math.max(0, sec - now()) * 1000)
 }
 
-/** says and shows the next line of the script; returns how long it takes. */
-function startBeat(name: string): number {
+/**
+ * says and shows the next line of the script, after a lead for what has to
+ * happen before the words.
+ */
+function startBeat(leadSec: number = 0): void {
   const i = beats.length
-  const line = script[i]
-  if (line == null) throw Error(`no script line for beat ${name}`)
-  const samples = narration[i]
+  const line = script[i]!
+  const samples = narration[i]!
   const at = now()
-  if (samples) clips.push({at, samples})
-  const sec = samples
-    ? samples.length / sampleRate
-    : line.split(' ').length * wordSec
-  // a sentence at a time, each for its share of the line.
-  let sentenceAt = 0
-  for (const text of line.split(/(?<=\.) /)) {
-    log.captions.push({at: at + (sec * sentenceAt) / line.length, text})
-    sentenceAt += text.length
-  }
+  const clipAt = at + leadSec
+  clips.push({at: clipAt, samples})
+  for (const [sec, text] of Object.entries(line.captions))
+    log.captions.push({at: Number(sec) ? clipAt + Number(sec) : at, text})
   const last = beats.at(-1)
   if (last) last.until = at
-  beats.push({name, at, until: at + sec})
-  return sec
+  const until = clipAt + samples.length / sampleRate
+  beats.push({name: line.name, at, clipAt, until})
+}
+
+/** waits until a time in the beat's clip. */
+async function cue(sec: number): Promise<void> {
+  await waitUntil(beats.at(-1)!.clipAt + sec)
 }
 
 /** logs a window's title. the editor's marks an unsaved file. */
@@ -342,10 +413,6 @@ async function endBeat(): Promise<void> {
 /** marks now for a still, less a moment, so it shows nothing that's next. */
 function mark(name: string, inSec: number = -0.1): void {
   marks.push({name, at: now() + inSec})
-}
-
-function look(to: keyof typeof views): void {
-  log.views.push({at: now(), view: views[to]})
 }
 
 /** pins linear-tabs' toolbar button, so the video shows it. */
@@ -381,7 +448,7 @@ async function linkFile(chromium: Chromium, path: string): Promise<void> {
     'windowmove',
     await findWin('^Linear Tabs v'),
     '0',
-    String(screenRects.browser.h + 20)
+    String(recordH + 20)
   ])
   await chromium.click(chromium.page, '#create')
   await display.pickFile(path, 'Save')
@@ -399,7 +466,10 @@ async function linkFile(chromium: Chromium, path: string): Promise<void> {
     {
       // the prompt's place is in unscaled pixels.
       click: async (toX, toY) =>
-        await display.click(toX * recordScale, toY * recordScale)
+        await display.click(
+          Math.round(toX * browserScale),
+          Math.round(toY * browserScale)
+        )
     },
     everyVisit
   )
@@ -427,7 +497,7 @@ function record(path: string): Bun.Subprocess<'pipe', 'ignore', 'inherit'> {
       '-framerate',
       String(fps),
       '-video_size',
-      `${recordW}x${screenRects.browser.h}`,
+      `${recordW}x${recordH}`,
       '-i',
       display.name,
       // keeps each frame's time on the clock, to line up with keys and clicks.
@@ -483,13 +553,15 @@ async function startEditor(): Promise<Bun.Subprocess> {
         'workbench.editor.showTabs': 'none',
         'workbench.editor.editorActionsLocation': 'hidden',
         'editor.scrollBeyondLastLine': false,
+        'editor.scrollbar.vertical': 'hidden',
+        'editor.scrollbar.horizontal': 'hidden',
         'editor.hideCursorInOverviewRuler': true,
         'editor.overviewRulerBorder': false,
         'editor.renderWhitespace': 'none',
         'breadcrumbs.enabled': false,
         'editor.minimap.enabled': false,
-        'editor.fontSize': 18,
-        'editor.lineHeight': editorLines.h,
+        'editor.fontSize': 21,
+        'editor.lineHeight': editorLines.h / editorScale,
         'editor.lineNumbers': 'off',
         'editor.glyphMargin': false,
         'editor.folding': false,
@@ -543,7 +615,7 @@ async function startEditor(): Promise<Bun.Subprocess> {
       '--disable-updates',
       '--disable-crash-reporter',
       '--disable-gpu', // Xvfb has no GPU.
-      `--force-device-scale-factor=${recordScale}`,
+      `--force-device-scale-factor=${editorScale}`,
       '--new-window',
       '--wait' // so the process lives as long as the window.
     ],
@@ -647,52 +719,78 @@ async function waitForTabs(
   )
 }
 
-/** clicks the start of a line of the file, from 0. */
-async function clickLine(line: number): Promise<void> {
+/** a place on a line of the file, from 0: its start, or further along. */
+function lineAt(line: number, inX: number = 0): Point {
   const {x: l, y: top} = winRects.editor
-  await click('editor', `line ${line + 1}`, {
-    x: l + editorLines.x,
+  return {
+    x: l + editorLines.x + inX,
     y: top + editorLines.y + line * editorLines.h
-  })
+  }
 }
 
-/** selects lines from the start of the caret's, with Shift held. */
-async function selectDown(lines: number): Promise<void> {
-  await keyDown('shift')
-  for (let i = 0; i < lines; i++) {
-    await press('Down', 'Shift+↓')
-    await Bun.sleep(60)
+/** the middle of an element on a page, on the desktop. */
+async function findPoint(
+  chromium: Chromium,
+  url: string,
+  selector: string,
+  win: Win
+): Promise<Point> {
+  const point = (await chromium.evalIn(
+    await chromium.attach(url),
+    `(() => {
+      const rect = document.querySelector('${selector}').getBoundingClientRect()
+      return {
+        x: rect.x + rect.width / 2 + (outerWidth - innerWidth) / 2,
+        y: rect.y + rect.height / 2 + outerHeight - innerHeight
+      }
+    })()`
+  )) as Point
+  return {
+    x: winRects[win].x + point.x * browserScale,
+    y: winRects[win].y + point.y * browserScale
   }
-  await x(['xdotool', 'keyup', 'shift'])
 }
 
 /** saves in the editor, and waits until the file on disk passes. */
 async function save(
   path: string,
-  check: (text: string) => boolean
+  check: (text: string) => boolean,
+  act: () => Promise<void>
 ): Promise<void> {
   await logTitle('editor', editorWin)
-  await chord('ctrl', 's', 'Ctrl+S')
+  await act()
   await waitFor(
     async () => check(await Bun.file(path).text()) || undefined,
     'the editor to save'
   )
   await Bun.sleep(100)
   await logTitle('editor', editorWin)
-  await Bun.sleep(300)
 }
 
-/**
- * clicks into the browser, where Linear Tabs reads the file once it has
- * focus.
- */
-async function showBrowser(): Promise<void> {
-  look('browser')
-  await click('browser', 'the browser', {x: 880, y: 560})
+/** saves by the editor's File menu, clicked at times in the beat's clip. */
+async function saveByMenu(
+  fileSec: number,
+  saveSec: number,
+  path: string,
+  check: (text: string) => boolean
+): Promise<void> {
+  const {x: l, y: top} = winRects.editor
+  const {file, save: item} = editorMenu
+  await logTitle('editor', editorWin)
+  await clickAt(fileSec, 'editor', 'File', {x: l + file.x, y: top + file.y})
+  await save(
+    path,
+    check,
+    async () =>
+      await clickAt(saveSec, 'editor', 'Save', {
+        x: l + item.x,
+        y: top + item.y
+      })
+  )
 }
 
-/** shows Linear Tabs' question about a big change, and clicks its Apply. */
-async function acceptPrompt(chromium: Chromium): Promise<void> {
+/** shows Linear Tabs' question about a big change; returns its window's ID. */
+async function showPrompt(): Promise<string> {
   // it opens over the browser, so it's moved to its own part of the screen, and
   // the browser holds still in the video until it has.
   const others = await findChromiumWins()
@@ -701,38 +799,27 @@ async function acceptPrompt(chromium: Chromium): Promise<void> {
     hold.from = now()
     id = (await findChromiumWins()).find(id => !others.includes(id))
   }
-  const {x: screenX, y: screenY} = screenRects.prompt
-  await x(['xdotool', 'windowmove', '--sync', id, `${screenX}`, `${screenY}`])
+  const {x: l, y: top} = screenRects.prompt
+  await x(['xdotool', 'windowmove', '--sync', id, `${l}`, `${top}`])
   await findWin('^Linear Tabs: Close') // filled in.
   await Bun.sleep(100)
   hold.until = now()
   await logTitle('prompt', id)
-  const page = await chromium.attach('prompt.html')
   const under = log.stacks.at(-1)!.wins
   log.stacks.push({at: now(), wins: ['prompt', ...under]})
-  look('prompt')
-  await Bun.sleep(2300)
-  mark('2-prompt')
-  const button = (await chromium.evalIn(
-    page,
-    `(() => {
-      const rect = document.getElementById('yes').getBoundingClientRect()
-      return {
-        x: rect.x + rect.width / 2 + (outerWidth - innerWidth) / 2,
-        y: rect.y + rect.height / 2 + outerHeight - innerHeight
-      }
-    })()`
-  )) as Point
-  await click('prompt', 'Apply', {
-    x: winRects.prompt.x + button.x,
-    y: winRects.prompt.y + button.y
-  })
+  return id
+}
+
+/** takes the prompt off the desktop once it closes. */
+async function hidePrompt(id: string): Promise<void> {
   // watched closely, since the recording is black there once it's gone.
   let openAt = now()
   while (await hasWin(id)) openAt = now()
+  const under = log.stacks.at(-1)!.wins.filter(win => win !== 'prompt')
   log.stacks.push({at: openAt, wins: under})
-  await Bun.sleep(700)
-  look('browser')
+  // no window manager runs to focus the next window, and VS Code's menus won't
+  // open while none has it.
+  await x(['xdotool', 'windowfocus', '--sync', browserWin])
 }
 
 /** presses a key while others, joined with +, are held. */
@@ -793,14 +880,25 @@ async function move(to: Readonly<Point>, millis: number): Promise<void> {
   }
 }
 
+/** clicks at a time in the beat's clip, getting there just before. */
+async function clickAt(
+  sec: number,
+  win: Win,
+  label: string,
+  to: Readonly<Point>
+): Promise<void> {
+  await cue(sec - clickLeadSec)
+  await click(win, label, to)
+}
+
 /** clicks a point on a window, which brings the window to the front. */
 async function click(
   win: Win,
   label: string,
   to: Readonly<Point>
 ): Promise<void> {
-  await move(to, 650)
-  await Bun.sleep(120)
+  await move(to, moveMillis)
+  await Bun.sleep(settleMillis)
   // the window's own pixel there, even if the other covered it until now.
   const screen = toScreen(to, [win])
   if (!screen) throw Error(`nothing to click at ${to.x}, ${to.y}`)
@@ -914,7 +1012,10 @@ async function compose(end: number): Promise<void> {
   const frames = Math.round(end * fps)
   await splitRecording(end)
   await drawFrames(frames)
-  await Bun.write(`${work}sound.wav`, toWAV(mix(end, sounds, clips)))
+  const presses = cutPresses(
+    await readSamples(`${narrationDir}keys.flac`, 'highpass=f=250,afftdn=nr=12')
+  )
+  await Bun.write(`${work}sound.wav`, toWAV(mix(end, sounds, clips, presses)))
   const full = `${out}linear-tabs-demo.mp4`
   const small = `${out}linear-tabs-demo-small.mp4`
   await Bun.$`ffmpeg -loglevel error -y -framerate ${fps} -i ${`${work}frame-%05d.jpg`} -i ${`${work}sound.wav`} -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libx264 -preset slow -crf 14 -c:a aac -b:a 192k -movflags +faststart ${full}`
@@ -975,7 +1076,6 @@ async function drawFrames(frames: number): Promise<void> {
       await cardHTML()
     )
   )
-  const center: Point = {x: videoW / 2, y: videoH / 2}
   await Promise.all(
     Array.from({length: drawers}, async (_, drawer) => {
       await using chromium = await Chromium.launch()
@@ -989,7 +1089,7 @@ async function drawFrames(frames: number): Promise<void> {
             `${win}-${toFrameNum(isHeld(win, sec) ? hold.from : sec)}.jpg`
           ])
         )
-        const args = [sceneAt(log, sec), shots, center]
+        const args = [sceneAt(log, sec), shots]
         await chromium.evalIn(
           page,
           `${drawScene.name}(...${JSON.stringify(args)})`
