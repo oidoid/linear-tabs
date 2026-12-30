@@ -86,6 +86,7 @@ One edit in the browser, then three in the file, each saved and then applied by 
 - **Sound:** a press for every real key, cut from a recording of a real keyboard, [`keys.flac`](narration/keys.flac), and a made-up click for every mouse press, all well under the voice. No music.
 - **Text on screen:** the caption says what the narration does, since social plays muted. Every key and click shows as a label above it. Everything that matters is big enough to read at half size.
 - **Shape:** 1920 by 1080.
+- **Readme:** it plays a GitHub upload, not the file in `docs/`. After re-recording, attach the small copy to a PR with `gh pr edit --attach=docs/linear-tabs-demo-small.mp4`, then put the `user-attachments` URL from the PR's description in [`readme.md`](../readme.md).
 - **Honesty:** nothing is staged. The prompt is Linear Tabs' own, for an edit that closes more than ten tabs, and the other edits are too small to ask. Only the desktop, title bars, and pointer are drawn, and the windows placed, since no window manager runs on the hidden screen. The pages are made up.
 
 ## Privacy
