@@ -1,3 +1,5 @@
+import type {Snap} from '../../core/model.ts'
+import {ChromeStrip} from '../../worker/browser-state.ts'
 import {decode, readUsableName} from '../../worker/file.ts'
 import {fire} from '../../worker/fire.ts'
 import type {Msg} from '../../worker/msgs.ts'
@@ -17,6 +19,7 @@ import {
 } from '../format.ts'
 import {BackupRows} from './backup-rows.ts'
 import {unlessCancelled} from './cancel.ts'
+import {FileView} from './file-view.ts'
 import {HeldHandle} from './held-handle.ts'
 import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
 
@@ -35,7 +38,15 @@ const backupRows: BackupRows = new BackupRows(
   }
 )
 
-const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
+const strip: Readonly<ChromeStrip> = new ChromeStrip()
+const viewButton: HTMLButtonElement = byID<HTMLButtonElement>('view')
+const fileView: FileView = new FileView(
+  byID('file-text'),
+  byID('note'),
+  viewButton,
+  async () => await strip.querySnap()
+)
+fileView.init()
 /** counts reads of the file's text. */
 let fileReads: number = 0
 /** the last drawn read's number. */
@@ -89,7 +100,7 @@ byID<HTMLInputElement>('dont-ask-big-applies').addEventListener(
     )
   })
 )
-fileView.addEventListener(
+viewButton.addEventListener(
   'click',
   fire(async () => {
     setViewOpen(!isViewOpen())
@@ -179,7 +190,7 @@ try {
 
 /** View File's text, under the whole list of file buttons. */
 function isViewOpen(): boolean {
-  return fileView.getAttribute('aria-expanded') === 'true'
+  return viewButton.getAttribute('aria-expanded') === 'true'
 }
 
 /**
@@ -187,10 +198,9 @@ function isViewOpen(): boolean {
  * stale text.
  */
 function setViewOpen(open: boolean): void {
-  fileView.setAttribute('aria-expanded', String(open))
-  const pre = byID('file-text')
-  pre.hidden = !open
-  if (!open) pre.textContent = ''
+  viewButton.setAttribute('aria-expanded', String(open))
+  for (const id of ['file-text', 'note']) byID(id).hidden = !open
+  if (!open) fileView.clear()
 }
 
 /**
@@ -200,11 +210,12 @@ function setViewOpen(open: boolean): void {
  */
 async function renderFileText(): Promise<void> {
   const num = ++fileReads
-  const shown = !fileView.disabled && (isViewOpen() || backupRows.count > 0)
+  const shown = !viewButton.disabled && (isViewOpen() || backupRows.count > 0)
   const handle = shown ? await held.read() : undefined
   let text: string | undefined
   let viewText = ''
   let unread = false
+  let snap: Snap = {wins: [], groups: []}
   if (handle)
     try {
       const bin = await (await handle.getFile()).arrayBuffer()
@@ -215,22 +226,18 @@ async function renderFileText(): Promise<void> {
       unread = true
       viewText = `Can't read the file: ${err instanceof Error ? err.message : String(err)}`
     }
+  // for the text's tabs.
+  if (text != null && isViewOpen()) snap = await strip.querySnap()
   // a read that finishes late never undoes a newer one's.
   if (num < drawnFileRead) return
   drawnFileRead = num
   backupRows.drawCurrent(
     handle && text != null ? {filename: handle.name, text} : undefined
   )
-  const pre = byID('file-text')
   // closed while reading, which cleared it.
-  if (!handle || !isViewOpen() || pre.textContent === viewText) return
-  const {scrollTop, scrollLeft} = pre
-  const pageScroll = window.scrollY
-  pre.textContent = viewText
-  pre.classList.toggle('error', unread)
-  pre.scrollTop = scrollTop
-  pre.scrollLeft = scrollLeft
-  window.scrollTo({top: pageScroll})
+  if (!handle || !isViewOpen()) return
+  if (unread) fileView.drawError(viewText)
+  else fileView.drawText(viewText, snap)
 }
 
 /** shows a picker so that Chromium can offer Allow on every visit. */
@@ -329,7 +336,7 @@ async function renderStored(): Promise<void> {
     button.disabled = state.disabled
     byID(`${id}-tip`).textContent = state.tip
   }
-  if (fileView.disabled) setViewOpen(false)
+  if (viewButton.disabled) setViewOpen(false)
   byID<HTMLInputElement>('dont-ask-big-applies').checked =
     dontAskBigApplies === true
   byID<HTMLInputElement>('disable-backups').checked = backupsDisabled === true

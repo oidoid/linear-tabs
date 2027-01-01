@@ -122,7 +122,13 @@ td {
 }
 /* the file's text, under the whole list. */
 #file-text {
-  margin: 0 0 1rem;
+  margin: 0;
+}
+/* one line, however long the tab's, so it never pushes the page down. */
+#note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* pressed: an inset blue edge, clear in light and dark, unlike disabled's
    gray. */

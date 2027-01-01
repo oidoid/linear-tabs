@@ -50,7 +50,7 @@ test(
     // settings.
     const text = options.replaceAll(/\s+/g, ' ').replaceAll(/> </g, '><')
     const list =
-      /<div class="file-buttons">(.*?)<\/div><pre id="file-text" hidden><\/pre>/.exec(
+      /<div class="file-buttons">(.*?)<\/div><pre id="file-text" hidden><\/pre><p id="note" role="status" hidden><\/p>/.exec(
         text
       )?.[1]
     expect(
@@ -343,7 +343,7 @@ test(
       'button',
       'label',
       "input\\[type='checkbox'\\]",
-      "\\.line\\[role='button'\\]:hover,\\s*\\.line\\[role='button'\\]:focus-visible"
+      "\\[role='button'\\]:hover,\\s*\\[role='button'\\]:focus-visible"
     ])
       expect(rule(selector), selector).toMatch(/cursor:\s*pointer/)
     expect(rule('button:disabled')).toMatch(/cursor:\s*default/)

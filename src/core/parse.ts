@@ -319,6 +319,11 @@ export function trimEnd(text: string): string {
   return text.replace(/[ \t]+$/, '')
 }
 
+/** up to a space or tab, eg a tab line's URL. */
+export function firstWord(text: string): string {
+  return /^[^ \t]*/.exec(text)![0]
+}
+
 function readLines(text: string): RawLine[] {
   const pieces = text.split('\n')
   // a final LF ends the last line rather than starting another.
@@ -390,10 +395,6 @@ function readTabLine(
   const url = parseURL(word)
   if (url == null) return
   return {url, title: trimEnd(text.slice(word.length).replace(/^[ \t]+/, ''))}
-}
-
-function firstWord(text: string): string {
-  return /^[^ \t]*/.exec(text)![0]
 }
 
 function newComment(ln: Readonly<RawLine>, levels: number): Comment {

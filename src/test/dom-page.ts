@@ -3,6 +3,8 @@ import {confirmScope} from '../worker/confirm-scope.ts'
 import type {Msg} from '../worker/msgs.ts'
 import type {LocalValues, NewBackups, SessionValues} from '../worker/store.ts'
 import {Store} from '../worker/store.ts'
+import {FakeBrowser} from './fake-browser.ts'
+import {FakeChrome} from './fake-chrome.ts'
 import {FakeSyncStore} from './fake-sync-store.ts'
 
 /**
@@ -26,6 +28,8 @@ export class DOMPage implements Disposable {
   readonly shown: string[] = []
   /** tabs and windows closed since, which can't be shown. */
   readonly gone: Set<string> = new Set()
+  /** the tabs the page reads as open; none by default. */
+  tabs: FakeBrowser = new FakeBrowser()
   /** the "Allow access to file URLs" setting. */
   allowsFileURLs: boolean = false
   /** the toolbar badge, as the worker set it. */
@@ -92,7 +96,12 @@ export class DOMPage implements Disposable {
       tabs: {
         update: async (id: number) => await this.#show(`tab ${id}`)
       },
+      tabGroups: {
+        query: async () => await new FakeChrome(this.tabs).tabGroups.query()
+      },
       windows: {
+        getAll: async (opts: {windowTypes: string[]}) =>
+          await new FakeChrome(this.tabs).windows.getAll(opts),
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
         create: async (opts: {readonly url: string; readonly type: string}) =>

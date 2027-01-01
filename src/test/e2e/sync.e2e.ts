@@ -1757,6 +1757,55 @@ test(
 )
 
 test(
+  "sync: a click on an open tab's line in View File shows that tab, a " +
+    "repeated URL's own, and the text copies as the file's",
+  async () => {
+    const text = tabs`
+      https://a.test/ A
+        a comment
+      https://b.test/ B
+
+
+        https://a.test/ A
+      `
+    await pick(text)
+    await waitForTabs([
+      ['https://a.test/', 'https://b.test/'],
+      ['[] https://a.test/']
+    ])
+    await chromium.waitForQuiet()
+    await toggleView()
+    const activeTabs = async (): Promise<unknown> =>
+      await chromium.evalWorker(
+        `chrome.tabs.query({active: true, windowType: 'normal'}).then(tabs => tabs.map(tab => tab.index))`
+      )
+    await chromium.click(
+      chromium.page,
+      '#file-text [role="button"]:nth-of-type(2)'
+    )
+    await waitFor(
+      async () => Bun.deepEquals(await activeTabs(), [1, 0]) || undefined,
+      "b.test's tab to show"
+    )
+    await chromium.click(
+      chromium.page,
+      '#file-text [role="button"]:nth-of-type(1)'
+    )
+    await waitFor(
+      async () => Bun.deepEquals(await activeTabs(), [0, 0]) || undefined,
+      "the first a.test's tab to show"
+    )
+    // Chromium leaves a text box's last line break out of a copy.
+    expect(
+      await chromium.evalPage(
+        `(getSelection().selectAllChildren(document.getElementById('file-text')), String(getSelection()))`
+      )
+    ).toBe(text.trimEnd())
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: Restore… asks with the diff; Cancel keeps the file linked and ' +
     'unchanged, and approving applies it',
   async () => {

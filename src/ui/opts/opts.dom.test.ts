@@ -4,6 +4,7 @@
 import {afterEach, expect, test} from 'bun:test'
 import {DOMPage, FakeHandle, PageStore} from '../../test/dom-page.ts'
 import {tabs} from '../../test/examples.ts'
+import {FakeBrowser} from '../../test/fake-browser.ts'
 import {FakeIDB} from '../../test/fake-idb.ts'
 import type {Status} from '../../worker/store.ts'
 import {Connection, Store} from '../../worker/store.ts'
@@ -305,6 +306,202 @@ test(
     expect(page.byID('file-text').className).toBe('')
   }
 )
+
+/** View File's tab lines. */
+function viewLines(page: DOMPage): HTMLElement[] {
+  return [
+    ...page.byID('file-text').querySelectorAll<HTMLElement>('span')
+  ].filter(el => el.className !== 'url')
+}
+
+/** the text of View File's lines that are buttons. */
+function viewButtons(page: DOMPage): string[] {
+  return viewLines(page).flatMap(el =>
+    el.role === 'button' && el.tabIndex === 0 && el.title === 'Show this tab.'
+      ? [el.textContent]
+      : []
+  )
+}
+
+/** an open View File of this text, over a browser with these tabs. */
+async function openView(
+  text: string,
+  browser: FakeBrowser
+): Promise<{page: DOMPage; handle: FakeHandle; ids: number[]}> {
+  const handle = linked(text)
+  const page = await open({handle: handle.api, status: synced()})
+  page.tabs = browser
+  await page.click('view')
+  const ids = browser.wins.flatMap(win => win.tabs.map(tab => tab.id))
+  return {page, handle, ids}
+}
+
+const viewed: string = tabs`
+  https://a.test/ A
+    a comment
+
+  Group
+    https://b.test/ B
+    https://closed.test/ C
+
+  https://a.test/ A
+  `
+
+const viewedTabs: string = tabs`
+  https://a.test/ A
+
+  Group
+    https://b.test/ B
+
+  https://a.test/ A
+  `
+
+test(
+  "options: View File's open tabs are buttons that each show their own, a " +
+    "repeated URL's too, and the text stays the file's",
+  async () => {
+    const browser = FakeBrowser.of(viewedTabs)
+    const {page, ids} = await openView(viewed, browser)
+    expect(page.byID('file-text').textContent).toBe(viewed)
+    expect(viewButtons(page)).toStrictEqual([
+      'https://a.test/ A',
+      'https://b.test/ B',
+      'https://a.test/ A'
+    ])
+    const [a, b, closed, a2] = viewLines(page)
+    expect(b!.querySelector('.url')!.textContent).toBe('https://b.test/')
+    await page.click(a!)
+    await page.click(a2!)
+    await page.key(b!, 'Enter')
+    await page.key(b!, ' ')
+    await page.key(b!, 'a')
+    await page.click(closed!)
+    await page.key(closed!, 'Enter')
+    const wins = browser.wins.map(win => win.id)
+    expect(page.shown).toStrictEqual([
+      `tab ${ids[0]}`,
+      `win ${wins[0]}`,
+      `tab ${ids[2]}`,
+      `win ${wins[2]}`,
+      `tab ${ids[1]}`,
+      `win ${wins[1]}`,
+      `tab ${ids[1]}`,
+      `win ${wins[1]}`
+    ])
+  }
+)
+
+test("options: View File shows a file that doesn't parse as plaintext", async () => {
+  const text = `later\n${viewed}`
+  const {page, handle} = await openView(text, FakeBrowser.of(viewedTabs))
+  expect(page.byID('file-text').textContent).toBe(text)
+  expect(page.byID('file-text').childElementCount).toBe(0)
+  handle.text = viewed
+  await page.receive({type: 'Status', status: synced()})
+  expect(viewButtons(page)).toHaveLength(3)
+})
+
+test(
+  'options: a View File line finds its tab when clicked: one reopened shows, ' +
+    "and one closed says so, never showing its copy's",
+  async () => {
+    const browser = FakeBrowser.of(tabs`
+      https://a.test/ A
+      https://a.test/ A
+      `)
+    const {page, ids} = await openView(
+      tabs`
+        https://a.test/ A
+        https://a.test/ A
+        `,
+      browser
+    )
+    const [first, second] = viewLines(page)
+    await browser.closeTabs([ids[0]!])
+    await page.click(first!)
+    expect(page.shown).toStrictEqual([])
+    expect(page.text('note')).toBe('Already closed: https://a.test/ A')
+
+    const winID = browser.wins[0]!.id
+    await page.click(second!)
+    expect(page.shown).toStrictEqual([`tab ${ids[1]}`, `win ${winID}`])
+    expect(page.text('note')).toBe('')
+
+    const reopened = await browser.createTab(winID, 'https://a.test/')
+    await page.click(first!)
+    expect(page.shown.slice(2)).toStrictEqual([
+      `tab ${reopened}`,
+      `win ${winID}`
+    ])
+
+    // closed between finding and showing it.
+    page.gone.add(`tab ${reopened}`)
+    await page.click(first!)
+    expect(page.text('note')).toBe('Already closed: https://a.test/ A')
+    await page.click('view')
+    expect(page.byID('note').hidden).toBe(true)
+    expect(page.text('note')).toBe('')
+  }
+)
+
+test(
+  'options: a sync redraws nothing in View File if nothing changed, and only ' +
+    "a line's button if its tab closed",
+  async () => {
+    const browser = FakeBrowser.of(viewedTabs)
+    const {page, ids} = await openView(viewed, browser)
+    const observer = new MutationObserver(() => {})
+    observer.observe(page.byID('file-text'), {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true
+    })
+    const line = viewLines(page)[1]!
+    line.focus()
+    await page.receive({type: 'Status', status: synced()})
+    expect(observer.takeRecords()).toHaveLength(0)
+    expect(document.activeElement).toBe(line)
+
+    await browser.closeTabs([ids[1]!])
+    await page.receive({type: 'Status', status: synced()})
+    expect(viewLines(page)[1]).toBe(line)
+    expect(viewButtons(page)).toStrictEqual([
+      'https://a.test/ A',
+      'https://a.test/ A'
+    ])
+    // the next button takes the focus.
+    expect(document.activeElement).toBe(viewLines(page)[3]!)
+    observer.disconnect()
+  }
+)
+
+test(
+  "options: View File's focus follows its tab as the text changes, or goes " +
+    'to View File once no line is a button',
+  async () => {
+    const browser = FakeBrowser.of(viewedTabs)
+    const {page, handle} = await openView(viewed, browser)
+    viewLines(page)[1]!.focus()
+    handle.text = `https://new.test/ N\n${viewed.replace('/ B', '/ Renamed')}`
+    await page.receive({type: 'Status', status: synced()})
+    expect(document.activeElement!.textContent).toBe('https://b.test/ Renamed')
+    handle.text = `later\n${viewed}`
+    await page.receive({type: 'Status', status: synced()})
+    expect(document.activeElement).toBe(page.byID('view'))
+  }
+)
+
+test("options: a drag that selects a View File line's text doesn't show its tab", async () => {
+  const {page} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  const [line, , , other] = viewLines(page)
+  getSelection()!.selectAllChildren(line!)
+  await page.click(line!)
+  expect(page.shown).toStrictEqual([])
+  // a selection elsewhere doesn't block it.
+  await page.click(other!)
+  expect(page.shown).toHaveLength(2)
+})
 
 test('options: View File closes once the file is unusable', async () => {
   const handle = linked()

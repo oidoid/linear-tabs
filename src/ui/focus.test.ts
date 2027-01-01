@@ -1,11 +1,10 @@
 import {expect, test} from 'bun:test'
-import type {ListLine} from '../../core/listing.ts'
-import {listChanges} from '../../core/listing.ts'
-import {parse} from '../../core/parse.ts'
-import {tabs} from '../../test/examples.ts'
-import {FakeBrowser} from '../../test/fake-browser.ts'
-import type {Focuser} from './focus.ts'
-import {activatesButton, showLine} from './focus.ts'
+import {listChanges} from '../core/listing.ts'
+import {parse} from '../core/parse.ts'
+import {tabs} from '../test/examples.ts'
+import {FakeBrowser} from '../test/fake-browser.ts'
+import type {Focuser, ShownLine} from './focus.ts'
+import {showLine} from './focus.ts'
 
 /** a Focuser over the fake browser, recording what it showed. */
 function focuser(browser: FakeBrowser, shown: string[]): Focuser {
@@ -26,11 +25,11 @@ function focuser(browser: FakeBrowser, shown: string[]): Focuser {
   }
 }
 
-async function closingLines(browser: FakeBrowser): Promise<ListLine[]> {
+async function closingLines(browser: FakeBrowser): Promise<ShownLine[]> {
   const snap = await browser.querySnap()
   const result = parse('https://a/ A\n')
   if (result.type === 'Failed') throw Error('parse')
-  return listChanges(snap, result)
+  return listChanges(snap, result).filter(ln => 'winID' in ln)
 }
 
 test(
@@ -62,16 +61,9 @@ test('focus: a tab closed since says so instead of throwing', async () => {
     https://a/ A
     https://b/ B
     `)
-  const line = (await closingLines(browser)).find(ln => 'tabID' in ln)
-  await browser.closeTabs([line!.tabID])
+  const line = (await closingLines(browser)).find(ln => ln.tabID != null)
+  await browser.closeTabs([line!.tabID!])
   expect(await showLine(line!, focuser(browser, []))).toBe(
     'Already closed: https://b/ B'
   )
-})
-
-test('prompt: a closing line answers Enter and Space, as a button does', () => {
-  expect(activatesButton('Enter')).toBe(true)
-  expect(activatesButton(' ')).toBe(true)
-  expect(activatesButton('a')).toBe(false)
-  expect(activatesButton('Tab')).toBe(false)
 })

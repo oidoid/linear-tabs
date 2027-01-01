@@ -8,6 +8,14 @@ import {isNewTab} from './url.ts'
  */
 export function serialize(doc: Readonly<Doc>): string {
   if (isEmptyState(doc)) return ''
+  const text = linesOf(doc)
+    .map(ln => writeIndent(ln, doc.indent) + ln.text)
+    .join(doc.eol)
+  return doc.eof ? text + doc.eol : text
+}
+
+/** the doc's lines in order: the file's, without leading and trailing blanks. */
+export function linesOf(doc: Readonly<Doc>): Line[] {
   const lines: Line[] = []
   for (const [i, win] of doc.wins.entries()) {
     if (i) lines.push(...win.gap)
@@ -18,10 +26,7 @@ export function serialize(doc: Readonly<Doc>): string {
         lines.push(tab.line, ...tab.comments.map(comment => comment.line))
     }
   }
-  const text = lines
-    .map(ln => writeIndent(ln, doc.indent) + ln.text)
-    .join(doc.eol)
-  return doc.eof ? text + doc.eol : text
+  return lines
 }
 
 /** a blank line keeps its whitespace; it has no levels to rewrite. */
