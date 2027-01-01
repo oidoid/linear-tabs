@@ -1,5 +1,5 @@
 import {ChromeStrip} from '../../worker/browser-state.ts'
-import {decode, readUsableName} from '../../worker/file.ts'
+import {decode, hasAccess, readUsableName} from '../../worker/file.ts'
 import {fire} from '../../worker/fire.ts'
 import type {Msg} from '../../worker/msgs.ts'
 import {isMsg, sendMsg} from '../../worker/msgs.ts'
@@ -19,6 +19,7 @@ import {
 import {BackupRows} from './backup-rows.ts'
 import {unlessCancelled} from './cancel.ts'
 import {FileView} from './file-view.ts'
+import {FileWatch} from './file-watch.ts'
 import {HeldHandle} from './held-handle.ts'
 import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
 
@@ -46,6 +47,7 @@ const fileView: FileView = new FileView(
   async () => await strip.querySnap()
 )
 fileView.init()
+const fileWatch: FileWatch = new FileWatch(() => held.handle, renderFileText)
 /** counts reads of the file's text. */
 let fileReads: number = 0
 /** the last drawn read's number. */
@@ -199,14 +201,19 @@ function isViewOpen(): boolean {
 function setViewOpen(open: boolean): void {
   viewButton.setAttribute('aria-expanded', String(open))
   for (const id of ['file-text', 'note']) byID(id).hidden = !open
-  if (open) fileView.open()
-  else fileView.close()
+  if (open) {
+    fileView.open()
+    fileWatch.start()
+  } else {
+    fileView.close()
+    fileWatch.stop()
+  }
 }
 
 /**
  * draws what shows the file's text, an open View File and the Current row, from
- * one read, or none if neither would. each sync's render does it again, so they
- * stay current.
+ * one read, or none if neither would. each sync's render does it again, and so
+ * does each save while View File is open, so they stay current.
  */
 async function renderFileText(): Promise<void> {
   const num = ++fileReads
@@ -215,9 +222,10 @@ async function renderFileText(): Promise<void> {
   let text: string | undefined
   let viewText = ''
   let unread = false
+  let file: File | undefined
   if (handle)
     try {
-      const bin = await (await handle.getFile()).arrayBuffer()
+      const bin = await (file = await handle.getFile()).arrayBuffer()
       text = decode(bin)
       viewText = text ?? new TextDecoder().decode(bin)
     } catch (err) {
@@ -228,6 +236,7 @@ async function renderFileText(): Promise<void> {
   // a read that finishes late never undoes a newer one's.
   if (num < drawnFileRead) return
   drawnFileRead = num
+  fileWatch.setShown(file, unread ? 'Failed' : 'Read')
   backupRows.drawCurrent(
     handle && text != null ? {filename: handle.name, text} : undefined
   )
@@ -326,7 +335,17 @@ async function renderStored(): Promise<void> {
     lastSyncAt: stat?.lastSyncAt
   })
   byID('file').replaceChildren(...statusNodes(fileStatus, document))
-  const fileButtons = formatFileButtons(filename, manualSync, handle != null)
+  // an open View File stays open while the file is missing, eg between an
+  // editor's delete and write, and shows the file again once it's back.
+  const viewName =
+    filename ??
+    (handle && isViewOpen() && (await hasAccess(handle))
+      ? handle.name
+      : undefined)
+  const fileButtons = {
+    ...formatFileButtons(filename, manualSync, handle != null),
+    view: formatFileButtons(viewName, manualSync, handle != null).view
+  }
   for (const id of fileButtonIDs) {
     const button = byID<HTMLButtonElement>(id)
     const state = fileButtons[id]

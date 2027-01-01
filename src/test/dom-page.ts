@@ -271,19 +271,37 @@ export class PageStore extends FakeSyncStore {
   }
 }
 
+/** a file as read, the parts the page uses. */
+export type FakeFile = Pick<File, 'lastModified' | 'size'> & {
+  arrayBuffer: () => Promise<ArrayBuffer>
+}
+
 /** a picked file, its text and access changeable by the test. */
 export class FakeHandle {
   readonly kind = 'file'
   readonly name: string
-  text: string
+  /** when it was last saved; each change of text is a save. */
+  lastModified: number = 0
   /** what Chromium answers for read and write access. */
   permission: PermissionState = 'granted'
   /** moved or deleted, so reads fail. */
   missing: boolean = false
+  /** how many times the page looked at the file, read or not. */
+  looks: number = 0
+  #text: string = ''
 
   constructor(name: string, text: string) {
     this.name = name
     this.text = text
+  }
+
+  get text(): string {
+    return this.#text
+  }
+
+  set text(text: string) {
+    this.#text = text
+    this.lastModified++
   }
 
   /** this, as the handle type the page stores. */
@@ -305,10 +323,15 @@ export class FakeHandle {
 
   // fakes an async API.
   // eslint-disable-next-line @typescript-eslint/require-await
-  async getFile(): Promise<{arrayBuffer(): Promise<ArrayBuffer>}> {
+  async getFile(): Promise<FakeFile> {
+    this.looks++
     if (this.missing) throw Error('A requested file could not be found.')
     const {buffer} = new TextEncoder().encode(this.text)
-    return {arrayBuffer: async () => await Promise.resolve(buffer)}
+    return {
+      lastModified: this.lastModified,
+      size: buffer.byteLength,
+      arrayBuffer: async () => await Promise.resolve(buffer)
+    }
   }
 
   // fakes an async API.

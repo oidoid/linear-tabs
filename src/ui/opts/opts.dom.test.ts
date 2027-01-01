@@ -10,6 +10,7 @@ import type {Status} from '../../worker/store.ts'
 import {Connection, Store} from '../../worker/store.ts'
 import {unstoredMsg} from '../format.ts'
 import {followMillis} from './file-view.ts'
+import {watchMillis} from './file-watch.ts'
 
 let page: DOMPage | undefined
 afterEach(() => {
@@ -629,16 +630,142 @@ test('options: a slow look at the tabs never undoes a newer one', async () => {
   expect(page.byID('file-text').textContent).toBe(handle.text)
 })
 
-test('options: View File closes once the file is unusable', async () => {
+test('options: View File closes once access to the file is lost', async () => {
   const handle = linked()
   const page = await open({handle: handle.api, status: synced()})
   await page.click('view')
-  handle.missing = true
+  handle.permission = 'prompt'
   await page.receive({type: 'Status', status: synced()})
   expect(page.byID<HTMLButtonElement>('view').disabled).toBe(true)
   expect(page.byID('view').getAttribute('aria-expanded')).toBe('false')
   expect(page.byID('file-text').textContent).toBe('')
 })
+
+/** waits for an open View File to show a save: two looks, and a bit. */
+async function watched(page: DOMPage): Promise<void> {
+  await Bun.sleep(watchMillis * 2.5)
+  await page.settle()
+}
+
+test(
+  'options: an open View File shows a save with no sync, keeping the focus on ' +
+    "its tab's line, and tells the worker nothing",
+  async () => {
+    const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+    viewLines(page)[1]!.focus()
+    const backups = await page.store.queryBackups()
+    handle.text = `https://new.test/ N\n${viewed}`
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe(handle.text)
+    expect(document.activeElement!.textContent).toBe('https://b.test/ B')
+    expect(page.sent).toStrictEqual([])
+    expect(await page.store.queryBackups()).toStrictEqual(backups)
+
+    // as long as before, so only the time tells.
+    handle.text = handle.text.replace('/ N', '/ M')
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe(handle.text)
+  }
+)
+
+test(
+  'options: an open View File says when the file is deleted, stays open ' +
+    "through a sync's error, and shows the file once it's back",
+  async () => {
+    const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+    handle.missing = true
+    await watched(page)
+    const error = "Can't read the file: A requested file could not be found."
+    expect(page.byID('file-text').textContent).toBe(error)
+    await page.receive({type: 'Status', status: synced()})
+    expect(page.byID('file-text').textContent).toBe(error)
+    expect(page.byID<HTMLButtonElement>('view').disabled).toBe(false)
+    expect(page.byID<HTMLButtonElement>('open').disabled).toBe(false)
+
+    handle.missing = false
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe(viewed)
+    expect(page.byID('file-text').className).toBe('')
+    expect(viewButtons(page)).toHaveLength(3)
+  }
+)
+
+test(
+  'options: an open View File reads a burst of saves once, when it ends, and ' +
+    'an unchanged file never',
+  async () => {
+    const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+    let reads = 0
+    const getFile = handle.getFile.bind(handle)
+    handle.getFile = async () => {
+      const file = await getFile()
+      return {
+        ...file,
+        arrayBuffer: async () => {
+          reads++
+          return await file.arrayBuffer()
+        }
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      // a save that deletes first shows no error, missing at one look.
+      handle.missing = i < 7
+      handle.text = `https://a.test/ ${i}\n`
+      await Bun.sleep(watchMillis / 5)
+      expect(page.byID('file-text').textContent).toBe(viewed)
+    }
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe('https://a.test/ 9\n')
+    expect(reads).toBe(1)
+    await watched(page)
+    expect(reads).toBe(1)
+  }
+)
+
+test('options: an open View File reads the file again after a failed read', async () => {
+  const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  const getFile = handle.getFile.bind(handle)
+  handle.getFile = async () => ({
+    ...(await getFile()),
+    arrayBuffer: async () => await Promise.reject(Error('saved meanwhile'))
+  })
+  handle.text = 'https://a.test/ B\n'
+  await watched(page)
+  expect(page.byID('file-text').textContent).toBe(
+    "Can't read the file: saved meanwhile"
+  )
+  handle.getFile = getFile
+  await watched(page)
+  expect(page.byID('file-text').textContent).toBe(handle.text)
+})
+
+test(
+  'options: nothing looks at the file once View File closes, or the file is ' +
+    'unlinked or replaced by another',
+  async () => {
+    const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+    const other = linked('https://other.test/ O\n')
+    await page.store.setLocal('handle', other.api)
+    await page.receive({type: 'Status', status: synced()})
+    const looks = handle.looks
+    other.text = 'https://other.test/ P\n'
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe(other.text)
+    expect(handle.looks).toBe(looks)
+
+    await page.click('view')
+    const closedLooks = other.looks
+    await watched(page)
+    expect(other.looks).toBe(closedLooks)
+
+    await page.click('view')
+    await page.store.setLocal('handle', undefined)
+    await page.receive({type: 'Status', status: synced()})
+    const unlinkedLooks = other.looks
+    await watched(page)
+    expect(other.looks).toBe(unlinkedLooks)
+  }
+)
 
 test('options: Unlink File sends Unlink', async () => {
   const page = await open({handle: linked().api, status: synced()})
@@ -1116,11 +1243,15 @@ test('options: no Current row without a backup or a file that can be read', asyn
     'read fails': () =>
       (handle.getFile = async () =>
         await Promise.resolve({
+          lastModified: 0,
+          size: 1,
           arrayBuffer: async () => await Promise.reject(Error('gone'))
         })),
     'not UTF-8': () =>
       (handle.getFile = async () =>
         await Promise.resolve({
+          lastModified: 0,
+          size: 1,
           arrayBuffer: async () =>
             await Promise.resolve(new Uint8Array([0xff]).buffer)
         })),
@@ -1180,6 +1311,7 @@ test('options: each render reads the file once at most', async () => {
   handle.getFile = async () => {
     const file = await getFile()
     return {
+      ...file,
       arrayBuffer: async () => {
         reads++
         return await file.arrayBuffer()
@@ -1211,6 +1343,7 @@ test('options: a slow read of the file never undoes a newer one', async () => {
   handle.getFile = async () => {
     const file = await getFile()
     return {
+      ...file,
       arrayBuffer: async () => {
         await promise
         return await file.arrayBuffer()
