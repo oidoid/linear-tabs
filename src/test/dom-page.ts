@@ -30,6 +30,17 @@ export class DOMPage implements Disposable {
   readonly gone: Set<string> = new Set()
   /** the tabs the page reads as open; none by default. */
   tabs: FakeBrowser = new FakeBrowser()
+  /** how many times the page read which tabs are open. */
+  tabReads: number = 0
+  /** Chromium's events about tabs, which a test sends. */
+  readonly tabEvents: {
+    [name in 'onCreated' | 'onRemoved' | 'onReplaced' | 'onUpdated']: FakeEvent
+  } = {
+    onCreated: new FakeEvent(),
+    onRemoved: new FakeEvent(),
+    onReplaced: new FakeEvent(),
+    onUpdated: new FakeEvent()
+  }
   /** the "Allow access to file URLs" setting. */
   allowsFileURLs: boolean = false
   /** the toolbar badge, as the worker set it. */
@@ -94,14 +105,17 @@ export class DOMPage implements Disposable {
         }
       },
       tabs: {
+        ...this.tabEvents,
         update: async (id: number) => await this.#show(`tab ${id}`)
       },
       tabGroups: {
         query: async () => await new FakeChrome(this.tabs).tabGroups.query()
       },
       windows: {
-        getAll: async (opts: {windowTypes: string[]}) =>
-          await new FakeChrome(this.tabs).windows.getAll(opts),
+        getAll: async (opts: {windowTypes: string[]}) => {
+          this.tabReads++
+          return await new FakeChrome(this.tabs).windows.getAll(opts)
+        },
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
         create: async (opts: {readonly url: string; readonly type: string}) =>
@@ -205,6 +219,23 @@ export class DOMPage implements Disposable {
   async #show(what: string): Promise<void> {
     if (this.gone.has(what)) throw Error(`no ${what}`)
     this.shown.push(what)
+  }
+}
+
+/** an event of the `browser` API. */
+export class FakeEvent {
+  readonly listeners: Set<(...args: unknown[]) => void> = new Set()
+
+  addListener(listener: (...args: unknown[]) => void): void {
+    this.listeners.add(listener)
+  }
+
+  removeListener(listener: (...args: unknown[]) => void): void {
+    this.listeners.delete(listener)
+  }
+
+  send(...args: readonly unknown[]): void {
+    for (const listener of this.listeners) listener(...args)
   }
 }
 

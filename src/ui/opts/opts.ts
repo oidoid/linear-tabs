@@ -1,4 +1,3 @@
-import type {Snap} from '../../core/model.ts'
 import {ChromeStrip} from '../../worker/browser-state.ts'
 import {decode, readUsableName} from '../../worker/file.ts'
 import {fire} from '../../worker/fire.ts'
@@ -200,7 +199,8 @@ function isViewOpen(): boolean {
 function setViewOpen(open: boolean): void {
   viewButton.setAttribute('aria-expanded', String(open))
   for (const id of ['file-text', 'note']) byID(id).hidden = !open
-  if (!open) fileView.clear()
+  if (open) fileView.open()
+  else fileView.close()
 }
 
 /**
@@ -215,7 +215,6 @@ async function renderFileText(): Promise<void> {
   let text: string | undefined
   let viewText = ''
   let unread = false
-  let snap: Snap = {wins: [], groups: []}
   if (handle)
     try {
       const bin = await (await handle.getFile()).arrayBuffer()
@@ -226,8 +225,6 @@ async function renderFileText(): Promise<void> {
       unread = true
       viewText = `Can't read the file: ${err instanceof Error ? err.message : String(err)}`
     }
-  // for the text's tabs.
-  if (text != null && isViewOpen()) snap = await strip.querySnap()
   // a read that finishes late never undoes a newer one's.
   if (num < drawnFileRead) return
   drawnFileRead = num
@@ -237,7 +234,7 @@ async function renderFileText(): Promise<void> {
   // closed while reading, which cleared it.
   if (!handle || !isViewOpen()) return
   if (unread) fileView.drawError(viewText)
-  else fileView.drawText(viewText, snap)
+  else await fileView.drawText(viewText)
 }
 
 /** shows a picker so that Chromium can offer Allow on every visit. */

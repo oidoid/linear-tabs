@@ -1806,6 +1806,52 @@ test(
 )
 
 test(
+  'sync: in manual sync, a line in an open View File is a button only while ' +
+    'its tab is open',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.waitForQuiet()
+    await chromium.setLocal('manualSyncOnly', true)
+    await chromium.writeFile(tabs`
+      https://a.test/ A
+      https://b.test/ B
+      `)
+    await chromium.reload(chromium.page)
+    await toggleView()
+    const waitForButtons = async (want: readonly string[]): Promise<unknown> =>
+      await waitFor(
+        async () =>
+          Bun.deepEquals(
+            await chromium.evalPage(
+              `[...document.querySelectorAll('#file-text [role="button"]')].map(el => el.textContent)`
+            ),
+            want
+          ) || undefined,
+        `View File's buttons ${want.join()}`
+      )
+    await waitForButtons(['https://a.test/ A'])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForButtons(['https://a.test/ A', 'https://b.test/ B'])
+    await chromium.evalWorker(
+      `chrome.tabs.query({url: 'https://b.test/'}).then(tabs => chrome.tabs.update(tabs[0].id, {url: 'https://c.test/'}))`
+    )
+    await waitForButtons(['https://a.test/ A'])
+    await chromium.evalWorker(
+      `chrome.tabs.query({url: 'https://c.test/'}).then(tabs => chrome.tabs.update(tabs[0].id, {url: 'https://b.test/'}))`
+    )
+    await waitForButtons(['https://a.test/ A', 'https://b.test/ B'])
+    await chromium.evalWorker(
+      `chrome.tabs.query({url: 'https://b.test/'}).then(tabs => chrome.tabs.remove(tabs[0].id))`
+    )
+    await waitForButtons(['https://a.test/ A'])
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: Restore… asks with the diff; Cancel keeps the file linked and ' +
     'unchanged, and approving applies it',
   async () => {

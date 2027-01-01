@@ -9,6 +9,7 @@ import {FakeIDB} from '../../test/fake-idb.ts'
 import type {Status} from '../../worker/store.ts'
 import {Connection, Store} from '../../worker/store.ts'
 import {unstoredMsg} from '../format.ts'
+import {followMillis} from './file-view.ts'
 
 let page: DOMPage | undefined
 afterEach(() => {
@@ -501,6 +502,131 @@ test("options: a drag that selects a View File line's text doesn't show its tab"
   // a selection elsewhere doesn't block it.
   await page.click(other!)
   expect(page.shown).toHaveLength(2)
+})
+
+/** waits out an open View File's next look at the tabs. */
+async function followed(page: DOMPage): Promise<void> {
+  await Bun.sleep(followMillis)
+  await page.settle()
+}
+
+test(
+  'options: a line in an open View File is a button as soon as its tab opens, ' +
+    'and until it closes, with no sync',
+  async () => {
+    const browser = FakeBrowser.of('https://a.test/ A\n')
+    const {page} = await openView(
+      tabs`
+        https://a.test/ A
+        https://b.test/ B
+        `,
+      browser
+    )
+    const [a, b] = viewLines(page)
+    a!.focus()
+    const tabID = await browser.createTab(
+      browser.wins[0]!.id,
+      'https://b.test/'
+    )
+    page.tabEvents.onCreated.send({id: tabID})
+    await followed(page)
+    expect(viewButtons(page)).toStrictEqual([
+      'https://a.test/ A',
+      'https://b.test/ B'
+    ])
+    // the lines are the same ones, so the focus and selection stay.
+    expect(viewLines(page)[1]).toBe(b)
+    expect(document.activeElement).toBe(a!)
+
+    await browser.closeTabs([tabID])
+    page.tabEvents.onRemoved.send(tabID, {})
+    await followed(page)
+    expect(viewButtons(page)).toStrictEqual(['https://a.test/ A'])
+  }
+)
+
+test(
+  "options: a line in an open View File follows its tab's URL, and no other " +
+    'change looks at the tabs',
+  async () => {
+    const browser = FakeBrowser.of('https://a.test/ A\n')
+    const {page, ids} = await openView(
+      tabs`
+        https://a.test/ A
+        https://b.test/ B
+        `,
+      browser
+    )
+    const reads = page.tabReads
+    page.tabEvents.onUpdated.send(ids[0], {title: 'A (1)'})
+    await followed(page)
+    expect(page.tabReads).toBe(reads)
+
+    browser.wins[0]!.tabs[0]!.url = 'https://b.test/'
+    page.tabEvents.onUpdated.send(ids[0], {url: 'https://b.test/'})
+    await followed(page)
+    expect(viewButtons(page)).toStrictEqual(['https://b.test/ B'])
+
+    browser.wins[0]!.tabs[0]!.url = 'https://a.test/'
+    page.tabEvents.onReplaced.send(ids[0], ids[0])
+    await followed(page)
+    expect(viewButtons(page)).toStrictEqual(['https://a.test/ A'])
+  }
+)
+
+test('options: a burst of tabs opening has View File look at them once', async () => {
+  const urls = Array.from({length: 300}, (_, i) => `https://t${i}.test/`)
+  const browser = FakeBrowser.of('https://a.test/ A\n')
+  const {page} = await openView(`${urls.join('\n')}\n`, browser)
+  const reads = page.tabReads
+  for (const url of urls) {
+    await browser.createTab(browser.wins[0]!.id, url)
+    page.tabEvents.onCreated.send({})
+  }
+  await followed(page)
+  expect(page.tabReads).toBe(reads + 1)
+  expect(viewButtons(page)).toStrictEqual(urls)
+})
+
+test('options: a closed View File never looks at the tabs', async () => {
+  const {page} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  const events = Object.values(page.tabEvents)
+  expect(events.map(ev => ev.listeners.size)).toStrictEqual([1, 1, 1, 1])
+  const reads = page.tabReads
+  // nor for a change just before it closed.
+  page.tabEvents.onCreated.send({})
+  await page.click('view')
+  expect(events.map(ev => ev.listeners.size)).toStrictEqual([0, 0, 0, 0])
+  await page.receive({type: 'Status', status: synced()})
+  await followed(page)
+  expect(page.tabReads).toBe(reads)
+})
+
+test('options: a slow look at the tabs never undoes a newer one', async () => {
+  const browser = FakeBrowser.of(viewedTabs)
+  const {page, ids, handle} = await openView(viewed, browser)
+  const {getAll} = globalThis.browser.windows
+  const {promise, resolve} = Promise.withResolvers<void>()
+  globalThis.browser.windows.getAll = (async (opts: {
+    windowTypes: ['normal']
+  }) => {
+    const wins = await getAll(opts)
+    await promise
+    return wins
+  }) as unknown as typeof getAll
+  page.tabEvents.onCreated.send({})
+  await followed(page)
+  globalThis.browser.windows.getAll = getAll
+
+  await browser.closeTabs([ids[1]!])
+  handle.text = `https://new.test/ N\n${viewed}`
+  await page.receive({type: 'Status', status: synced()})
+  const want = ['https://a.test/ A', 'https://a.test/ A']
+  expect(viewButtons(page)).toStrictEqual(want)
+  resolve()
+  await page.settle()
+  expect(viewButtons(page)).toStrictEqual(want)
+  expect(page.byID('file-text').textContent).toBe(handle.text)
 })
 
 test('options: View File closes once the file is unusable', async () => {

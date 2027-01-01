@@ -13,8 +13,15 @@ import {
 } from '../focus.ts'
 
 /**
+ * from a tab's change to looking at the tabs, so a burst, eg a restore opening
+ * hundreds, looks only now and then, and a tab that's closing is gone.
+ */
+export const followMillis: number = 100
+
+/**
  * View File's text, exactly the file's, with each line whose tab is open a
- * button that shows it, as in the prompt.
+ * button that shows it, as in the prompt. while open, it follows the browser's
+ * tabs itself, since no sync reports them all, eg in manual sync.
  */
 export class FileView {
   readonly #pre: HTMLElement
@@ -22,13 +29,38 @@ export class FileView {
   /** takes the focus when a focused line goes and no other is a button. */
   readonly #button: HTMLElement
   readonly #querySnap: () => Promise<Snap>
+  /** the text drawn. */
   #text: string = ''
+  /** the text to draw with the next look at the tabs; undefined for none. */
+  #nextText: string | undefined
+  /** counts looks at the tabs. */
+  #looks: number = 0
+  /** the last drawn look's number. */
+  #drawnLook: number = 0
+  #timer: ReturnType<typeof setTimeout> | undefined
   /** undefined for text that isn't a file's, or doesn't parse. */
   #doc: Doc | undefined
   /** every tab's line, in order. */
   #els: Map<Tab, HTMLElement> = new Map()
   /** the tabs open at the last draw. */
   #places: Map<Tab, TabPlace> = new Map()
+
+  readonly #follow = (): void => {
+    this.#timer ??= setTimeout(
+      fire(async () => {
+        this.#timer = undefined
+        await this.#look()
+      }),
+      followMillis
+    )
+  }
+
+  readonly #onUpdated = (
+    _tabID: number,
+    change: Readonly<{url?: string}>
+  ): void => {
+    if (change.url != null) this.#follow()
+  }
 
   constructor(
     pre: HTMLElement,
@@ -49,12 +81,28 @@ export class FileView {
     )
   }
 
-  clear(): void {
+  open(): void {
+    browser.tabs.onCreated.addListener(this.#follow)
+    browser.tabs.onRemoved.addListener(this.#follow)
+    browser.tabs.onReplaced.addListener(this.#follow)
+    browser.tabs.onUpdated.addListener(this.#onUpdated)
+  }
+
+  /** clears the text and stops following the tabs. */
+  close(): void {
+    browser.tabs.onCreated.removeListener(this.#follow)
+    browser.tabs.onRemoved.removeListener(this.#follow)
+    browser.tabs.onReplaced.removeListener(this.#follow)
+    browser.tabs.onUpdated.removeListener(this.#onUpdated)
+    clearTimeout(this.#timer)
+    this.#timer = undefined
+    this.#dropText()
     this.#draw('', undefined)
     this.#note.textContent = ''
   }
 
   drawError(msg: string): void {
+    this.#dropText()
     this.#redraw(msg, undefined, {wins: [], groups: []})
     this.#pre.classList.add('error')
   }
@@ -63,7 +111,26 @@ export class FileView {
    * draws the text if it changed, and which lines are buttons if that did,
    * keeping the scroll place and focus.
    */
-  drawText(text: string, snap: Readonly<Snap>): void {
+  async drawText(text: string): Promise<void> {
+    this.#nextText = text
+    await this.#look()
+  }
+
+  /** forgets the text to draw, looks under way included. */
+  #dropText(): void {
+    this.#nextText = undefined
+    this.#drawnLook = ++this.#looks
+  }
+
+  /** draws the newest text with the tabs open now. */
+  async #look(): Promise<void> {
+    if (this.#nextText == null) return
+    const num = ++this.#looks
+    const snap = await this.#querySnap()
+    // a look that finishes late never undoes a newer one's.
+    if (num < this.#drawnLook) return
+    this.#drawnLook = num
+    const text = this.#nextText
     const doc = text === this.#text ? this.#doc : parse(text)
     this.#redraw(text, doc?.type === 'Doc' ? doc : undefined, snap)
     this.#pre.classList.remove('error')
