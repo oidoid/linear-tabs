@@ -73,7 +73,8 @@ export function listenShow(
       pressed &&
       Math.hypot(ev.clientX - pressed.clientX, ev.clientY - pressed.clientY) >
         dragPx
-    if (line && !drags) show(line)
+    // Shift extends a selection to the click.
+    if (line && !drags && !ev.shiftKey) show(line)
   })
   list.addEventListener('keydown', ev => {
     const line = lineOf(ev)

@@ -8,7 +8,7 @@ import {FakeBrowser} from '../../test/fake-browser.ts'
 import {FakeIDB} from '../../test/fake-idb.ts'
 import type {Status} from '../../worker/store.ts'
 import {Connection, Store} from '../../worker/store.ts'
-import {unstoredMsg} from '../format.ts'
+import {fileButtonIDs, unstoredMsg} from '../format.ts'
 import {followMillis} from './file-view.ts'
 import {watchMillis} from './file-watch.ts'
 
@@ -509,6 +509,12 @@ test("options: a drag that selects a View File line's text doesn't show its tab"
   expect(page.shown).toHaveLength(4)
 })
 
+test("options: Shift+click extends a selection, and doesn't show a View File line's tab", async () => {
+  const {page} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  await page.drag(viewLines(page)[0]!, 0, {shiftKey: true})
+  expect(page.shown).toStrictEqual([])
+})
+
 /** waits out an open View File's next look at the tabs. */
 async function followed(page: DOMPage): Promise<void> {
   await Bun.sleep(followMillis)
@@ -797,6 +803,27 @@ test(
     handle.text = 'https://a.test/ A\nhttps://b.test/ B\n'
     await watched(page)
     expect(currentCells(page)![3]).toBe('+1/-0 Tabs')
+  }
+)
+
+test(
+  'options: a deleted file that returns brings back the status and buttons ' +
+    'that a render meanwhile took, in manual sync',
+  async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    const disabled = (): string[] =>
+      fileButtonIDs.filter(id => page.byID<HTMLButtonElement>(id).disabled)
+    const status = page.text('file')
+    const wasDisabled = disabled()
+    handle.missing = true
+    await page.receive({type: 'Status', status: synced()})
+    expect(page.text('file')).toInclude('lost access')
+    expect(disabled()).not.toStrictEqual(wasDisabled)
+    handle.missing = false
+    await watched(page)
+    expect(page.text('file')).toBe(status)
+    expect(disabled()).toStrictEqual(wasDisabled)
+    expect(page.sent).toStrictEqual([])
   }
 )
 

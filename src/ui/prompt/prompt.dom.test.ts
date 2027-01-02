@@ -218,6 +218,12 @@ test("prompt: a drag that selects a closing line's text doesn't show its tab", a
   expect(page.shown).toEqual(['win 1'])
 })
 
+test("prompt: Shift+click extends a selection, and doesn't show a closing line's tab", async () => {
+  const page = await open(edit)
+  await page.drag(listed(page)[0]!, 0, {shiftKey: true})
+  expect(page.shown).toEqual([])
+})
+
 test("prompt: a tab's URL ends at a tab character too", async () => {
   const page = await open({
     ...edit,

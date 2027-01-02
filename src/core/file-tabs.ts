@@ -57,7 +57,7 @@ export function findTabs(
     )
   )
   const places = new Map<Tab, TabPlace>()
-  const tabsByID = new Map<number, Tab>()
+  const tabsByID = new Map<number, Tab | undefined>()
   for (const [tab, {id}] of match(doc, snap).tabs) {
     places.set(tab, open.get(id)!.place)
     tabsByID.set(id, tab)
@@ -68,8 +68,8 @@ export function findTabs(
     const copy = tabsByID.get(tabID)
     const traded = places.get(tab)
     if (copy) places.delete(copy)
-    if (copy && traded) {
-      places.set(copy, traded)
+    if (traded) {
+      if (copy) places.set(copy, traded)
       tabsByID.set(traded.tabID, copy)
     }
     places.set(tab, now.place)

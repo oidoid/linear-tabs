@@ -186,14 +186,18 @@ export class DOMPage implements Disposable {
   }
 
   /** presses the mouse on an element, and releases it some pixels right. */
-  async drag(el: HTMLElement, px: number): Promise<void> {
+  async drag(
+    el: HTMLElement,
+    px: number,
+    opts?: {readonly shiftKey: boolean}
+  ): Promise<void> {
     for (const [type, clientX] of [
       ['mousedown', 10],
       ['mouseup', 10 + px],
       ['click', 10 + px]
     ] as const)
       el.dispatchEvent(
-        new MouseEvent(type, {clientX, detail: 1, bubbles: true})
+        new MouseEvent(type, {...opts, clientX, detail: 1, bubbles: true})
       )
     await this.settle()
   }

@@ -47,7 +47,13 @@ const fileView: FileView = new FileView(
   async () => await strip.querySnap()
 )
 fileView.init()
-const fileWatch: FileWatch = new FileWatch(showsFileText, renderFileText)
+const fileWatch: FileWatch = new FileWatch(
+  showsFileText,
+  renderFileText,
+  // all of it, since a render while the file was missing says access is lost
+  // and disables its buttons.
+  render
+)
 /** counts reads of the file's text. */
 let fileReads: number = 0
 /** the last drawn read's number. */
