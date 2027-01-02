@@ -111,6 +111,21 @@ test('file tabs: a line keeps its tab as its copies close and reopen', async () 
   expect(await findIDs(doc, browser, prev)).toStrictEqual([reopened, b, c])
 })
 
+test('file tabs: each line keeps its tab as copies move and open', async () => {
+  const text = tabs`
+    https://a.test/ one
+    https://a.test/ two
+    `
+  const doc = parseDoc(text)
+  const browser = FakeBrowser.of(text)
+  const win = browser.wins[0]!
+  const [one, two] = win.tabs
+  const prev = findTabs(doc, await browser.querySnap(), new Map())
+  await browser.createTab(win.id, 'https://a.test/')
+  win.tabs = [two!, win.tabs[2]!, one!]
+  expect(await findIDs(doc, browser, prev)).toStrictEqual([one!.id, two!.id])
+})
+
 test("file tabs: a copy opened in a window goes to that window's line", async () => {
   const doc = parseDoc(tabs`
     https://b.test/ B

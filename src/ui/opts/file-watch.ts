@@ -15,6 +15,7 @@ const missing: string = 'Missing'
 export class FileWatch {
   readonly #isShown: () => boolean
   readonly #onChange: () => Promise<void>
+  readonly #onReturn: () => Promise<void>
   #handle: FileSystemFileHandle | undefined
   /** the version shown; undefined if its read failed, to read it again. */
   #shown: string | undefined
@@ -23,10 +24,18 @@ export class FileWatch {
   /** a look is scheduled or under way, which schedules the next. */
   #isLooking: boolean = false
 
-  /** @arg isShown whether the page shows the file; once not, looking stops. */
-  constructor(isShown: () => boolean, onChange: () => Promise<void>) {
+  /**
+   * @arg isShown whether the page shows the file; once not, looking stops.
+   * @arg onReturn called in place of onChange once a missing file is back.
+   */
+  constructor(
+    isShown: () => boolean,
+    onChange: () => Promise<void>,
+    onReturn: () => Promise<void>
+  ) {
     this.#isShown = isShown
     this.#onChange = onChange
+    this.#onReturn = onReturn
   }
 
   /**
@@ -62,7 +71,9 @@ export class FileWatch {
       // once done, never half written or missing.
       const isSettled = version === this.#last
       this.#last = version
-      if (isSettled && version !== this.#shown) await this.#onChange()
+      if (!isSettled || version === this.#shown) return
+      if (this.#shown === missing) await this.#onReturn()
+      else await this.#onChange()
     } finally {
       this.#isLooking = false
       this.#schedule()
