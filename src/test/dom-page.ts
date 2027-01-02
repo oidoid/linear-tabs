@@ -3,6 +3,8 @@ import {confirmScope} from '../worker/confirm-scope.ts'
 import type {Msg} from '../worker/msgs.ts'
 import type {LocalValues, NewBackups, SessionValues} from '../worker/store.ts'
 import {Store} from '../worker/store.ts'
+import {FakeBrowser} from './fake-browser.ts'
+import {FakeChrome} from './fake-chrome.ts'
 import {FakeSyncStore} from './fake-sync-store.ts'
 
 /**
@@ -26,6 +28,19 @@ export class DOMPage implements Disposable {
   readonly shown: string[] = []
   /** tabs and windows closed since, which can't be shown. */
   readonly gone: Set<string> = new Set()
+  /** the tabs the page reads as open; none by default. */
+  tabs: FakeBrowser = new FakeBrowser()
+  /** how many times the page read which tabs are open. */
+  tabReads: number = 0
+  /** Chromium's events about tabs, which a test sends. */
+  readonly tabEvents: {
+    [name in 'onCreated' | 'onRemoved' | 'onReplaced' | 'onUpdated']: FakeEvent
+  } = {
+    onCreated: new FakeEvent(),
+    onRemoved: new FakeEvent(),
+    onReplaced: new FakeEvent(),
+    onUpdated: new FakeEvent()
+  }
   /** the "Allow access to file URLs" setting. */
   allowsFileURLs: boolean = false
   /** the toolbar badge, as the worker set it. */
@@ -36,6 +51,8 @@ export class DOMPage implements Disposable {
   closed: boolean = false
   readonly #listeners: ((msg: unknown) => void)[] = []
   readonly #reportError: typeof reportError
+  /** the page's timers, which end with it. */
+  readonly #timers: ReturnType<typeof setTimeout>[] = []
 
   /** loads the page, which first renders before this returns. */
   static async open(
@@ -90,9 +107,17 @@ export class DOMPage implements Disposable {
         }
       },
       tabs: {
+        ...this.tabEvents,
         update: async (id: number) => await this.#show(`tab ${id}`)
       },
+      tabGroups: {
+        query: async () => await new FakeChrome(this.tabs).tabGroups.query()
+      },
       windows: {
+        getAll: async (opts: {windowTypes: string[]}) => {
+          this.tabReads++
+          return await new FakeChrome(this.tabs).windows.getAll(opts)
+        },
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
         create: async (opts: {readonly url: string; readonly type: string}) =>
@@ -110,6 +135,15 @@ export class DOMPage implements Disposable {
     }
     ;(globalThis as {browser?: typeof globalThis.browser}).browser =
       fakeBrowser as unknown as typeof browser
+    const {setTimeout} = globalThis
+    spyOn(globalThis, 'setTimeout').mockImplementation(((
+      work: () => void,
+      millis: number
+    ) => {
+      const timer = setTimeout(work, millis)
+      this.#timers.push(timer)
+      return timer
+    }) as typeof setTimeout)
     this.#reportError = globalThis.reportError
     globalThis.reportError = err => this.errors.push(err)
     // jsdom does no layout, so it has no scrolling and logs each call.
@@ -126,6 +160,7 @@ export class DOMPage implements Disposable {
 
   [Symbol.dispose](): void {
     mock.restore()
+    for (const timer of this.#timers) clearTimeout(timer)
     globalThis.reportError = this.#reportError
     delete (globalThis as {browser?: typeof globalThis.browser}).browser
   }
@@ -147,6 +182,19 @@ export class DOMPage implements Disposable {
   /** clicks an element, or the one with this ID, and lets the page settle. */
   async click(el: string | HTMLElement): Promise<void> {
     ;(typeof el === 'string' ? this.byID(el) : el).click()
+    await this.settle()
+  }
+
+  /** presses the mouse on an element, and releases it some pixels right. */
+  async drag(el: HTMLElement, px: number): Promise<void> {
+    for (const [type, clientX] of [
+      ['mousedown', 10],
+      ['mouseup', 10 + px],
+      ['click', 10 + px]
+    ] as const)
+      el.dispatchEvent(
+        new MouseEvent(type, {clientX, detail: 1, bubbles: true})
+      )
     await this.settle()
   }
 
@@ -199,6 +247,23 @@ export class DOMPage implements Disposable {
   }
 }
 
+/** an event of the `browser` API. */
+export class FakeEvent {
+  readonly listeners: Set<(...args: unknown[]) => void> = new Set()
+
+  addListener(listener: (...args: unknown[]) => void): void {
+    this.listeners.add(listener)
+  }
+
+  removeListener(listener: (...args: unknown[]) => void): void {
+    this.listeners.delete(listener)
+  }
+
+  send(...args: readonly unknown[]): void {
+    for (const listener of this.listeners) listener(...args)
+  }
+}
+
 /** Open File…'s and Create File…'s pickers. */
 export type Pickers = {
   open?: () => Promise<FileSystemFileHandle[]>
@@ -231,19 +296,37 @@ export class PageStore extends FakeSyncStore {
   }
 }
 
+/** a file as read, the parts the page uses. */
+export type FakeFile = Pick<File, 'lastModified' | 'size'> & {
+  arrayBuffer: () => Promise<ArrayBuffer>
+}
+
 /** a picked file, its text and access changeable by the test. */
 export class FakeHandle {
   readonly kind = 'file'
   readonly name: string
-  text: string
+  /** when it was last saved; each change of text is a save. */
+  lastModified: number = 0
   /** what Chromium answers for read and write access. */
   permission: PermissionState = 'granted'
   /** moved or deleted, so reads fail. */
   missing: boolean = false
+  /** how many times the page looked at the file, read or not. */
+  looks: number = 0
+  #text: string = ''
 
   constructor(name: string, text: string) {
     this.name = name
     this.text = text
+  }
+
+  get text(): string {
+    return this.#text
+  }
+
+  set text(text: string) {
+    this.#text = text
+    this.lastModified++
   }
 
   /** this, as the handle type the page stores. */
@@ -265,10 +348,15 @@ export class FakeHandle {
 
   // fakes an async API.
   // eslint-disable-next-line @typescript-eslint/require-await
-  async getFile(): Promise<{arrayBuffer(): Promise<ArrayBuffer>}> {
+  async getFile(): Promise<FakeFile> {
+    this.looks++
     if (this.missing) throw Error('A requested file could not be found.')
     const {buffer} = new TextEncoder().encode(this.text)
-    return {arrayBuffer: async () => await Promise.resolve(buffer)}
+    return {
+      lastModified: this.lastModified,
+      size: buffer.byteLength,
+      arrayBuffer: async () => await Promise.resolve(buffer)
+    }
   }
 
   // fakes an async API.

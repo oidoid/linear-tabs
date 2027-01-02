@@ -207,6 +207,27 @@ test(
   }
 )
 
+test("prompt: a drag that selects a closing line's text doesn't show its tab", async () => {
+  const page = await open(edit)
+  const [win] = listed(page)
+  await page.drag(win!, 20)
+  expect(page.shown).toEqual([])
+  // a click does, though it's selected.
+  getSelection()!.selectAllChildren(win!)
+  await page.drag(win!, 1)
+  expect(page.shown).toEqual(['win 1'])
+})
+
+test("prompt: a tab's URL ends at a tab character too", async () => {
+  const page = await open({
+    ...edit,
+    lines: [{mark: '+', kind: 'Tab', indent: '', text: 'https://a.test/\tA'}]
+  })
+  const [line] = listed(page)
+  expect(line!.textContent).toBe('+ https://a.test/\tA')
+  expect(line!.querySelector('.url')!.textContent).toBe('https://a.test/')
+})
+
 test('prompt: a closing line whose tab has closed says so', async () => {
   const page = await open(edit)
   page.gone.add('tab 11')

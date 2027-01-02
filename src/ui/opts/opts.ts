@@ -1,4 +1,5 @@
-import {decode, readUsableName} from '../../worker/file.ts'
+import {ChromeStrip} from '../../worker/browser-state.ts'
+import {decode, hasAccess, readUsableName} from '../../worker/file.ts'
 import {fire} from '../../worker/fire.ts'
 import type {Msg} from '../../worker/msgs.ts'
 import {isMsg, sendMsg} from '../../worker/msgs.ts'
@@ -17,6 +18,8 @@ import {
 } from '../format.ts'
 import {BackupRows} from './backup-rows.ts'
 import {unlessCancelled} from './cancel.ts'
+import {FileView} from './file-view.ts'
+import {FileWatch} from './file-watch.ts'
 import {HeldHandle} from './held-handle.ts'
 import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
 
@@ -35,7 +38,16 @@ const backupRows: BackupRows = new BackupRows(
   }
 )
 
-const fileView: HTMLButtonElement = byID<HTMLButtonElement>('view')
+const strip: Readonly<ChromeStrip> = new ChromeStrip()
+const viewButton: HTMLButtonElement = byID<HTMLButtonElement>('view')
+const fileView: FileView = new FileView(
+  byID('file-text'),
+  byID('note'),
+  viewButton,
+  async () => await strip.querySnap()
+)
+fileView.init()
+const fileWatch: FileWatch = new FileWatch(showsFileText, renderFileText)
 /** counts reads of the file's text. */
 let fileReads: number = 0
 /** the last drawn read's number. */
@@ -89,7 +101,7 @@ byID<HTMLInputElement>('dont-ask-big-applies').addEventListener(
     )
   })
 )
-fileView.addEventListener(
+viewButton.addEventListener(
   'click',
   fire(async () => {
     setViewOpen(!isViewOpen())
@@ -179,7 +191,7 @@ try {
 
 /** View File's text, under the whole list of file buttons. */
 function isViewOpen(): boolean {
-  return fileView.getAttribute('aria-expanded') === 'true'
+  return viewButton.getAttribute('aria-expanded') === 'true'
 }
 
 /**
@@ -187,27 +199,35 @@ function isViewOpen(): boolean {
  * stale text.
  */
 function setViewOpen(open: boolean): void {
-  fileView.setAttribute('aria-expanded', String(open))
-  const pre = byID('file-text')
-  pre.hidden = !open
-  if (!open) pre.textContent = ''
+  viewButton.setAttribute('aria-expanded', String(open))
+  for (const id of ['file-text', 'note']) byID(id).hidden = !open
+  if (open) fileView.open()
+  else fileView.close()
+}
+
+/** whether anything would show the file's text, if it can be read. */
+function showsFileText(): boolean {
+  return isViewOpen() || backupRows.count > 0
 }
 
 /**
  * draws what shows the file's text, an open View File and the Current row, from
- * one read, or none if neither would. each sync's render does it again, so they
- * stay current.
+ * one read, or none if neither would. each sync's render does it again, and so
+ * does each save while either would show it, so they stay current.
  */
 async function renderFileText(): Promise<void> {
   const num = ++fileReads
-  const shown = !fileView.disabled && (isViewOpen() || backupRows.count > 0)
-  const handle = shown ? await held.read() : undefined
+  const handle = showsFileText() ? await held.read() : undefined
+  // without it, only picking the file again helps, which renders.
+  const allowed = handle != null && (await hasAccess(handle))
   let text: string | undefined
   let viewText = ''
   let unread = false
+  let file: File | undefined
   if (handle)
     try {
-      const bin = await (await handle.getFile()).arrayBuffer()
+      if (!allowed) throw Error('Linear Tabs lost access to it.')
+      const bin = await (file = await handle.getFile()).arrayBuffer()
       text = decode(bin)
       viewText = text ?? new TextDecoder().decode(bin)
     } catch (err) {
@@ -218,19 +238,18 @@ async function renderFileText(): Promise<void> {
   // a read that finishes late never undoes a newer one's.
   if (num < drawnFileRead) return
   drawnFileRead = num
-  backupRows.drawCurrent(
-    handle && text != null ? {filename: handle.name, text} : undefined
+  fileWatch.watch(
+    allowed ? handle : undefined,
+    file,
+    unread ? 'Failed' : 'Read'
   )
-  const pre = byID('file-text')
+  backupRows.drawCurrent(
+    handle && (text == null ? 'Unreadable' : {filename: handle.name, text})
+  )
   // closed while reading, which cleared it.
-  if (!handle || !isViewOpen() || pre.textContent === viewText) return
-  const {scrollTop, scrollLeft} = pre
-  const pageScroll = window.scrollY
-  pre.textContent = viewText
-  pre.classList.toggle('error', unread)
-  pre.scrollTop = scrollTop
-  pre.scrollLeft = scrollLeft
-  window.scrollTo({top: pageScroll})
+  if (!handle || !isViewOpen()) return
+  if (unread) fileView.drawError(viewText)
+  else await fileView.drawText(viewText)
 }
 
 /** shows a picker so that Chromium can offer Allow on every visit. */
@@ -322,14 +341,24 @@ async function renderStored(): Promise<void> {
     lastSyncAt: stat?.lastSyncAt
   })
   byID('file').replaceChildren(...statusNodes(fileStatus, document))
-  const fileButtons = formatFileButtons(filename, manualSync, handle != null)
+  // an open View File stays open while the file is missing, eg between an
+  // editor's delete and write, and shows the file again once it's back.
+  const viewName =
+    filename ??
+    (handle && isViewOpen() && (await hasAccess(handle))
+      ? handle.name
+      : undefined)
+  const fileButtons = {
+    ...formatFileButtons(filename, manualSync, handle != null),
+    view: formatFileButtons(viewName, manualSync, handle != null).view
+  }
   for (const id of fileButtonIDs) {
     const button = byID<HTMLButtonElement>(id)
     const state = fileButtons[id]
     button.disabled = state.disabled
     byID(`${id}-tip`).textContent = state.tip
   }
-  if (fileView.disabled) setViewOpen(false)
+  if (viewButton.disabled) setViewOpen(false)
   byID<HTMLInputElement>('dont-ask-big-applies').checked =
     dontAskBigApplies === true
   byID<HTMLInputElement>('disable-backups').checked = backupsDisabled === true

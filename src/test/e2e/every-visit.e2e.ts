@@ -1,7 +1,7 @@
 // Chromium's own file pickers and "Allow on every visit" prompt, on a hidden
 // screen, since headless Chromium can't be typed and clicked into there.
 import {afterAll, expect, test} from 'bun:test'
-import {mkdtemp, rm} from 'node:fs/promises'
+import {mkdtemp, rename, rm, unlink, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Chromium, killRunning, waitFor} from './chromium.ts'
@@ -161,6 +161,45 @@ class Screen {
       'Linear Tabs to leave the list'
     )
     await this.#chromium.closePage(settingsURL)
+  }
+
+  /** checks Manual syncs only, and waits until it's stored. */
+  async syncManually(): Promise<void> {
+    await this.#chromium.click(this.#page, '#manual-sync-only')
+    await this.waitForStatus('syncs only when you press')
+  }
+
+  toPath(filename: string): string {
+    return join(this.#dir, filename)
+  }
+
+  async viewFile(): Promise<void> {
+    await this.#chromium.click(this.#page, '#view')
+  }
+
+  async waitForView(text: string): Promise<void> {
+    await waitFor(
+      async () =>
+        (
+          (await this.#chromium.evalIn(
+            this.#page,
+            `document.getElementById('file-text').textContent`
+          )) as string
+        ).startsWith(text) || undefined,
+      `View File to show ${text}`
+    )
+  }
+
+  /** waits for the Current row's size, eg `48 B`. */
+  async waitForCurrentSize(size: string): Promise<void> {
+    await waitFor(
+      async () =>
+        await this.#chromium.evalIn(
+          this.#page,
+          `document.querySelector('#backups tr').textContent.startsWith('Currenta.tabs${size}')`
+        ),
+      `the Current row to say ${size}`
+    )
   }
 
   /** waits for the worker to lose access to the linked file. */
@@ -398,6 +437,47 @@ test.failing(
     await screen.waitForStatus('a.tabs lost access')
     await screen.open('a.tabs')
     expect(await screen.waitForPrompt()).toStrictEqual([...everyVisitPrompt])
+  },
+  testTimeoutMillis
+)
+
+test(
+  'every visit: in manual sync, View File and the Current row follow the ' +
+    'file on disk, however an editor saves it',
+  async () => {
+    await using screen = await Screen.new()
+    await screen.open('a.tabs')
+    await screen.answer(everyVisitPrompt, 'Allow on every visit')
+    await screen.answer(savePrompt, 'Save changes')
+    await screen.waitForStatus('a.tabs last synced')
+    await screen.syncManually()
+    await screen.viewFile()
+    const path = screen.toPath('a.tabs')
+    const temp = screen.toPath('temp')
+
+    await writeFile(path, 'https://in-place.test/\n')
+    await screen.waitForView('https://in-place.test/\n')
+
+    await writeFile(temp, 'https://replaced.test/\n')
+    await rename(temp, path)
+    await screen.waitForView('https://replaced.test/\n')
+
+    await rename(path, temp)
+    await writeFile(path, 'https://backed-up.test/\n')
+    await screen.waitForView('https://backed-up.test/\n')
+
+    await unlink(path)
+    await screen.waitForView("Can't read the file: ")
+    await writeFile(path, 'https://back.test/\n')
+    await screen.waitForView('https://back.test/\n')
+
+    // the Current row, with View File closed.
+    await screen.viewFile()
+    const text = 'https://a.test/\nhttps://b.test/\nhttps://c.test/\n'
+    await writeFile(path, text)
+    await screen.waitForCurrentSize(`${text.length} B`)
+    // only shown, never synced.
+    expect(await screen.readFile('a.tabs')).toBe(text)
   },
   testTimeoutMillis
 )

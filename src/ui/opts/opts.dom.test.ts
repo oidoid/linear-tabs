@@ -1,13 +1,16 @@
 /** @jest-environment jsdom */
 // the options page's wiring, run in jsdom; what needs Chromium, eg pickers and
 // syncs, is in the e2e tests.
-import {afterEach, expect, test} from 'bun:test'
+import {afterEach, expect, spyOn, test} from 'bun:test'
 import {DOMPage, FakeHandle, PageStore} from '../../test/dom-page.ts'
 import {tabs} from '../../test/examples.ts'
+import {FakeBrowser} from '../../test/fake-browser.ts'
 import {FakeIDB} from '../../test/fake-idb.ts'
 import type {Status} from '../../worker/store.ts'
 import {Connection, Store} from '../../worker/store.ts'
 import {unstoredMsg} from '../format.ts'
+import {followMillis} from './file-view.ts'
+import {watchMillis} from './file-watch.ts'
 
 let page: DOMPage | undefined
 afterEach(() => {
@@ -306,16 +309,586 @@ test(
   }
 )
 
-test('options: View File closes once the file is unusable', async () => {
+/** View File's tab lines. */
+function viewLines(page: DOMPage): HTMLElement[] {
+  return [
+    ...page.byID('file-text').querySelectorAll<HTMLElement>('span')
+  ].filter(el => el.className !== 'url')
+}
+
+/** the text of View File's lines that are buttons. */
+function viewButtons(page: DOMPage): string[] {
+  return viewLines(page).flatMap(el =>
+    el.role === 'button' && el.tabIndex === 0 && el.title === 'Show this tab.'
+      ? [el.textContent]
+      : []
+  )
+}
+
+/** an open View File of this text, over a browser with these tabs. */
+async function openView(
+  text: string,
+  browser: FakeBrowser
+): Promise<{page: DOMPage; handle: FakeHandle; ids: number[]}> {
+  const handle = linked(text)
+  const page = await open({handle: handle.api, status: synced()})
+  page.tabs = browser
+  await page.click('view')
+  const ids = browser.wins.flatMap(win => win.tabs.map(tab => tab.id))
+  return {page, handle, ids}
+}
+
+const viewed: string = tabs`
+  https://a.test/ A
+    a comment
+
+  Group
+    https://b.test/ B
+    https://closed.test/ C
+
+  https://a.test/ A
+  `
+
+const viewedTabs: string = tabs`
+  https://a.test/ A
+
+  Group
+    https://b.test/ B
+
+  https://a.test/ A
+  `
+
+test(
+  "options: View File's open tabs are buttons that each show their own, a " +
+    "repeated URL's too, and the text stays the file's",
+  async () => {
+    const browser = FakeBrowser.of(viewedTabs)
+    const {page, ids} = await openView(viewed, browser)
+    expect(page.byID('file-text').textContent).toBe(viewed)
+    expect(viewButtons(page)).toStrictEqual([
+      'https://a.test/ A',
+      'https://b.test/ B',
+      'https://a.test/ A'
+    ])
+    const [a, b, closed, a2] = viewLines(page)
+    expect(b!.querySelector('.url')!.textContent).toBe('https://b.test/')
+    await page.click(a!)
+    await page.click(a2!)
+    await page.key(b!, 'Enter')
+    await page.key(b!, ' ')
+    await page.key(b!, 'a')
+    await page.click(closed!)
+    await page.key(closed!, 'Enter')
+    const wins = browser.wins.map(win => win.id)
+    expect(page.shown).toStrictEqual([
+      `tab ${ids[0]}`,
+      `win ${wins[0]}`,
+      `tab ${ids[2]}`,
+      `win ${wins[2]}`,
+      `tab ${ids[1]}`,
+      `win ${wins[1]}`,
+      `tab ${ids[1]}`,
+      `win ${wins[1]}`
+    ])
+  }
+)
+
+test("options: View File shows a file that doesn't parse as plaintext", async () => {
+  const text = `later\n${viewed}`
+  const {page, handle} = await openView(text, FakeBrowser.of(viewedTabs))
+  expect(page.byID('file-text').textContent).toBe(text)
+  expect(page.byID('file-text').childElementCount).toBe(0)
+  handle.text = viewed
+  await page.receive({type: 'Status', status: synced()})
+  expect(viewButtons(page)).toHaveLength(3)
+})
+
+test(
+  'options: a View File line finds its tab when clicked: one reopened shows, ' +
+    "and one closed says so, never showing its copy's",
+  async () => {
+    const browser = FakeBrowser.of(tabs`
+      https://a.test/ A
+      https://a.test/ A
+      `)
+    const {page, ids} = await openView(
+      tabs`
+        https://a.test/ A
+        https://a.test/ A
+        `,
+      browser
+    )
+    const [first, second] = viewLines(page)
+    await browser.closeTabs([ids[0]!])
+    await page.click(first!)
+    expect(page.shown).toStrictEqual([])
+    expect(page.text('note')).toBe('Already closed: https://a.test/ A')
+
+    const winID = browser.wins[0]!.id
+    await page.click(second!)
+    expect(page.shown).toStrictEqual([`tab ${ids[1]}`, `win ${winID}`])
+    expect(page.text('note')).toBe('')
+
+    const reopened = await browser.createTab(winID, 'https://a.test/')
+    await page.click(first!)
+    expect(page.shown.slice(2)).toStrictEqual([
+      `tab ${reopened}`,
+      `win ${winID}`
+    ])
+
+    // closed between finding and showing it.
+    page.gone.add(`tab ${reopened}`)
+    await page.click(first!)
+    expect(page.text('note')).toBe('Already closed: https://a.test/ A')
+    await page.click('view')
+    expect(page.byID('note').hidden).toBe(true)
+    expect(page.text('note')).toBe('')
+  }
+)
+
+test(
+  'options: a sync redraws nothing in View File if nothing changed, and only ' +
+    "a line's button if its tab closed",
+  async () => {
+    const browser = FakeBrowser.of(viewedTabs)
+    const {page, ids} = await openView(viewed, browser)
+    const observer = new MutationObserver(() => {})
+    observer.observe(page.byID('file-text'), {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true
+    })
+    const line = viewLines(page)[1]!
+    line.focus()
+    await page.receive({type: 'Status', status: synced()})
+    expect(observer.takeRecords()).toHaveLength(0)
+    expect(document.activeElement).toBe(line)
+
+    await browser.closeTabs([ids[1]!])
+    await page.receive({type: 'Status', status: synced()})
+    expect(viewLines(page)[1]).toBe(line)
+    expect(viewButtons(page)).toStrictEqual([
+      'https://a.test/ A',
+      'https://a.test/ A'
+    ])
+    // the next button takes the focus.
+    expect(document.activeElement).toBe(viewLines(page)[3]!)
+    observer.disconnect()
+  }
+)
+
+test(
+  "options: View File's focus follows its tab as the text changes, or goes " +
+    'to View File once no line is a button',
+  async () => {
+    const browser = FakeBrowser.of(viewedTabs)
+    const {page, handle} = await openView(viewed, browser)
+    viewLines(page)[1]!.focus()
+    handle.text = `https://new.test/ N\n${viewed.replace('/ B', '/ Renamed')}`
+    await page.receive({type: 'Status', status: synced()})
+    expect(document.activeElement!.textContent).toBe('https://b.test/ Renamed')
+    handle.text = `later\n${viewed}`
+    await page.receive({type: 'Status', status: synced()})
+    expect(document.activeElement).toBe(page.byID('view'))
+  }
+)
+
+test("options: a drag that selects a View File line's text doesn't show its tab", async () => {
+  const {page} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  const [line] = viewLines(page)
+  await page.drag(line!, 20)
+  expect(page.shown).toStrictEqual([])
+  // a click does, though it's selected.
+  getSelection()!.selectAllChildren(line!)
+  await page.drag(line!, 1)
+  expect(page.shown).toHaveLength(2)
+  // and so does one with no press, after a press that ended elsewhere.
+  line!.dispatchEvent(new MouseEvent('mousedown', {clientX: 90, bubbles: true}))
+  await page.click(line!)
+  expect(page.shown).toHaveLength(4)
+})
+
+/** waits out an open View File's next look at the tabs. */
+async function followed(page: DOMPage): Promise<void> {
+  await Bun.sleep(followMillis)
+  await page.settle()
+}
+
+test(
+  'options: a line in an open View File is a button as soon as its tab opens, ' +
+    'and until it closes, with no sync',
+  async () => {
+    const browser = FakeBrowser.of('https://a.test/ A\n')
+    const {page} = await openView(
+      tabs`
+        https://a.test/ A
+        https://b.test/ B
+        `,
+      browser
+    )
+    const [a, b] = viewLines(page)
+    a!.focus()
+    const tabID = await browser.createTab(
+      browser.wins[0]!.id,
+      'https://b.test/'
+    )
+    page.tabEvents.onCreated.send({id: tabID})
+    await followed(page)
+    expect(viewButtons(page)).toStrictEqual([
+      'https://a.test/ A',
+      'https://b.test/ B'
+    ])
+    // the lines are the same ones, so the focus and selection stay.
+    expect(viewLines(page)[1]).toBe(b)
+    expect(document.activeElement).toBe(a!)
+
+    await browser.closeTabs([tabID])
+    page.tabEvents.onRemoved.send(tabID, {})
+    await followed(page)
+    expect(viewButtons(page)).toStrictEqual(['https://a.test/ A'])
+  }
+)
+
+test(
+  "options: a line in an open View File follows its tab's URL, and no other " +
+    'change looks at the tabs',
+  async () => {
+    const browser = FakeBrowser.of('https://a.test/ A\n')
+    const {page, ids} = await openView(
+      tabs`
+        https://a.test/ A
+        https://b.test/ B
+        `,
+      browser
+    )
+    const reads = page.tabReads
+    page.tabEvents.onUpdated.send(ids[0], {title: 'A (1)'})
+    await followed(page)
+    expect(page.tabReads).toBe(reads)
+
+    browser.wins[0]!.tabs[0]!.url = 'https://b.test/'
+    page.tabEvents.onUpdated.send(ids[0], {url: 'https://b.test/'})
+    await followed(page)
+    expect(viewButtons(page)).toStrictEqual(['https://b.test/ B'])
+
+    browser.wins[0]!.tabs[0]!.url = 'https://a.test/'
+    page.tabEvents.onReplaced.send(ids[0], ids[0])
+    await followed(page)
+    expect(viewButtons(page)).toStrictEqual(['https://a.test/ A'])
+  }
+)
+
+test('options: a burst of tabs opening has View File look at them once', async () => {
+  const urls = Array.from({length: 300}, (_, i) => `https://t${i}.test/`)
+  const browser = FakeBrowser.of('https://a.test/ A\n')
+  const {page} = await openView(`${urls.join('\n')}\n`, browser)
+  const reads = page.tabReads
+  for (const url of urls) {
+    await browser.createTab(browser.wins[0]!.id, url)
+    page.tabEvents.onCreated.send({})
+  }
+  await followed(page)
+  expect(page.tabReads).toBe(reads + 1)
+  expect(viewButtons(page)).toStrictEqual(urls)
+})
+
+test('options: a closed View File never looks at the tabs', async () => {
+  const {page} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  const events = Object.values(page.tabEvents)
+  expect(events.map(ev => ev.listeners.size)).toStrictEqual([1, 1, 1, 1])
+  const reads = page.tabReads
+  // nor for a change just before it closed.
+  page.tabEvents.onCreated.send({})
+  await page.click('view')
+  expect(events.map(ev => ev.listeners.size)).toStrictEqual([0, 0, 0, 0])
+  await page.receive({type: 'Status', status: synced()})
+  await followed(page)
+  expect(page.tabReads).toBe(reads)
+})
+
+test('options: a slow look at the tabs never undoes a newer one', async () => {
+  const browser = FakeBrowser.of(viewedTabs)
+  const {page, ids, handle} = await openView(viewed, browser)
+  const {getAll} = globalThis.browser.windows
+  const {promise, resolve} = Promise.withResolvers<void>()
+  globalThis.browser.windows.getAll = (async (opts: {
+    windowTypes: ['normal']
+  }) => {
+    const wins = await getAll(opts)
+    await promise
+    return wins
+  }) as unknown as typeof getAll
+  page.tabEvents.onCreated.send({})
+  await followed(page)
+  globalThis.browser.windows.getAll = getAll
+
+  await browser.closeTabs([ids[1]!])
+  handle.text = `https://new.test/ N\n${viewed}`
+  await page.receive({type: 'Status', status: synced()})
+  const want = ['https://a.test/ A', 'https://a.test/ A']
+  expect(viewButtons(page)).toStrictEqual(want)
+  resolve()
+  await page.settle()
+  expect(viewButtons(page)).toStrictEqual(want)
+  expect(page.byID('file-text').textContent).toBe(handle.text)
+})
+
+test('options: View File closes once access to the file is lost', async () => {
   const handle = linked()
   const page = await open({handle: handle.api, status: synced()})
   await page.click('view')
-  handle.missing = true
+  handle.permission = 'prompt'
   await page.receive({type: 'Status', status: synced()})
   expect(page.byID<HTMLButtonElement>('view').disabled).toBe(true)
   expect(page.byID('view').getAttribute('aria-expanded')).toBe('false')
   expect(page.byID('file-text').textContent).toBe('')
 })
+
+/** waits for an open View File to show a save: two looks, and a bit. */
+async function watched(page: DOMPage): Promise<void> {
+  await Bun.sleep(watchMillis * 2.5)
+  await page.settle()
+}
+
+test(
+  'options: an open View File shows a save with no sync, keeping the focus on ' +
+    "its tab's line, and tells the worker nothing",
+  async () => {
+    const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+    viewLines(page)[1]!.focus()
+    const backups = await page.store.queryBackups()
+    handle.text = `https://new.test/ N\n${viewed}`
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe(handle.text)
+    expect(document.activeElement!.textContent).toBe('https://b.test/ B')
+    expect(page.sent).toStrictEqual([])
+    expect(await page.store.queryBackups()).toStrictEqual(backups)
+
+    // as long as before, so only the time tells.
+    handle.text = handle.text.replace('/ N', '/ M')
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe(handle.text)
+  }
+)
+
+test(
+  'options: an open View File says when the file is deleted, stays open ' +
+    "through a sync's error, and shows the file once it's back",
+  async () => {
+    const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+    handle.missing = true
+    await watched(page)
+    const error = "Can't read the file: A requested file could not be found."
+    expect(page.byID('file-text').textContent).toBe(error)
+    await page.receive({type: 'Status', status: synced()})
+    expect(page.byID('file-text').textContent).toBe(error)
+    expect(page.byID<HTMLButtonElement>('view').disabled).toBe(false)
+    expect(page.byID<HTMLButtonElement>('open').disabled).toBe(false)
+
+    handle.missing = false
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe(viewed)
+    expect(page.byID('file-text').className).toBe('')
+    expect(viewButtons(page)).toHaveLength(3)
+  }
+)
+
+test(
+  'options: an open View File reads a burst of saves once, when it ends, and ' +
+    'an unchanged file never',
+  async () => {
+    const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+    let reads = 0
+    const getFile = handle.getFile.bind(handle)
+    handle.getFile = async () => {
+      const file = await getFile()
+      return {
+        ...file,
+        arrayBuffer: async () => {
+          reads++
+          return await file.arrayBuffer()
+        }
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      // a save that deletes first shows no error, missing at one look.
+      handle.missing = i < 7
+      handle.text = `https://a.test/ ${i}\n`
+      await Bun.sleep(watchMillis / 5)
+      expect(page.byID('file-text').textContent).toBe(viewed)
+    }
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe('https://a.test/ 9\n')
+    expect(reads).toBe(1)
+    await watched(page)
+    expect(reads).toBe(1)
+  }
+)
+
+test("options: an open View File shows a save though the tabs can't be read", async () => {
+  const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  spyOn(browser.windows, 'getAll').mockImplementation(() => {
+    throw Error('no tabs')
+  })
+  handle.text = 'https://a.test/ new\n'
+  await watched(page)
+  expect(page.byID('file-text').textContent).toBe(handle.text)
+  expect(viewButtons(page)).toStrictEqual([])
+})
+
+test('options: an open View File reads the file again after a failed read', async () => {
+  const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  const getFile = handle.getFile.bind(handle)
+  handle.getFile = async () => ({
+    ...(await getFile()),
+    arrayBuffer: async () => await Promise.reject(Error('saved meanwhile'))
+  })
+  handle.text = 'https://a.test/ B\n'
+  await watched(page)
+  expect(page.byID('file-text').textContent).toBe(
+    "Can't read the file: saved meanwhile"
+  )
+  handle.getFile = getFile
+  await watched(page)
+  expect(page.byID('file-text').textContent).toBe(handle.text)
+})
+
+/** the page in manual sync with a backup listed, and View File closed. */
+async function openWithBackup(
+  text: string
+): Promise<{page: DOMPage; handle: FakeHandle}> {
+  const handle = linked(text)
+  const page = await open(
+    {handle: handle.api, status: synced(), manualSyncOnly: true},
+    {},
+    ['https://a.test/ A\n']
+  )
+  return {page, handle}
+}
+
+test(
+  'options: the Current row shows a save with View File closed, in manual ' +
+    'sync, and tells the worker nothing',
+  async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    expect(currentCells(page)![3]).toBe('No Changes')
+    await page.click(currentButton(page, 'View'))
+    const backups = await page.store.queryBackups()
+    handle.text = 'https://a.test/ A\nhttps://b.test/ B\n'
+    await watched(page)
+    expect(currentCells(page)![3]).toBe('+1/-0 Tabs')
+    expect(currentBox(page)!.textContent).toBe(handle.text)
+    expect(page.sent).toStrictEqual([])
+    expect(await page.store.queryBackups()).toStrictEqual(backups)
+  }
+)
+
+test(
+  'options: the Current row goes while the file is deleted, a sync meanwhile ' +
+    "or not, and is back with the file's new text",
+  async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    handle.missing = true
+    await watched(page)
+    expect(currentCells(page)).toBeUndefined()
+    await page.receive({type: 'Status', status: synced()})
+    handle.missing = false
+    handle.text = 'https://a.test/ A\nhttps://b.test/ B\n'
+    await watched(page)
+    expect(currentCells(page)![3]).toBe('+1/-0 Tabs')
+  }
+)
+
+for (const label of ['View', 'Diff'])
+  test(`options: the Current row's open ${label} is back with a deleted file, but not an unlinked one`, async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    handle.text = 'https://b.test/ B\n'
+    await watched(page)
+    await page.click(currentButton(page, label))
+    const box = currentBox(page)!
+    handle.missing = true
+    await watched(page)
+    expect(currentCells(page)).toBeUndefined()
+    expect(box.closest('tr')!.hidden).toBe(true)
+    handle.missing = false
+    handle.text = 'https://c.test/ C\n'
+    await watched(page)
+    expect(currentBox(page)).toBe(box)
+    expect(box.closest('tr')!.hidden).toBe(false)
+    expect(box.textContent).toInclude('https://c.test/ C')
+
+    await page.store.setLocal('handle', undefined)
+    await page.receive({type: 'Status', status: synced()})
+    expect(box.isConnected).toBe(false)
+    await page.store.setLocal('handle', handle.api)
+    await page.receive({type: 'Status', status: synced()})
+    expect(page.byID('backups').querySelector('.backup-detail')).toBeNull()
+  })
+
+test('options: the Current row still follows saves after View File closes', async () => {
+  const {page, handle} = await openWithBackup('https://a.test/ A\n')
+  await page.click('view')
+  await page.click('view')
+  handle.text = 'https://a.test/ A\nhttps://b.test/ B\n'
+  await watched(page)
+  expect(currentCells(page)![3]).toBe('+1/-0 Tabs')
+  expect(page.byID('file-text').textContent).toBe('')
+})
+
+test(
+  'options: nothing looks at the file with View File closed and no backups, ' +
+    'or once access is lost or the file unlinked',
+  async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    const expectLooks = async (watches: boolean): Promise<void> => {
+      await page.receive({type: 'Status', status: synced()})
+      const {looks} = handle
+      await watched(page)
+      expect(handle.looks > looks).toBe(watches)
+    }
+    await expectLooks(true)
+    handle.permission = 'prompt'
+    await expectLooks(false)
+    expect(currentCells(page)).toBeUndefined()
+    handle.permission = 'granted'
+    await expectLooks(true)
+    await page.store.setLocal('handle', undefined)
+    await expectLooks(false)
+    await page.store.setLocal('handle', handle.api)
+    await expectLooks(true)
+    await page.store.clearBackups()
+    await expectLooks(false)
+  }
+)
+
+test(
+  'options: nothing looks at the file once View File closes, or the file is ' +
+    'unlinked or replaced by another',
+  async () => {
+    const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+    const other = linked('https://other.test/ O\n')
+    await page.store.setLocal('handle', other.api)
+    await page.receive({type: 'Status', status: synced()})
+    const looks = handle.looks
+    other.text = 'https://other.test/ P\n'
+    await watched(page)
+    expect(page.byID('file-text').textContent).toBe(other.text)
+    expect(handle.looks).toBe(looks)
+
+    await page.click('view')
+    const closedLooks = other.looks
+    await watched(page)
+    expect(other.looks).toBe(closedLooks)
+
+    await page.click('view')
+    await page.store.setLocal('handle', undefined)
+    await page.receive({type: 'Status', status: synced()})
+    const unlinkedLooks = other.looks
+    await watched(page)
+    expect(other.looks).toBe(unlinkedLooks)
+  }
+)
 
 test('options: Unlink File sends Unlink', async () => {
   const page = await open({handle: linked().api, status: synced()})
@@ -579,7 +1152,9 @@ function rowEls(page: DOMPage): HTMLTableRowElement[] {
 
 /** the table's rows, Current's and open ones' details included. */
 function allRowEls(page: DOMPage): HTMLTableRowElement[] {
-  return [...page.byID<HTMLTableSectionElement>('backups').rows]
+  return [...page.byID<HTMLTableSectionElement>('backups').rows].filter(
+    row => !row.hidden
+  )
 }
 
 function currentRow(page: DOMPage): HTMLTableRowElement | undefined {
@@ -793,11 +1368,15 @@ test('options: no Current row without a backup or a file that can be read', asyn
     'read fails': () =>
       (handle.getFile = async () =>
         await Promise.resolve({
+          lastModified: 0,
+          size: 1,
           arrayBuffer: async () => await Promise.reject(Error('gone'))
         })),
     'not UTF-8': () =>
       (handle.getFile = async () =>
         await Promise.resolve({
+          lastModified: 0,
+          size: 1,
           arrayBuffer: async () =>
             await Promise.resolve(new Uint8Array([0xff]).buffer)
         })),
@@ -857,6 +1436,7 @@ test('options: each render reads the file once at most', async () => {
   handle.getFile = async () => {
     const file = await getFile()
     return {
+      ...file,
       arrayBuffer: async () => {
         reads++
         return await file.arrayBuffer()
@@ -888,6 +1468,7 @@ test('options: a slow read of the file never undoes a newer one', async () => {
   handle.getFile = async () => {
     const file = await getFile()
     return {
+      ...file,
       arrayBuffer: async () => {
         await promise
         return await file.arrayBuffer()

@@ -6,6 +6,14 @@ import {fire} from '../../worker/fire.ts'
 import {isMsg, sendMsg} from '../../worker/msgs.ts'
 import type {Backup, Confirmation} from '../../worker/store.ts'
 import {Store} from '../../worker/store.ts'
+import type {ShownLine} from '../focus.ts'
+import {
+  chromeFocuser,
+  listenShow,
+  setShows,
+  showLine,
+  tabNodes
+} from '../focus.ts'
 import {
   formatBackupChange,
   formatChangesLabel,
@@ -18,7 +26,6 @@ import {
   statusNodes,
   statusText
 } from '../format.ts'
-import {activatesButton, chromeFocuser, showLine} from './focus.ts'
 
 const store: Store = Store.open()
 /** the question the page shows, kept current with the pending one. */
@@ -26,6 +33,8 @@ let shown: Readonly<Confirmation> | undefined =
   await store.getSession('pendingConfirm')
 /** the key of the question last answered, whose buttons stay off. */
 let answered: string | undefined
+/** the lines a click shows the tab or window of. */
+const shownLines: WeakMap<HTMLElement, Readonly<ShownLine>> = new WeakMap()
 const buttons = [
   ['yes', true],
   ['cancel', false]
@@ -35,6 +44,13 @@ if (!shown) await closeWin()
 else {
   try {
     await render(shown)
+    listenShow(
+      byID('changes'),
+      fire(async (el: HTMLElement) => {
+        byID('note').textContent =
+          (await showLine(shownLines.get(el)!, chromeFocuser)) ?? ''
+      })
+    )
     for (const [id, ok] of buttons) {
       const el = byID<HTMLButtonElement>(id)
       el.addEventListener(
@@ -135,11 +151,9 @@ async function render(confirmation: Readonly<Confirmation>): Promise<void> {
 /**
  * a line diff style, as listText() has it, so a copy gives the same text:
  * spans only style it. a closing or moving tab, or a closing window, is a
- * button that shows it, kept a div so its text still selects and copies with the
- * rest, as a <button>'s doesn't.
+ * button that shows it.
  */
 function renderLine(line: Readonly<ListLine>): HTMLElement {
-  const clickable = 'winID' in line
   const el = document.createElement('div')
   const change = {
     '-': 'close',
@@ -159,27 +173,11 @@ function renderLine(line: Readonly<ListLine>): HTMLElement {
     mark.ariaLabel = label
   }
   el.append(` ${line.indent}`)
-  if (line.kind === 'Tab') {
-    const space = line.text.indexOf(' ')
-    const url = document.createElement('span')
-    url.className = 'url'
-    url.textContent = space < 0 ? line.text : line.text.slice(0, space)
-    el.append(url)
-    if (space >= 0) el.append(line.text.slice(space))
-  } else el.append(line.text)
-  if (clickable) {
-    el.role = 'button'
-    el.tabIndex = 0
-    el.title = line.kind === 'Window' ? 'Show this window.' : 'Show this tab.'
-    const show = fire(async () => {
-      byID('note').textContent = (await showLine(line, chromeFocuser)) ?? ''
-    })
-    el.addEventListener('click', show)
-    el.addEventListener('keydown', ev => {
-      if (!activatesButton(ev.key)) return
-      ev.preventDefault()
-      show()
-    })
+  if (line.kind === 'Tab') el.append(...tabNodes(line.text, document))
+  else el.append(line.text)
+  if ('winID' in line) {
+    setShows(el, line.kind)
+    shownLines.set(el, line)
   }
   return el
 }

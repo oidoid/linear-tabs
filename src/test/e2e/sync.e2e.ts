@@ -1757,6 +1757,119 @@ test(
 )
 
 test(
+  "sync: a click on an open tab's line in View File shows that tab, a " +
+    "repeated URL's own, and the text copies as the file's",
+  async () => {
+    const text = tabs`
+      https://a.test/ A
+        a comment
+      https://b.test/ B
+
+
+        https://a.test/ A
+      `
+    await pick(text)
+    await waitForTabs([
+      ['https://a.test/', 'https://b.test/'],
+      ['[] https://a.test/']
+    ])
+    await chromium.waitForQuiet()
+    await toggleView()
+    const activeTabs = async (): Promise<unknown> =>
+      await chromium.evalWorker(
+        `chrome.tabs.query({active: true, windowType: 'normal'}).then(tabs => tabs.map(tab => tab.index))`
+      )
+    await chromium.click(
+      chromium.page,
+      '#file-text [role="button"]:nth-of-type(2)'
+    )
+    await waitFor(
+      async () => Bun.deepEquals(await activeTabs(), [1, 0]) || undefined,
+      "b.test's tab to show"
+    )
+    await chromium.click(
+      chromium.page,
+      '#file-text [role="button"]:nth-of-type(1)'
+    )
+    await waitFor(
+      async () => Bun.deepEquals(await activeTabs(), [0, 0]) || undefined,
+      "the first a.test's tab to show"
+    )
+    // Chromium leaves a text box's last line break out of a copy.
+    expect(
+      await chromium.evalPage(
+        `(getSelection().selectAllChildren(document.getElementById('file-text')), String(getSelection()))`
+      )
+    ).toBe(text.trimEnd())
+    // a click still shows a selected line's tab, but a drag only selects.
+    await chromium.click(
+      chromium.page,
+      '#file-text [role="button"]:nth-of-type(2)'
+    )
+    await waitFor(
+      async () => Bun.deepEquals(await activeTabs(), [1, 0]) || undefined,
+      "b.test's tab to show from a selection"
+    )
+    await chromium.drag(
+      chromium.page,
+      '#file-text [role="button"]:nth-of-type(1)'
+    )
+    await chromium.waitForQuiet()
+    expect(await activeTabs()).toStrictEqual([1, 0])
+    expect(await chromium.evalPage(`String(getSelection())`)).toInclude(
+      'a.test'
+    )
+  },
+  testTimeoutMillis
+)
+
+test(
+  'sync: in manual sync, a line in an open View File is a button only while ' +
+    'its tab is open',
+  async () => {
+    await pick('https://a.test/ A\n')
+    await waitForTabs([['https://a.test/']])
+    await chromium.waitForQuiet()
+    await chromium.setLocal('manualSyncOnly', true)
+    await chromium.writeFile(tabs`
+      https://a.test/ A
+      https://b.test/ B
+      `)
+    await chromium.reload(chromium.page)
+    await toggleView()
+    const waitForButtons = async (want: readonly string[]): Promise<unknown> =>
+      await waitFor(
+        async () =>
+          Bun.deepEquals(
+            await chromium.evalPage(
+              `[...document.querySelectorAll('#file-text [role="button"]')].map(el => el.textContent)`
+            ),
+            want
+          ) || undefined,
+        `View File's buttons ${want.join()}`
+      )
+    await waitForButtons(['https://a.test/ A'])
+    await chromium.evalWorker(
+      `chrome.tabs.create({url: 'https://b.test/', active: false})`
+    )
+    await waitForButtons(['https://a.test/ A', 'https://b.test/ B'])
+    await chromium.evalWorker(
+      `chrome.tabs.query({url: 'https://b.test/'}).then(tabs => chrome.tabs.update(tabs[0].id, {url: 'https://c.test/'}))`
+    )
+    await waitForButtons(['https://a.test/ A'])
+    await chromium.evalWorker(
+      `chrome.tabs.query({url: 'https://c.test/'}).then(tabs => chrome.tabs.update(tabs[0].id, {url: 'https://b.test/'}))`
+    )
+    await waitForButtons(['https://a.test/ A', 'https://b.test/ B'])
+    await chromium.evalWorker(
+      `chrome.tabs.query({url: 'https://b.test/'}).then(tabs => chrome.tabs.remove(tabs[0].id))`
+    )
+    await waitForButtons(['https://a.test/ A'])
+  },
+  testTimeoutMillis
+)
+
+test(
   'sync: Restore… asks with the diff; Cancel keeps the file linked and ' +
     'unchanged, and approving applies it',
   async () => {
