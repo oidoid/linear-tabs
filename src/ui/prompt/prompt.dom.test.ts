@@ -20,6 +20,8 @@ async function open(
   pendingConfirm?: Readonly<Confirmation>,
   backups: readonly string[] = []
 ): Promise<DOMPage> {
+  // a test may open several. two at once would fake each other's timers.
+  page?.[Symbol.dispose]()
   page = await DOMPage.open(
     'prompt',
     new PageStore({}, pendingConfirm ? {pendingConfirm} : {}, backups)
@@ -55,6 +57,12 @@ const edit: Confirmation = {
 function listed(page: DOMPage): HTMLElement[] {
   return [...page.byID('changes').querySelectorAll<HTMLElement>('.line')]
 }
+
+test('prompt: a second page opened in one test has working timers', async () => {
+  await open()
+  await open()
+  expect(() => setTimeout(() => {}, 0)).not.toThrow()
+})
 
 test('prompt: closes its window when nothing is pending', async () => {
   const page = await open()

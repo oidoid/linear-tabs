@@ -23,6 +23,8 @@ afterEach(() => {
 async function open(
   ...init: ConstructorParameters<typeof PageStore>
 ): Promise<DOMPage> {
+  // a test may open several. two at once would fake each other's timers.
+  page?.[Symbol.dispose]()
   page = await DOMPage.open('opts', new PageStore(...init))
   return page
 }
@@ -80,6 +82,12 @@ function backupButton(
   if (!button) throw Error(`no ${label} in row ${row}`)
   return button
 }
+
+test('options: a second page opened in one test has working timers', async () => {
+  await open()
+  await open()
+  expect(() => setTimeout(() => {}, 0)).not.toThrow()
+})
 
 test(
   'options: shows once rendered, so it first paints at its final ' + 'layout',
