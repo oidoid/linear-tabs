@@ -110,6 +110,23 @@ class You {
       else url = token
   }
 
+  /** once both sides agree, takes whatever a conflict left as what you want. */
+  settleConflict(): void {
+    const {world} = this
+    const tokens = world.settleConflict()
+    if (!tokens.size) return
+    let url = ''
+    const here = new Set<string>()
+    for (const token of readTokens(world.env.file.text)) {
+      here.add(token)
+      if (!token.startsWith('note')) url = token
+      else if (tokens.has(token)) this.#urls.set(token, url)
+    }
+    for (const token of tokens)
+      if (here.has(token)) this.opened(token)
+      else if (world.isKept(token)) this.wanted.delete(token)
+  }
+
   save(text: string): void {
     const {file, local} = this.world.env
     const base = readTokens(String(local.get('rawBase')))
@@ -414,7 +431,7 @@ const actions = {
   ToggleAccess: ({world}) => {
     const {file} = world.env
     // a file that's gone can't be picked again.
-    if (file.gone) return
+    if (file.gone || (!file.access && world.question)) return
     file.access = !file.access
     if (!file.access) return 'lose access to the file'
     world.message(async sync => await sync.regranted())
@@ -444,6 +461,14 @@ const actions = {
       ? []
       : readTokens(file.text).filter(token => open.has(token))
     await world.quit(how, gapMillis)
+    // to-do: drop once an edit underway as Chromium quits doesn't reopen the
+    // windows that closed.
+    const quitURLs = (world.quitWins?.wins ?? []).flatMap(win =>
+      win.tabs.map(tab => tab.url)
+    )
+    for (const url of quitURLs)
+      if (quitURLs.indexOf(url) !== quitURLs.lastIndexOf(url))
+        you.doubled.add(url)
     for (const url of kept)
       if (!readTokens(file.text).includes(url))
         world.wrongs.push(`quitting dropped ${url} from the file`)
@@ -482,6 +507,13 @@ const closedSteps: ReadonlySet<StepName> = new Set([
   'DeleteFile',
   'RestoreFile',
   'Start'
+])
+/** what the options page does, which it won't while a question waits. */
+const pageSteps: ReadonlySet<StepName> = new Set([
+  'Pick',
+  'ToggleManualSync',
+  'ReadOrWriteFile',
+  'RestoreBackup'
 ])
 /** each once, and again for those that most often matter to the others. */
 const stepNames: readonly StepName[] = [
@@ -530,12 +562,13 @@ async function runPlan(
       const {wait} = step
       if ('calls' in wait) await world.runCalls(wait.calls)
       else await world.run(wait.millis)
+      you.settleConflict()
       const waited =
         'calls' in wait ? `${wait.calls} calls` : `${wait.millis} ms`
       const at = world.nextCall ? `before ${world.nextCall}` : 'while idle'
       const fits = world.quitWins
         ? closedSteps.has(step.name)
-        : step.name !== 'Start'
+        : step.name !== 'Start' && !(world.question && pageSteps.has(step.name))
       const did = fits && (await actions[step.name](you, step))
       if (did) log.push(`${waited} later, ${at}: ${did}`)
     }
@@ -585,8 +618,9 @@ async function settle(you: You): Promise<void> {
     actions.OpenWin(you)
     await world.run(5_000)
   }
-  // a button's can be pressed again, but an edit's holds up syncing.
-  const origin = world.question?.origin.type
+  // a button's can be pressed again, but an edit's holds up syncing, except in
+  // manual sync, where nothing syncs by itself.
+  const origin = world.isManual ? undefined : world.question?.origin.type
   if ((origin === 'Edit' || origin === 'FirstApply') && !env.isPromptOpen())
     world.wrongs.push(`asks ${origin} with no window open`)
   const lost = env.problems().find(msg => msg.includes('dropped access'))
@@ -601,6 +635,11 @@ async function settle(you: You): Promise<void> {
     fixFile(you)
     await world.run(5_000)
   }
+  world.wrongs.push(
+    world.question
+      ? `keeps asking ${world.question.origin.type}`
+      : 'never leaves manual sync'
+  )
 }
 
 /** the rules (readme.md, docs/spec.md) once everything has settled. */
@@ -659,6 +698,9 @@ async function findWrong(you: You): Promise<string | undefined> {
     )
   )
     return `the file isn't the browser${both}`
+  const {layout} = world
+  if (layout && !Bun.deepEquals(layout, readLayout(env.file.text)))
+    return `undid ${JSON.stringify(layout)}${both}`
   for (const {tab} of you.tabs)
     if (
       readTokens(tab.url).length &&

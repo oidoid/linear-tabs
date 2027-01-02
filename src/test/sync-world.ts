@@ -58,8 +58,14 @@ export class World {
   /** synced, with both sides holding the text, and a private window open. */
   static async new(text: string, privateText: string): Promise<World> {
     const world = new World(text, privateText)
-    world.message(async sync => await sync.switchFile())
-    await world.run(3_000)
+    try {
+      world.message(async sync => await sync.switchFile())
+      await world.run(3_000)
+    } catch (err) {
+      // or later tests would keep the fake clock.
+      world[Symbol.dispose]()
+      throw err
+    }
     return world
   }
 
@@ -81,18 +87,20 @@ export class World {
    * let one side win, so a backup is enough for these.
    */
   readonly conflicted: Set<string> = new Set()
+  /** the layout you made last, unless something else may have changed it. */
+  layout: string[] | undefined
   /** whether Cancel, on a question that unlinks the file, was pressed. */
   isCancelled: boolean = false
   /** the side you've changed since they last agreed. */
   #side: Side | undefined
   /** whether both have, or one may win for another reason. */
   #isConflict: boolean = false
-  /** the file's text when its question was last answered Apply. */
-  #approvedText: string | undefined
+  /** the file version that the question last answered Apply was about. */
+  #approvedHash: string | undefined
   /** the windows when the worker first read the file's text. */
   #readWins: FakeWin[] = []
-  /** when the worker last started. */
-  #wokeAt: number = 0
+  /** how far a new worker is in reading what it missed. */
+  #waking: 'Woke' | 'Read' | 'Stored' = 'Stored'
   /** whether windows are closing, which an edit underway may reopen. */
   #isQuitting: boolean = false
   /** how many tabs the worker opened for the file as last read. */
@@ -128,6 +136,7 @@ export class World {
     this.#wrapBrowser()
     this.#wrap(this.env.store, 'store', ['update'], async (_, call) => {
       const ret = await call()
+      if (this.#waking === 'Read') this.#waking = 'Stored'
       // at once, since the next sync may replace it.
       const {local, session} = this.env
       if (/private/.test(fmtMaps([local, session])))
@@ -164,10 +173,7 @@ export class World {
 
   /** whether the worker just started, and is reading what it missed. */
   get isWaking(): boolean {
-    return (
-      this.nextCall != null &&
-      Date.now() - this.#wokeAt <= resumeDelayMillis + tickMillis
-    )
+    return this.nextCall != null && this.#waking !== 'Stored'
   }
 
   /** the next call to the browser, the file, or the store. */
@@ -306,13 +312,14 @@ export class World {
    * it. a window in closing says so.
    */
   change(make: () => void, closing?: FakeWin): void {
-    const before = structuredClone(this.wins)
+    const before = copyStrip(this.env.browser)
     const isAgreed = this.#isAgreed()
     this.#changeBrowser(make, closing, () => {
-      if (Bun.deepEquals(before, this.wins)) return
+      if (Bun.deepEquals(before, copyStrip(this.env.browser))) return
       this.#onSide('Browser', isAgreed)
       // a worker that never read the browser can't tell which tab changed.
       if (!this.#urlsByTabID) this.allowConflict()
+      this.#noteLayout(formatBrowser(this.env.browser))
     })
   }
 
@@ -322,6 +329,21 @@ export class World {
     this.#onSide('File', isAgreed)
     this.env.file.save(text)
     this.#noteConflict()
+    this.#noteLayout(text)
+  }
+
+  /**
+   * once both sides agree, ends any conflict, and returns what was at risk, if
+   * anything, which is safe from here.
+   */
+  settleConflict(): Set<string> {
+    if (!this.#isAgreed()) return new Set()
+    const ret = new Set([...this.conflicted, ...this.approved])
+    this.conflicted.clear()
+    this.approved.clear()
+    this.#isConflict = false
+    this.#side = undefined
+    return ret
   }
 
   /** one side may win from here until they agree, eg a file just picked. */
@@ -333,9 +355,12 @@ export class World {
   /** Chromium crashes, or quits, closing a window at a time. */
   async quit(how: 'Crash' | 'Quit', gapMillis: number): Promise<void> {
     const {browser} = this.env
-    const strip = copyStrip(browser)
+    const strip: Strip =
+      how === 'Crash' ? copyStrip(browser) : {wins: [], groups: new Map()}
     // what the browser hadn't written yet may go, but never the file's.
     if (!this.#isAgreed() && this.#side !== 'File') this.allowConflict()
+    // an edit underway may stop anywhere.
+    if (!this.#isAgreed()) this.layout = undefined
     this.#isQuitting = true
     if (how === 'Quit')
       // with any the edit being applied opens meanwhile. a private one is last,
@@ -343,13 +368,21 @@ export class World {
       for (;;) {
         const win = this.wins[0] ?? browser.wins[0]
         if (!win) break
+        // as it is now, since an edit may have changed it during the quit.
+        const {wins, groups} = copyStrip(browser)
+        strip.wins.push(wins.find(({id}) => id === win.id)!)
+        for (const [id, group] of groups)
+          if (group.winID === win.id) strip.groups.set(id, group)
         this.#changeBrowser(() => closeWin(browser, win), win)
-        await this.run(gapMillis)
+        // nothing runs once the last is closed.
+        if (browser.wins.length) await this.run(gapMillis)
       }
     this.#isQuitting = false
     this.stop()
     browser.wins = []
     browser.groups.clear()
+    // to-do: close it as one of the windows, and tell the worker, once quitting
+    // with a question waiting keeps the file linked.
     this.env.closePrompt()
     this.isDragging = false
     this.quitWins = strip
@@ -402,7 +435,7 @@ export class World {
   #approve(question: Readonly<Confirmation>): void {
     this.#pickedText = undefined
     this.#answeredAt = Date.now()
-    this.#approvedText = this.env.file.text
+    this.#approvedHash = question.hash
     const {type} = question.origin
     if (type !== 'Edit' && type !== 'FirstApply') {
       this.allowConflict()
@@ -432,7 +465,7 @@ export class World {
     const asks =
       !this.#isConflict &&
       !this.#isQuitting &&
-      this.#readText !== this.#approvedText &&
+      hashText(this.#readText ?? '') !== this.#approvedHash &&
       !this.#readText?.includes('javascript:')
     if (name === 'windows.create()' && asks)
       this.wrongs.push('opened a window without asking')
@@ -505,10 +538,18 @@ export class World {
   /** has every URL and comment either side holds, or held, count as at risk. */
   #noteConflict(): void {
     if (!this.#isConflict) return
-    const {browser, file, local} = this.env
+    this.layout = undefined
+    const {browser, file, local, session} = this.env
     this.#addConflicted(file.text)
     this.#addConflicted(formatBrowser(browser))
     this.#addConflicted(String(local.get('rawBase')))
+    this.#addConflicted(fmtMaps(session.get('commentsByTabID') ?? []))
+  }
+
+  #noteLayout(text: string): void {
+    // one that can't be opened never matches.
+    const isOpenable = !text.includes('javascript:')
+    this.layout = this.#isConflict || !isOpenable ? undefined : readLayout(text)
   }
 
   #onSide(side: Side, isAgreed: boolean): void {
@@ -562,6 +603,7 @@ export class World {
       return stamp
     })
     this.#wrap(file, 'file', ['readText'], async (_, call) => {
+      if (this.#waking === 'Woke') this.#waking = 'Read'
       if (this.#readText !== file.text) {
         this.#opened = 0
         this.#readWins = structuredClone(this.wins)
@@ -655,7 +697,7 @@ export class World {
       resumeDelayMillis
     )
     this.#worker = {sync, poll, watch}
-    this.#wokeAt = Date.now()
+    this.#waking = 'Woke'
     return this.#worker
   }
 
@@ -817,6 +859,10 @@ function groupsOf(
 /** whole, since `note1` is in `note12`. */
 function hasToken(text: string, token: string): boolean {
   return readTokens(text).includes(token)
+}
+
+function hashText(text: string): string {
+  return new Bun.CryptoHasher('sha256').update(text).digest('hex')
 }
 
 /** any new tab page is the same one. */
