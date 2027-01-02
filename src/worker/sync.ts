@@ -165,7 +165,8 @@ export class Sync {
   /**
    * turning off manual sync: the file wins, so this asks when the browser would
    * change, and the setting turns off only once it's applied; Cancel keeps
-   * manual sync on. with no file to read, it just turns off.
+   * manual sync on. with no file linked, it just turns off, and without access
+   * to it, stays on.
    */
   async endManualSync(): Promise<void> {
     await this.#begin({type: 'EndManualSync'})

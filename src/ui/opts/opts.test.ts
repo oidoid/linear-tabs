@@ -334,7 +334,7 @@ test(
 
 test(
   'options: clickable things show the hand: buttons, checkboxes and their ' +
-    'labels, and clickable diff lines; disabled buttons do not',
+    'labels, and clickable diff lines; disabled ones do not',
   async () => {
     const css = await readCSS()
     const rule = (selector: string): string =>
@@ -346,7 +346,11 @@ test(
       "\\[role='button'\\]:hover,\\s*\\[role='button'\\]:focus-visible"
     ])
       expect(rule(selector), selector).toMatch(/cursor:\s*pointer/)
-    expect(rule('button:disabled')).toMatch(/cursor:\s*default/)
+    for (const selector of [
+      'button:disabled',
+      "label:has\\(input:disabled\\),\\s*input\\[type='checkbox'\\]:disabled"
+    ])
+      expect(rule(selector), selector).toMatch(/cursor:\s*default/)
   }
 )
 

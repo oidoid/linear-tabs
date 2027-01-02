@@ -982,6 +982,59 @@ test(
   }
 )
 
+test('options: without access to the file, Manual syncs only is disabled while on, saying to open the file first, until access is back', async () => {
+  const handle = linked()
+  const page = await open({
+    handle: handle.api,
+    status: synced(),
+    manualSyncOnly: true
+  })
+  const box = page.byID<HTMLInputElement>('manual-sync-only')
+  const detail = page.text('manual-sync-only-detail')
+  expect(box.disabled).toBe(false)
+  handle.permission = 'prompt'
+  await page.receive({type: 'Status', status: synced()})
+  expect(box.disabled).toBe(true)
+  expect(box.checked).toBe(true)
+  expect(page.text('manual-sync-only-detail')).toMatch(
+    /^To turn this off, press Open File… first\./
+  )
+  await page.click('manual-sync-only')
+  expect(page.sent).toEqual([])
+  handle.permission = 'granted'
+  await page.receive({type: 'Status', status: synced()})
+  expect(box.disabled).toBe(false)
+  expect(page.text('manual-sync-only-detail')).toBe(detail)
+})
+
+test('options: without access to the file, Manual syncs only can still be turned on', async () => {
+  const handle = linked()
+  handle.permission = 'prompt'
+  const page = await open({handle: handle.api, status: synced()})
+  await page.click('manual-sync-only')
+  expect(page.store.local.get('manualSyncOnly')).toBe(true)
+  expect(page.byID<HTMLInputElement>('manual-sync-only').disabled).toBe(true)
+})
+
+test('options: with its file only missing, Manual syncs only can still be pressed, since it may be back', async () => {
+  const handle = linked()
+  const page = await open({
+    handle: handle.api,
+    status: synced(),
+    manualSyncOnly: true
+  })
+  handle.missing = true
+  await page.receive({type: 'Status', status: synced()})
+  handle.missing = false
+  await page.click('manual-sync-only')
+  expect(page.sent).toEqual([{type: 'EndManualSync'}])
+})
+
+test('options: with no file linked, Manual syncs only can be turned off', async () => {
+  const page = await open({manualSyncOnly: true})
+  expect(page.byID<HTMLInputElement>('manual-sync-only').disabled).toBe(false)
+})
+
 test("options: Don't ask before big edits is stored and shown on reload", async () => {
   let page = await open()
   await page.click('dont-ask-big-applies')

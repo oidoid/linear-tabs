@@ -12,6 +12,7 @@ import {
   formatClearBackupsButton,
   formatFileButtons,
   formatFileStatus,
+  formatManualSyncBox,
   formatRestoreButton,
   statusNodes,
   unstoredMsg
@@ -337,6 +338,8 @@ async function renderStored(): Promise<void> {
   // buttons that need the file disable, but the status still names it, since
   // Unlink File stays enabled for it.
   const filename = await readUsableName(handle)
+  // not for a file that's only missing, since nothing may render once it's back.
+  const needsAccess = handle != null && !(await hasAccess(handle))
   const fileStatus = formatFileStatus({
     filename: handle?.name,
     lostAccess: handle != null && filename == null,
@@ -368,7 +371,11 @@ async function renderStored(): Promise<void> {
   byID<HTMLInputElement>('dont-ask-big-applies').checked =
     dontAskBigApplies === true
   byID<HTMLInputElement>('disable-backups').checked = backupsDisabled === true
-  byID<HTMLInputElement>('manual-sync-only').checked = manualSync
+  const manualSyncBox = byID<HTMLInputElement>('manual-sync-only')
+  const manualSyncState = formatManualSyncBox(manualSync, needsAccess)
+  manualSyncBox.checked = manualSync
+  manualSyncBox.disabled = manualSyncState.disabled
+  byID('manual-sync-only-detail').textContent = manualSyncState.tip
   renderErrors(problems)
   const mark = byID('file-urls')
   mark.textContent = opensFileURLs ? '✓' : '✗'

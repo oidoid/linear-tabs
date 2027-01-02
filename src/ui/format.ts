@@ -262,6 +262,30 @@ export function formatFileButtons(
 }
 
 /**
+ * the Manual syncs only checkbox and its detail. turning it off reads the file
+ * to ask what would change, so without access, Open File… comes first. both
+ * details are about as long, so the page doesn't shift.
+ */
+export function formatManualSyncBox(
+  manualSync: boolean,
+  needsAccess: boolean
+): {disabled: boolean; tip: string} {
+  return manualSync && needsAccess
+    ? {
+        disabled: true,
+        tip:
+          'To turn this off, press Open File… first. Linear Tabs needs the ' +
+          'file to ask before changing tabs.'
+      }
+    : {
+        disabled: false,
+        tip:
+          'Nothing syncs on its own. Read File… updates the browser, and ' +
+          'Write File… updates the tabs file.'
+      }
+}
+
+/**
  * the prompt window's question and its yes button: Apply for any change to
  * the file or browser, and Delete for Clear Backups…, which can't be undone.
  */

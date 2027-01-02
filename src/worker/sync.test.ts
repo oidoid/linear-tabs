@@ -945,14 +945,19 @@ test('manual sync: a blank file picked is still filled if an editor saves it, bl
   expect(env.asked).toStrictEqual([])
 })
 
-test('manual sync: a failed first write, then turning it off without file access, closes nothing', async () => {
+test('manual sync: a failed first write, then turning it off without file access, closes nothing, and asks once access is back', async () => {
   const env = await newFailedFillEnv('', true)
   env.file.access = false
   await env.sync.endManualSync()
   env.file.access = true
   await env.sync.regranted()
+  expect(env.asked).toStrictEqual([])
+  await env.sync.endManualSync()
+  expect(env.asked.map(({origin}) => origin.type)).toStrictEqual([
+    'EndManualSync'
+  ])
   expect(env.browser.closed).toStrictEqual([])
-  expect(env.file.text).toBe(strip`a b c`)
+  expect(env.file.text).toBe('')
 })
 
 test('sync: a browser change newer than the file is written', async () => {
@@ -2392,6 +2397,50 @@ for (const row of [
     await env.restartWorker().resume()
     expect(env.problems()).toStrictEqual([])
   })
+
+for (const row of [
+  {
+    name: 'a file picked meanwhile asks',
+    setUp: async (env: Env) => {
+      await env.pick(strip`c`)
+      await env.sync.switchFile()
+    },
+    want: strip`c`
+  },
+  {
+    name: 'closing over 10 tabs asks',
+    browser: toText(14),
+    setUp: async (env: Env) => await Promise.resolve(env.file.save(toText(1))),
+    want: toText(1)
+  },
+  {name: 'nothing to change asks nothing', want: undefined}
+])
+  for (const isRestarted of [false, true])
+    test(`manual sync: turning it off without access to the file leaves it on, and once allowed again${isRestarted ? ' after a worker restart' : ''}, ${row.name}`, async () => {
+      const env = await newManualSyncEnv(row.browser ?? strip`a b`)
+      await row.setUp?.(env)
+      const before = env.urls()
+      const {text} = env.file
+      env.file.access = false
+      await env.sync.endManualSync()
+      expect(env.problems()).toStrictEqual([lostAccess])
+      const worker = isRestarted ? env.restartWorker() : env.sync
+      if (isRestarted) await worker.resume()
+      env.file.access = true
+      await worker.regranted()
+      expect(env.problems()).toStrictEqual([])
+      expect(env.local.get('manualSyncOnly')).toBe(true)
+      expect(env.asked).toStrictEqual([])
+      await worker.endManualSync()
+      expect(env.urls()).toStrictEqual(before)
+      expect(env.file.text).toBe(text)
+      expect(env.asked.map(({origin}) => origin.type)).toStrictEqual(
+        row.want == null ? [] : ['EndManualSync']
+      )
+      if (row.want != null) await env.answer(-1, true, worker)
+      expect(env.local.get('manualSyncOnly')).toBe(false)
+      expect(env.urls()).toStrictEqual(readURLs(row.want ?? text))
+    })
 
 test('manual sync: a save as Read applies is asked about next', async () => {
   const env = await newManualSyncEnv(strip`a`)
