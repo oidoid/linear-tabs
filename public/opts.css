@@ -52,6 +52,10 @@ input[type='checkbox'] {
   margin: 0;
   transform: translateY(0.15em);
 }
+label:has(input:disabled),
+input[type='checkbox']:disabled {
+  cursor: default;
+}
 input[type='checkbox']:focus-visible {
   outline: none;
 }

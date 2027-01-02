@@ -814,11 +814,16 @@ function onLooked(
     return {state: isUnopened ? given : forgetWins(given)}
   }
   if (!file) {
-    const state =
-      job.type === 'EndManualSync' ? {...given, manualSyncOnly: false} : given
-    if (lostFilename == null) return {state}
+    if (lostFilename == null)
+      return {
+        state:
+          job.type === 'EndManualSync'
+            ? {...given, manualSyncOnly: false}
+            : given
+      }
+    // manual sync stays on, or the file would change your tabs unasked later.
     const lost = lostAccessStatus(lostFilename, status, paused === true)
-    return {state: {...state, status: lost}}
+    return {state: {...given, status: lost}}
   }
   const {text} = file
   if (text == null) {
