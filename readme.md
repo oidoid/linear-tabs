@@ -137,6 +137,8 @@ Comments and blank lines stay with each tab Chromium brings back. Nothing syncs 
 
 Quitting keeps every window in the file, as long as Chromium closes each within two seconds of the last. Pages slow to close can take longer, up to half a second per stuck tab. The windows closed first then leave the file, though a backup keeps their lines, unless backups are off.
 
+Quitting with a question open about the file's edit keeps the file linked, and the next start asks again. Closing that question yourself is Cancel, which unlinks the file.
+
 Closing the last window while Chromium still runs, eg with an incognito window or a site's popup open, keeps the file as it is. The next window counts as a startup.
 
 If Chromium dropped file access, all this waits for Open File…, and still compares the file with the last sync.
