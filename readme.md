@@ -259,7 +259,7 @@ Some rare results are known and accepted:
 - Windows come back twice, if you quit just after pressing Apply.
 - An error stays once a missing file is back, if you pressed a button while it was gone. The next change clears it.
 
-Beyond these, a race is a bug only if a tab or line is lost with no question and no backup, or if the two sides never settle. Turning backups off gives up that safety.
+Beyond these, a race is a bug only if it loses a tab or line with no question and no backup, skips a question Linear Tabs would otherwise ask, unlinks the file, or never lets the two sides settle. Turning backups off gives up that safety.
 
 ## Contributing
 
