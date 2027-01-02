@@ -51,6 +51,8 @@ export class DOMPage implements Disposable {
   closed: boolean = false
   readonly #listeners: ((msg: unknown) => void)[] = []
   readonly #reportError: typeof reportError
+  /** the page's timers, which end with it. */
+  readonly #timers: ReturnType<typeof setTimeout>[] = []
 
   /** loads the page, which first renders before this returns. */
   static async open(
@@ -133,6 +135,15 @@ export class DOMPage implements Disposable {
     }
     ;(globalThis as {browser?: typeof globalThis.browser}).browser =
       fakeBrowser as unknown as typeof browser
+    const {setTimeout} = globalThis
+    spyOn(globalThis, 'setTimeout').mockImplementation(((
+      work: () => void,
+      millis: number
+    ) => {
+      const timer = setTimeout(work, millis)
+      this.#timers.push(timer)
+      return timer
+    }) as typeof setTimeout)
     this.#reportError = globalThis.reportError
     globalThis.reportError = err => this.errors.push(err)
     // jsdom does no layout, so it has no scrolling and logs each call.
@@ -149,6 +160,7 @@ export class DOMPage implements Disposable {
 
   [Symbol.dispose](): void {
     mock.restore()
+    for (const timer of this.#timers) clearTimeout(timer)
     globalThis.reportError = this.#reportError
     delete (globalThis as {browser?: typeof globalThis.browser}).browser
   }
@@ -170,6 +182,19 @@ export class DOMPage implements Disposable {
   /** clicks an element, or the one with this ID, and lets the page settle. */
   async click(el: string | HTMLElement): Promise<void> {
     ;(typeof el === 'string' ? this.byID(el) : el).click()
+    await this.settle()
+  }
+
+  /** presses the mouse on an element, and releases it some pixels right. */
+  async drag(el: HTMLElement, px: number): Promise<void> {
+    for (const [type, clientX] of [
+      ['mousedown', 10],
+      ['mouseup', 10 + px],
+      ['click', 10 + px]
+    ] as const)
+      el.dispatchEvent(
+        new MouseEvent(type, {clientX, detail: 1, bubbles: true})
+      )
     await this.settle()
   }
 

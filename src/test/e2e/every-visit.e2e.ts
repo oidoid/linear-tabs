@@ -190,6 +190,18 @@ class Screen {
     )
   }
 
+  /** waits for the Current row's size, eg `48 B`. */
+  async waitForCurrentSize(size: string): Promise<void> {
+    await waitFor(
+      async () =>
+        await this.#chromium.evalIn(
+          this.#page,
+          `document.querySelector('#backups tr').textContent.startsWith('Currenta.tabs${size}')`
+        ),
+      `the Current row to say ${size}`
+    )
+  }
+
   /** waits for the worker to lose access to the linked file. */
   async waitForAccessLoss(): Promise<void> {
     await waitFor(
@@ -430,8 +442,8 @@ test.failing(
 )
 
 test(
-  'every visit: in manual sync, an open View File follows the file on disk, ' +
-    'however an editor saves it',
+  'every visit: in manual sync, View File and the Current row follow the ' +
+    'file on disk, however an editor saves it',
   async () => {
     await using screen = await Screen.new()
     await screen.open('a.tabs')
@@ -458,8 +470,14 @@ test(
     await screen.waitForView("Can't read the file: ")
     await writeFile(path, 'https://back.test/\n')
     await screen.waitForView('https://back.test/\n')
+
+    // the Current row, with View File closed.
+    await screen.viewFile()
+    const text = 'https://a.test/\nhttps://b.test/\nhttps://c.test/\n'
+    await writeFile(path, text)
+    await screen.waitForCurrentSize(`${text.length} B`)
     // only shown, never synced.
-    expect(await screen.readFile('a.tabs')).toBe('https://back.test/\n')
+    expect(await screen.readFile('a.tabs')).toBe(text)
   },
   testTimeoutMillis
 )

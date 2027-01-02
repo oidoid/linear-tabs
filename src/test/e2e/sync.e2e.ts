@@ -1801,6 +1801,24 @@ test(
         `(getSelection().selectAllChildren(document.getElementById('file-text')), String(getSelection()))`
       )
     ).toBe(text.trimEnd())
+    // a click still shows a selected line's tab, but a drag only selects.
+    await chromium.click(
+      chromium.page,
+      '#file-text [role="button"]:nth-of-type(2)'
+    )
+    await waitFor(
+      async () => Bun.deepEquals(await activeTabs(), [1, 0]) || undefined,
+      "b.test's tab to show from a selection"
+    )
+    await chromium.drag(
+      chromium.page,
+      '#file-text [role="button"]:nth-of-type(1)'
+    )
+    await chromium.waitForQuiet()
+    expect(await activeTabs()).toStrictEqual([1, 0])
+    expect(await chromium.evalPage(`String(getSelection())`)).toInclude(
+      'a.test'
+    )
   },
   testTimeoutMillis
 )

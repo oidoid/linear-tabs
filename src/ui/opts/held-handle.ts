@@ -6,8 +6,7 @@
  * eg 30 s after its tab goes to the background.
  */
 export class HeldHandle {
-  /** the last read's. */
-  handle: FileSystemFileHandle | undefined
+  #handle: FileSystemFileHandle | undefined
   readonly #read: () => Promise<FileSystemFileHandle | undefined>
 
   constructor(read: () => Promise<FileSystemFileHandle | undefined>) {
@@ -19,7 +18,7 @@ export class HeldHandle {
    * none once the file is unlinked.
    */
   async read(): Promise<FileSystemFileHandle | undefined> {
-    this.handle = await this.#read()
-    return this.handle
+    this.#handle = await this.#read()
+    return this.#handle
   }
 }

@@ -128,8 +128,10 @@ export class BackupRows {
   /**
    * draws the file as it is now above the backups, or no row without a file or
    * a backup. after `draw()`, whose newest backup it compares with.
+   * @arg file 'Unreadable' hides the row, eg while the file is missing, so an
+   *   open View or Diff comes back with it.
    */
-  drawCurrent(file: Readonly<Version> | undefined): void {
+  drawCurrent(file: Readonly<Version> | 'Unreadable' | undefined): void {
     const newest = [...this.#rowsByID.values()].findLast(row => row)?.version
     if (!file || !newest) {
       this.#current?.detail?.el.remove()
@@ -137,6 +139,12 @@ export class BackupRows {
       this.#current = undefined
       return
     }
+    if (this.#current) {
+      this.#current.el.hidden = file === 'Unreadable'
+      if (this.#current.detail)
+        this.#current.detail.el.hidden = file === 'Unreadable'
+    }
+    if (file === 'Unreadable') return
     if (!this.#current) {
       this.#current = newRow('current', 'Current', file, currentTitles)
       this.#body.prepend(this.#current.el)

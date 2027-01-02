@@ -209,12 +209,12 @@ test(
 
 test("prompt: a drag that selects a closing line's text doesn't show its tab", async () => {
   const page = await open(edit)
-  const [win, tab] = listed(page)
-  getSelection()!.selectAllChildren(tab!)
-  await page.click(tab!)
+  const [win] = listed(page)
+  await page.drag(win!, 20)
   expect(page.shown).toEqual([])
-  // a selection elsewhere doesn't block it.
-  await page.click(win!)
+  // a click does, though it's selected.
+  getSelection()!.selectAllChildren(win!)
+  await page.drag(win!, 1)
   expect(page.shown).toEqual(['win 1'])
 })
 

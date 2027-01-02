@@ -47,7 +47,7 @@ const fileView: FileView = new FileView(
   async () => await strip.querySnap()
 )
 fileView.init()
-const fileWatch: FileWatch = new FileWatch(() => held.handle, renderFileText)
+const fileWatch: FileWatch = new FileWatch(showsFileText, renderFileText)
 /** counts reads of the file's text. */
 let fileReads: number = 0
 /** the last drawn read's number. */
@@ -201,30 +201,32 @@ function isViewOpen(): boolean {
 function setViewOpen(open: boolean): void {
   viewButton.setAttribute('aria-expanded', String(open))
   for (const id of ['file-text', 'note']) byID(id).hidden = !open
-  if (open) {
-    fileView.open()
-    fileWatch.start()
-  } else {
-    fileView.close()
-    fileWatch.stop()
-  }
+  if (open) fileView.open()
+  else fileView.close()
+}
+
+/** whether anything would show the file's text, if it can be read. */
+function showsFileText(): boolean {
+  return isViewOpen() || backupRows.count > 0
 }
 
 /**
  * draws what shows the file's text, an open View File and the Current row, from
  * one read, or none if neither would. each sync's render does it again, and so
- * does each save while View File is open, so they stay current.
+ * does each save while either would show it, so they stay current.
  */
 async function renderFileText(): Promise<void> {
   const num = ++fileReads
-  const shown = !viewButton.disabled && (isViewOpen() || backupRows.count > 0)
-  const handle = shown ? await held.read() : undefined
+  const handle = showsFileText() ? await held.read() : undefined
+  // without it, only picking the file again helps, which renders.
+  const allowed = handle != null && (await hasAccess(handle))
   let text: string | undefined
   let viewText = ''
   let unread = false
   let file: File | undefined
   if (handle)
     try {
+      if (!allowed) throw Error('Linear Tabs lost access to it.')
       const bin = await (file = await handle.getFile()).arrayBuffer()
       text = decode(bin)
       viewText = text ?? new TextDecoder().decode(bin)
@@ -236,9 +238,13 @@ async function renderFileText(): Promise<void> {
   // a read that finishes late never undoes a newer one's.
   if (num < drawnFileRead) return
   drawnFileRead = num
-  fileWatch.setShown(file, unread ? 'Failed' : 'Read')
+  fileWatch.watch(
+    allowed ? handle : undefined,
+    file,
+    unread ? 'Failed' : 'Read'
+  )
   backupRows.drawCurrent(
-    handle && text != null ? {filename: handle.name, text} : undefined
+    handle && (text == null ? 'Unreadable' : {filename: handle.name, text})
   )
   // closed while reading, which cleared it.
   if (!handle || !isViewOpen()) return

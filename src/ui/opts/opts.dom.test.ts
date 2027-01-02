@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 // the options page's wiring, run in jsdom; what needs Chromium, eg pickers and
 // syncs, is in the e2e tests.
-import {afterEach, expect, test} from 'bun:test'
+import {afterEach, expect, spyOn, test} from 'bun:test'
 import {DOMPage, FakeHandle, PageStore} from '../../test/dom-page.ts'
 import {tabs} from '../../test/examples.ts'
 import {FakeBrowser} from '../../test/fake-browser.ts'
@@ -496,13 +496,17 @@ test(
 
 test("options: a drag that selects a View File line's text doesn't show its tab", async () => {
   const {page} = await openView(viewed, FakeBrowser.of(viewedTabs))
-  const [line, , , other] = viewLines(page)
-  getSelection()!.selectAllChildren(line!)
-  await page.click(line!)
+  const [line] = viewLines(page)
+  await page.drag(line!, 20)
   expect(page.shown).toStrictEqual([])
-  // a selection elsewhere doesn't block it.
-  await page.click(other!)
+  // a click does, though it's selected.
+  getSelection()!.selectAllChildren(line!)
+  await page.drag(line!, 1)
   expect(page.shown).toHaveLength(2)
+  // and so does one with no press, after a press that ended elsewhere.
+  line!.dispatchEvent(new MouseEvent('mousedown', {clientX: 90, bubbles: true}))
+  await page.click(line!)
+  expect(page.shown).toHaveLength(4)
 })
 
 /** waits out an open View File's next look at the tabs. */
@@ -722,6 +726,17 @@ test(
   }
 )
 
+test("options: an open View File shows a save though the tabs can't be read", async () => {
+  const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
+  spyOn(browser.windows, 'getAll').mockImplementation(() => {
+    throw Error('no tabs')
+  })
+  handle.text = 'https://a.test/ new\n'
+  await watched(page)
+  expect(page.byID('file-text').textContent).toBe(handle.text)
+  expect(viewButtons(page)).toStrictEqual([])
+})
+
 test('options: an open View File reads the file again after a failed read', async () => {
   const {page, handle} = await openView(viewed, FakeBrowser.of(viewedTabs))
   const getFile = handle.getFile.bind(handle)
@@ -738,6 +753,114 @@ test('options: an open View File reads the file again after a failed read', asyn
   await watched(page)
   expect(page.byID('file-text').textContent).toBe(handle.text)
 })
+
+/** the page in manual sync with a backup listed, and View File closed. */
+async function openWithBackup(
+  text: string
+): Promise<{page: DOMPage; handle: FakeHandle}> {
+  const handle = linked(text)
+  const page = await open(
+    {handle: handle.api, status: synced(), manualSyncOnly: true},
+    {},
+    ['https://a.test/ A\n']
+  )
+  return {page, handle}
+}
+
+test(
+  'options: the Current row shows a save with View File closed, in manual ' +
+    'sync, and tells the worker nothing',
+  async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    expect(currentCells(page)![3]).toBe('No Changes')
+    await page.click(currentButton(page, 'View'))
+    const backups = await page.store.queryBackups()
+    handle.text = 'https://a.test/ A\nhttps://b.test/ B\n'
+    await watched(page)
+    expect(currentCells(page)![3]).toBe('+1/-0 Tabs')
+    expect(currentBox(page)!.textContent).toBe(handle.text)
+    expect(page.sent).toStrictEqual([])
+    expect(await page.store.queryBackups()).toStrictEqual(backups)
+  }
+)
+
+test(
+  'options: the Current row goes while the file is deleted, a sync meanwhile ' +
+    "or not, and is back with the file's new text",
+  async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    handle.missing = true
+    await watched(page)
+    expect(currentCells(page)).toBeUndefined()
+    await page.receive({type: 'Status', status: synced()})
+    handle.missing = false
+    handle.text = 'https://a.test/ A\nhttps://b.test/ B\n'
+    await watched(page)
+    expect(currentCells(page)![3]).toBe('+1/-0 Tabs')
+  }
+)
+
+for (const label of ['View', 'Diff'])
+  test(`options: the Current row's open ${label} is back with a deleted file, but not an unlinked one`, async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    handle.text = 'https://b.test/ B\n'
+    await watched(page)
+    await page.click(currentButton(page, label))
+    const box = currentBox(page)!
+    handle.missing = true
+    await watched(page)
+    expect(currentCells(page)).toBeUndefined()
+    expect(box.closest('tr')!.hidden).toBe(true)
+    handle.missing = false
+    handle.text = 'https://c.test/ C\n'
+    await watched(page)
+    expect(currentBox(page)).toBe(box)
+    expect(box.closest('tr')!.hidden).toBe(false)
+    expect(box.textContent).toInclude('https://c.test/ C')
+
+    await page.store.setLocal('handle', undefined)
+    await page.receive({type: 'Status', status: synced()})
+    expect(box.isConnected).toBe(false)
+    await page.store.setLocal('handle', handle.api)
+    await page.receive({type: 'Status', status: synced()})
+    expect(page.byID('backups').querySelector('.backup-detail')).toBeNull()
+  })
+
+test('options: the Current row still follows saves after View File closes', async () => {
+  const {page, handle} = await openWithBackup('https://a.test/ A\n')
+  await page.click('view')
+  await page.click('view')
+  handle.text = 'https://a.test/ A\nhttps://b.test/ B\n'
+  await watched(page)
+  expect(currentCells(page)![3]).toBe('+1/-0 Tabs')
+  expect(page.byID('file-text').textContent).toBe('')
+})
+
+test(
+  'options: nothing looks at the file with View File closed and no backups, ' +
+    'or once access is lost or the file unlinked',
+  async () => {
+    const {page, handle} = await openWithBackup('https://a.test/ A\n')
+    const expectLooks = async (watches: boolean): Promise<void> => {
+      await page.receive({type: 'Status', status: synced()})
+      const {looks} = handle
+      await watched(page)
+      expect(handle.looks > looks).toBe(watches)
+    }
+    await expectLooks(true)
+    handle.permission = 'prompt'
+    await expectLooks(false)
+    expect(currentCells(page)).toBeUndefined()
+    handle.permission = 'granted'
+    await expectLooks(true)
+    await page.store.setLocal('handle', undefined)
+    await expectLooks(false)
+    await page.store.setLocal('handle', handle.api)
+    await expectLooks(true)
+    await page.store.clearBackups()
+    await expectLooks(false)
+  }
+)
 
 test(
   'options: nothing looks at the file once View File closes, or the file is ' +
@@ -1029,7 +1152,9 @@ function rowEls(page: DOMPage): HTMLTableRowElement[] {
 
 /** the table's rows, Current's and open ones' details included. */
 function allRowEls(page: DOMPage): HTMLTableRowElement[] {
-  return [...page.byID<HTMLTableSectionElement>('backups').rows]
+  return [...page.byID<HTMLTableSectionElement>('backups').rows].filter(
+    row => !row.hidden
+  )
 }
 
 function currentRow(page: DOMPage): HTMLTableRowElement | undefined {

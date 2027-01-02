@@ -126,7 +126,13 @@ export class FileView {
   async #look(): Promise<void> {
     if (this.#nextText == null) return
     const num = ++this.#looks
-    const snap = await this.#querySnap()
+    let snap: Snap
+    try {
+      snap = await this.#querySnap()
+    } catch {
+      // the text shows regardless, only with no buttons until the next look.
+      snap = {wins: [], groups: []}
+    }
     // a look that finishes late never undoes a newer one's.
     if (num < this.#drawnLook) return
     this.#drawnLook = num

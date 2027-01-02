@@ -591,6 +591,28 @@ export class Chromium {
       )
   }
 
+  /** drags the mouse across an element's first line, as selecting it does. */
+  async drag(session: string, selector: string): Promise<void> {
+    const {l, r, y} = (await this.evalIn(
+      session,
+      `(el => {
+        el.scrollIntoView({block: 'nearest', behavior: 'instant'})
+        const rect = el.getBoundingClientRect()
+        return {l: rect.left + 2, r: rect.right - 2, y: rect.y + rect.height / 2}
+      })(document.querySelector(${JSON.stringify(selector)}))`
+    )) as {l: number; r: number; y: number}
+    for (const [type, x] of [
+      ['mousePressed', l],
+      ['mouseMoved', r],
+      ['mouseReleased', r]
+    ] as const)
+      await this.#send(
+        'Input.dispatchMouseEvent',
+        {type, x, y, button: 'left', buttons: 1, clickCount: 1},
+        session
+      )
+  }
+
   /** presses Escape as a keyboard does. */
   async pressEscape(session: string): Promise<void> {
     for (const type of ['rawKeyDown', 'keyUp'])

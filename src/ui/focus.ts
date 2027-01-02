@@ -9,6 +9,9 @@ export type Focuser = {
 /** a line whose click shows a tab, or without a tab's ID, a window. */
 export type ShownLine = {text: string; winID: number; tabID?: number}
 
+/** how far the mouse moves between press and release before it's a drag. */
+const dragPx: number = 3
+
 /** shows a line's tab or window; a note when it has closed since. */
 export async function showLine(
   line: Readonly<ShownLine>,
@@ -59,15 +62,18 @@ export function listenShow(
   list: HTMLElement,
   show: (line: HTMLElement) => void
 ): void {
+  let pressed: MouseEvent | undefined
+  list.addEventListener('mousedown', ev => (pressed = ev))
   list.addEventListener('click', ev => {
     const line = lineOf(ev)
-    // a drag across its text selects it, which also ends in a click.
-    const selection = getSelection()
-    const selects =
-      selection?.isCollapsed === false &&
-      line &&
-      selection.getRangeAt(0).intersectsNode(line)
-    if (line && !selects) show(line)
+    // a drag across its text selects it, which also ends in a click. one with
+    // no press, eg a screen reader's, has no detail.
+    const drags =
+      ev.detail > 0 &&
+      pressed &&
+      Math.hypot(ev.clientX - pressed.clientX, ev.clientY - pressed.clientY) >
+        dragPx
+    if (line && !drags) show(line)
   })
   list.addEventListener('keydown', ev => {
     const line = lineOf(ev)

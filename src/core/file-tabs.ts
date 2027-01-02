@@ -41,8 +41,8 @@ export function splitTabs(text: string, doc: Readonly<Doc>): (string | Tab)[] {
  * where each of the file's tabs is open, paired as sync pairs them, so copies
  * of a URL each get their own.
  * @arg prev the same doc's last places. each tab keeps its own while that's
- *   still open at its URL, and only the rest pair again, or once a copy closed,
- *   its line would get the next copy's tab.
+ *   still open at its URL, trading with the copy that got it, or once a copy
+ *   closed, its line would get the next copy's tab.
  */
 export function findTabs(
   doc: Readonly<Doc>,
@@ -51,41 +51,29 @@ export function findTabs(
 ): Map<Tab, TabPlace> {
   const open = new Map(
     snap.wins.flatMap(win =>
-      win.tabs.map(tab => [tab.id, {url: tab.url, winID: win.id}] as const)
+      win.tabs.map(
+        ({id, url}) => [id, {url, place: {winID: win.id, tabID: id}}] as const
+      )
     )
   )
   const places = new Map<Tab, TabPlace>()
-  const keptIDs = new Set<number>()
+  const tabsByID = new Map<number, Tab>()
+  for (const [tab, {id}] of match(doc, snap).tabs) {
+    places.set(tab, open.get(id)!.place)
+    tabsByID.set(id, tab)
+  }
   for (const [tab, {tabID}] of prev) {
     const now = open.get(tabID)
     if (!now || !sameTabURL(now.url, tab.url)) continue
-    places.set(tab, {winID: now.winID, tabID})
-    keptIDs.add(tabID)
-  }
-  const isLeft = (tab: Readonly<Tab>): boolean => !places.has(tab)
-  const rest = match(
-    {
-      ...doc,
-      wins: doc.wins.map(win => ({
-        ...win,
-        nodes: win.nodes
-          .filter(node => node.type === 'Group' || isLeft(node))
-          .map(node =>
-            node.type === 'Group'
-              ? {...node, tabs: node.tabs.filter(isLeft)}
-              : node
-          )
-      }))
-    },
-    {
-      ...snap,
-      wins: snap.wins.map(win => ({
-        ...win,
-        tabs: win.tabs.filter(tab => !keptIDs.has(tab.id))
-      }))
+    const copy = tabsByID.get(tabID)
+    const traded = places.get(tab)
+    if (copy) places.delete(copy)
+    if (copy && traded) {
+      places.set(copy, traded)
+      tabsByID.set(traded.tabID, copy)
     }
-  )
-  for (const [tab, {id}] of rest.tabs)
-    places.set(tab, {winID: open.get(id)!.winID, tabID: id})
+    places.set(tab, now.place)
+    tabsByID.set(tabID, tab)
+  }
   return places
 }
