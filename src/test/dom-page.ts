@@ -1,4 +1,5 @@
 import {mock, spyOn} from 'bun:test'
+import {dropMillis} from '../ui/opts/picker.ts'
 import {confirmScope} from '../worker/confirm-scope.ts'
 import type {Msg} from '../worker/msgs.ts'
 import type {LocalValues, NewBackups, SessionValues} from '../worker/store.ts'
@@ -140,6 +141,8 @@ export class DOMPage implements Disposable {
       work: () => void,
       millis: number
     ) => {
+      // a pick's wait is for Chromium, which isn't here.
+      if (millis === dropMillis) return queueMicrotask(work)
       const timer = setTimeout(work, millis)
       this.#timers.push(timer)
       return timer

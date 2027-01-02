@@ -1,5 +1,12 @@
 import {expect, test} from 'bun:test'
-import {linkPicked, openFile, pickerOpts, pickStored} from './picker.ts'
+import {parseRecheckMillis} from '../../worker/sync.ts'
+import {
+  dropMillis,
+  linkPicked,
+  openFile,
+  pickerOpts,
+  pickStored
+} from './picker.ts'
 
 test(
   'picker: .tabs files are named Linear ' + 'Tabs, and All Files stays offered',
@@ -35,7 +42,10 @@ test(
         async handle => void steps.push(`store ${handle?.name}`),
         // fakes an async API.
         // eslint-disable-next-line @typescript-eslint/require-await
-        async () => (steps.push('load'), loaded)
+        async () => (steps.push('load'), loaded),
+        // fakes an async API.
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async millis => void steps.push(`wait ${millis}`)
       )
 
     expect(
@@ -48,6 +58,7 @@ test(
       'pick in frame',
       'store picked',
       'drop for new frame',
+      `wait ${dropMillis}`,
       'load',
       'store undefined'
     ])
@@ -65,6 +76,10 @@ test(
     expect(steps).toStrictEqual([])
   }
 )
+
+test('picker: a pick links before the worker would ask about the file it blanked', () => {
+  expect(dropMillis).toBeLessThanOrEqual(parseRecheckMillis / 2)
+})
 
 test(
   'picker: a picked file is stored ' + 'only after write access is granted',
