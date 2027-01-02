@@ -4151,6 +4151,19 @@ test("quit: a question's X just after a window closed still unlinks the file, on
   expect(env.urls()).toStrictEqual(['https://b/'])
 })
 
+test("quit: the X of a button's question just after a window closed cancels at once", async () => {
+  const env = await newSyncedEnv(strip`a | b`, 'Confirm')
+  env.backups.push(strip`c`)
+  await env.sync.restore(0)
+  expect(env.asked.length).toBe(1)
+  await closeWin(env)
+  const closedAt = Date.now()
+  await env.removePrompt()
+  expect(Date.now() - closedAt).toBeLessThan(winCloseHoldMillis / 2)
+  expect(env.session.has('pendingConfirm')).toBe(false)
+  expect(env.isLinked()).toBe(true)
+})
+
 test('quit: a window closed with others left open leaves the file 2 s later', async () => {
   const text = strip`a | b`
   const env = await newSyncedEnv(text)

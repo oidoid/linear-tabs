@@ -13,6 +13,7 @@ import type {
   SyncEvent
 } from './decide.ts'
 import {
+  cancelUnlinks,
   decide,
   isAuto,
   isNewBrowser,
@@ -223,7 +224,9 @@ export class Sync {
     if ((await this.#store.getSession('promptWinID')) !== winID) return false
     // quitting closes it too, which isn't its X. the worker stops before this
     // ends, and the next start asks again.
-    await this.#throttle.waitForHold()
+    const waiting = await this.#store.getSession('pendingConfirm')
+    if (waiting && cancelUnlinks(waiting.origin))
+      await this.#throttle.waitForHold()
     await this.#run({type: 'WinRemoved', winID})
     return true
   }
