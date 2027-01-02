@@ -250,6 +250,11 @@ export function isNewPick(state: Readonly<StoredValues>): boolean {
   return state.firstApplyPending === true && state.status?.filename == null
 }
 
+/** whether a file change asked, not a button: its Cancel unlinks the file. */
+export function cancelUnlinks(origin: Readonly<ConfirmOrigin>): boolean {
+  return origin.type === 'Edit' || origin.type === 'FirstApply'
+}
+
 /** the file version a pending file-side question asks about, if any. */
 export function fileAskHash(
   pending: Readonly<Confirmation> | undefined
@@ -498,11 +503,6 @@ function cancel(state: Readonly<State>): State {
   return waiting && cancelUnlinks(waiting.origin)
     ? unlink(state)
     : {...state, pendingConfirm: undefined}
-}
-
-/** whether a file change asked, not a button: its Cancel unlinks the file. */
-function cancelUnlinks(origin: Readonly<ConfirmOrigin>): boolean {
-  return origin.type === 'Edit' || origin.type === 'FirstApply'
 }
 
 /**

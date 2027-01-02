@@ -4121,6 +4121,49 @@ for (const type of [
     expect(env.file.text).toContain('https://d/')
   })
 
+test("quit: with an edit's question open keeps the file linked, and the next start asks again", async () => {
+  const env = await newSyncedEnv(strip`a`, 'Confirm')
+  const edited = toText(12)
+  env.file.save(edited)
+  await env.sync.readFromFile('IfChanged')
+  expect(env.asked.length).toBe(1)
+  await closeWin(env)
+  // the worker stops with the browser, so this never ends.
+  void env.removePrompt()
+  await Bun.sleep(100)
+  expect(env.isLinked()).toBe(true)
+  await env.browser.createWin({url: 'https://a/'})
+  await env.startBrowser()
+  expect(env.isLinked()).toBe(true)
+  expect(env.asked.length).toBe(2)
+  await env.answer(-1, true)
+  expect(env.file.text).toBe(edited)
+})
+
+test("quit: a question's X just after a window closed still unlinks the file, once the rest stay open", async () => {
+  const env = await newSyncedEnv(strip`a | b`, 'Confirm')
+  env.file.save(toText(12))
+  await env.sync.readFromFile('IfChanged')
+  expect(env.asked.length).toBe(1)
+  await closeWin(env)
+  await env.removePrompt()
+  expect(env.isLinked()).toBe(false)
+  expect(env.urls()).toStrictEqual(['https://b/'])
+})
+
+test("quit: the X of a button's question just after a window closed cancels at once", async () => {
+  const env = await newSyncedEnv(strip`a | b`, 'Confirm')
+  env.backups.push(strip`c`)
+  await env.sync.restore(0)
+  expect(env.asked.length).toBe(1)
+  await closeWin(env)
+  const closedAt = Date.now()
+  await env.removePrompt()
+  expect(Date.now() - closedAt).toBeLessThan(winCloseHoldMillis / 2)
+  expect(env.session.has('pendingConfirm')).toBe(false)
+  expect(env.isLinked()).toBe(true)
+})
+
 test('quit: a window closed with others left open leaves the file 2 s later', async () => {
   const text = strip`a | b`
   const env = await newSyncedEnv(text)
