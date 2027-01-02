@@ -59,6 +59,14 @@ export class Throttle {
     return Date.now() < this.#heldUntil
   }
 
+  /** waits until no window has closed for a while, so it wasn't a quit. */
+  async waitForHold(): Promise<void> {
+    while (this.isHeld())
+      await new Promise(resolve =>
+        setTimeout(resolve, this.#heldUntil - Date.now())
+      )
+  }
+
   /** a browser change to write. */
   async onChange(): Promise<void> {
     this.#lastEventAt = Date.now()

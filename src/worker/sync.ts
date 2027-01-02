@@ -221,6 +221,9 @@ export class Sync {
   async onWinRemoved(winID: number): Promise<boolean> {
     // a store read, not the lock, for each window closing.
     if ((await this.#store.getSession('promptWinID')) !== winID) return false
+    // quitting closes it too, which isn't its X. the worker stops before this
+    // ends, and the next start asks again.
+    await this.#throttle.waitForHold()
     await this.#run({type: 'WinRemoved', winID})
     return true
   }
