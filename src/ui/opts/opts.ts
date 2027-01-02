@@ -266,7 +266,8 @@ async function showPicker(
     byID<HTMLIFrameElement>('picker'),
     show,
     async picked => await store.setSession('picked', picked),
-    async () => await store.getSession('picked')
+    async () => await store.getSession('picked'),
+    async millis => await new Promise(resolve => setTimeout(resolve, millis))
   )
 }
 

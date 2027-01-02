@@ -21,6 +21,15 @@ export const pickerOpts: {
 }
 
 /**
+ * how long Chromium gets to let go of a picked file. nothing says when it has,
+ * and a stored copy loaded sooner keeps the access picking gave, so Chromium
+ * asks only to save changes, without "Allow on every visit". it took under 100
+ * ms on one slow CPU thread. kept under `parseRecheckMillis`, or the worker
+ * would ask about the linked file, which Create File… over it just blanked.
+ */
+export const dropMillis: number = 150
+
+/**
  * shows a picker in a hidden frame and returns the picked handle as loaded back
  * from storage, since Chromium offers "Allow on every visit" only for a stored
  * handle, and only once nothing holds the picked one: the access picking gave
@@ -36,11 +45,13 @@ export async function pickStored(
   frame: HTMLIFrameElement,
   showPicker: (win: Window) => Promise<FileSystemFileHandle>,
   setPicked: (handle: FileSystemFileHandle | undefined) => Promise<void>,
-  readPicked: () => Promise<FileSystemFileHandle | undefined>
+  readPicked: () => Promise<FileSystemFileHandle | undefined>,
+  sleep: (millis: number) => Promise<void>
 ): Promise<FileSystemFileHandle> {
   // a closed picker throws here and leaves the frame, which holds nothing.
   await setPicked(await showPicker(frame.contentWindow!))
   frame.replaceWith(frame.cloneNode())
+  await sleep(dropMillis)
   const handle = await readPicked()
   await setPicked(undefined)
   if (!handle) throw Error('the picked file was not stored')
