@@ -100,7 +100,7 @@ Linear Tabs requires two permissions, plus access to the one file you pick. A th
 
 Linear Tabs reads and writes a file through Chromium's [File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API).
 
-- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. The exception is a closed window, whose lines leave the file two seconds later, even if you switch: quitting closes windows one at a time, and Chromium doesn't say it's quitting, so an earlier write would drop the windows closed first. Each write goes through Chromium's swap file, so an editor never sees half a write. Just before writing, it checks the file's modified time and size again: if you saved since it read the file, your save is kept, not overwritten, and applied when you return to Chromium. Only a save during the write itself is lost, since an extension can't lock the file. Write File… and Restore… check too: if you saved since, Write File… asks again, and Restore… backs up that save first, or asks again if it isn't UTF-8, since it can't be backed up. Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
+- Browser to file: a change to windows, tabs, or tab groups marks the file out of date. Linear Tabs writes the whole file soon after a change, at most once a second, and as soon as it sees Chromium lose focus, so the file is current moments after you switch to your editor. The exception is a closed window, whose lines leave the file two seconds later, even if you switch: quitting closes windows one at a time, and Chromium doesn't say it's quitting, so an earlier write would drop the windows closed first. Each write goes through Chromium's swap file, so an editor never sees half a write. A save landing just before a write is kept, as under [Races](#races). Unchanged lines keep their exact text, comments, and spacing, except for normalizing line endings and indents.
 - File to browser: an extension's worker has no file watcher, since Chromium's `FileSystemObserver` runs only in pages. Instead, Linear Tabs checks the file's modified time and size when Chromium gains focus, and every second while it keeps focus, and reads the file only if either changed. It never applies a save while you're in another app, so an edit your editor saves halfway, eg by autosave, waits until you return. The options page shows each save within a second wherever you are, even in manual sync, in an open View File and in the Backups table's Current row, but applies nothing. A change from elsewhere, eg a sync tool, applies within a second while you browse.
 - Keeping the handle: the handle is stored in the extension's IndexedDB, so it survives restarts, but the read and write grant doesn't, unless you choose Allow on every visit when you open or create the file. A one-time grant lasts only while one of the extension's pages is open, such as the options page: Chromium drops it once the last one closes, and the worker isn't a page, even while it polls focus. Granting it again needs a click, so syncing waits for Open File…. Picking the same file there resumes its sync, and Chromium usually offers Allow on every visit again.
 - Asking for every visit: Chromium offers it only for a handle loaded from storage, never for one fresh from a picker. So a hidden frame shows the picker, the handle is stored, the frame is dropped along with its copy, and the page asks with the stored one. Open File… gets a second prompt, to save changes, since picking a file to open gives only read access. After Don't Allow, or in a session where you chose Allow this time, Chromium may show only a plain one-time prompt until Linear Tabs' pages have closed. The linked file gets only that prompt even once they've closed, since Linear Tabs still holds its handle, after Don't Allow, or if the options page closed since a restart, eg by another restart, without picking the file. To get the offer back, choose Save Changes, close the options page, and pick the file again.
@@ -234,6 +234,32 @@ flowchart LR
 - [Decide](src/worker/decide.ts) has every rule and nothing to wait for, so nothing can change under it.
 - A tab or the file can still change before the [act](src/worker/sync.ts), so each act checks once more right before it changes anything. If it's too late, it does nothing, and the loop looks again.
 - The new state is stored whole before the act, so Chromium can stop the worker anywhere. The next one only has to look.
+
+### Races
+
+Races are expected. You can change the browser and the file at the same moment, an extension can't lock either, and Chromium can stop the worker at any time. So the loop doesn't prevent races, it resolves them:
+
+| When                                | Expect                                                                                                                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| One side changed                    | The other side follows.                                                                                                                                                        |
+| Both changed, in different places   | Both changes are kept.                                                                                                                                                         |
+| Both changed the same tab or group  | The file wins, and a backup keeps the browser's side, unless only titles differ.                                                                                               |
+| Both added the same URL             | It opens twice.                                                                                                                                                                |
+| You save just before a write        | Your save is kept, and the browser's change is merged into it. Write File… asks again, and Restore… backs up your save first, or asks again if it isn't UTF-8.                 |
+| You save during the write itself    | Your save is lost, with no backup. The file's modified time and size are checked last, so there's little time for it.                                                          |
+| A tab changes while an edit applies | It looks again and merges the change. After three tries, eg as a page keeps changing its URL, it applies anyway, and the page keeps its newest.                                |
+| The worker stops partway            | The next one looks again and finishes, asking again about a big edit. If it was opening a file's tabs for the first time, it closes any you opened since, after a backup.      |
+| You quit partway                    | The next start compares both sides, as under [Browser Startup](#browser-startup). A tab opened too late to be written is gone, with no backup, if Chromium doesn't restore it. |
+
+Some rare results are known and accepted:
+
+- A tab opens twice, if the worker stops just after writing it and you then edit the file.
+- A tab loses its comments, if it goes to another page just as the worker starts. A backup keeps them.
+- A tab you just opened closes, if you also close a group that the file changed. A backup keeps it.
+- Windows come back twice, if you quit just after pressing Apply.
+- An error stays once a missing file is back, if you pressed a button while it was gone. The next change clears it.
+
+Beyond these, a race is a bug only if a tab or line is lost with no question and no backup, or if the two sides never settle. Turning backups off gives up that safety.
 
 ## Contributing
 
