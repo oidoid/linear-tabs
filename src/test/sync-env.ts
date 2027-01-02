@@ -519,6 +519,11 @@ export class Env {
     await this.sync.flush()
   }
 
+  /** whether the prompt window is open. */
+  isPromptOpen(): boolean {
+    return this.#promptOpen
+  }
+
   /** whether a file is linked, which Cancel and Unlink File end. */
   isLinked(): boolean {
     return this.local.has('handle')

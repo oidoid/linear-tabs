@@ -1,3 +1,4 @@
+import type {StartKind} from '../worker/start.ts'
 import type {
   Backup,
   LocalValues,
@@ -91,6 +92,16 @@ export class FakeSyncStore implements SyncStore {
     this.sets++
     if (val === undefined) this.session.delete(key)
     else this.session.set(key, val)
+  }
+
+  /** as `Store.clearSession()`. */
+  // fakes an async API.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async clearSession(kind: StartKind): Promise<void> {
+    this.session.clear()
+    if (kind !== 'Startup') return
+    this.local.delete('stamp')
+    this.local.delete('rawBase')
   }
 
   // fakes an async API.

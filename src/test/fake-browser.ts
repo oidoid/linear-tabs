@@ -90,6 +90,32 @@ export class FakeBrowser implements TabStrip {
     }
   }
 
+  /**
+   * opens windows a quit closed, with new IDs, as Chromium restores them.
+   * groups are those the windows had.
+   */
+  reopen(
+    wins: readonly Readonly<FakeWin>[],
+    groups: ReadonlyMap<number, Readonly<{title: string}>>
+  ): void {
+    for (const win of wins) {
+      const winID = this.#newID()
+      const groupIDs = new Map<number, number>()
+      for (const {groupID} of win.tabs) {
+        if (groupID === noGroupID || groupIDs.has(groupID)) continue
+        const id = this.#newID()
+        groupIDs.set(groupID, id)
+        this.groups.set(id, {title: groups.get(groupID)?.title ?? '', winID})
+      }
+      const tabs = win.tabs.map(tab => ({
+        ...tab,
+        id: this.#newID(),
+        groupID: groupIDs.get(tab.groupID) ?? noGroupID
+      }))
+      this.wins.push({...win, id: winID, tabs})
+    }
+  }
+
   async querySnap(): Promise<Snap> {
     return {
       wins: this.wins.map(win => ({
